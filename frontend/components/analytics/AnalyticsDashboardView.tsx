@@ -595,12 +595,12 @@ export function AnalyticsDashboardView() {
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
-                    <XAxis dataKey="label" stroke={chartColors.text} textAnchor="end" fontSize={10} />
-                    <YAxis stroke={chartColors.text} fontSize={10} />
+                    <XAxis dataKey="date" stroke={chartColors.text} textAnchor="end" fontSize={10} />
+                    <YAxis stroke={chartColors.text} fontSize={10} allowDecimals={false} />
                     <Tooltip contentStyle={{ backgroundColor: chartColors.tooltipBg, borderColor: chartColors.tooltipBorder, color: chartColors.tooltipText, borderRadius: '12px' }} itemStyle={{ color: chartColors.tooltipText }} />
                     <Legend verticalAlign="top" height={36} />
-                    <Area type="monotone" dataKey="attempts" name="Total Attempts" stroke="#06b6d4" fillOpacity={1} fill="url(#colorAttempts)" />
-                    <Area type="monotone" dataKey="completed" name="Completed" stroke="#10b981" fillOpacity={1} fill="url(#colorCompleted)" />
+                    <Area type="monotone" dataKey="attempts_started" name="Started Attempts" stroke="#06b6d4" fillOpacity={1} fill="url(#colorAttempts)" />
+                    <Area type="monotone" dataKey="attempts_submitted" name="Submitted Attempts" stroke="#10b981" fillOpacity={1} fill="url(#colorCompleted)" />
                   </AreaChart>
                 </ResponsiveContainer>
               ) : (
@@ -712,7 +712,7 @@ export function AnalyticsDashboardView() {
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-xs">
                 {participation.college_distribution.map((c, i) => (
                   <div key={i} className="p-3 rounded-xl bg-slate-900 border border-slate-800 flex justify-between items-center">
-                    <span className="text-slate-300 truncate font-medium">{c.name}</span>
+                    <span className="text-slate-300 truncate font-medium">{c.college || c.name || 'Institutional Campus'}</span>
                     <span className="font-bold text-cyan-400 shrink-0 ml-2">{c.count} students</span>
                   </div>
                 ))}
@@ -723,110 +723,254 @@ export function AnalyticsDashboardView() {
       )}
 
       {/* 4. ACADEMIC PERFORMANCE */}
-      {activeTab === 'performance' && academic && (
+      {activeTab === 'performance' && (performance || academic) && (
         <div className="space-y-6">
-          {/* Programme Breakdown Table */}
-          <div className="p-5 rounded-2xl bg-surface-card border border-surface-border space-y-4">
-            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <GraduationCap className="w-4 h-4 text-cyan-400" />
-              <span>Performance by Academic Programme</span>
-            </h3>
-            {academic.by_programme.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-300">
-                  <thead className="border-b border-surface-border text-[10px] uppercase font-bold text-slate-400">
-                    <tr>
-                      <th className="py-2.5 px-3">Programme</th>
-                      <th className="py-2.5 px-3">Evaluated Students</th>
-                      <th className="py-2.5 px-3">Average %</th>
-                      <th className="py-2.5 px-3">Pass Rate</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-surface-border">
-                    {academic.by_programme.map((p) => (
-                      <tr key={p.id} className="hover:bg-surface-elevated">
-                        <td className="py-2.5 px-3 font-semibold text-white">{p.name}</td>
-                        <td className="py-2.5 px-3">{p.students}</td>
-                        <td className="py-2.5 px-3 font-mono text-cyan-300">{p.average_percentage}%</td>
-                        <td className="py-2.5 px-3">
-                          <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                            p.pass_rate >= 50 ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'
-                          }`}>
-                            {p.pass_rate}%
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          {/* Overall Academic Performance KPIs */}
+          {performance && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+              <div className="p-3.5 rounded-xl bg-surface-card border border-surface-border">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Evaluated Students</span>
+                <span className="text-xl font-bold text-white mt-1 block">{performance.total_evaluated_students}</span>
               </div>
-            ) : (
-              <div className="text-xs text-slate-500">No programme breakdown records available.</div>
-            )}
-          </div>
+              <div className="p-3.5 rounded-xl bg-surface-card border border-surface-border">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Passed Students</span>
+                <span className="text-xl font-bold text-emerald-400 mt-1 block">{performance.passed_students}</span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-surface-card border border-surface-border">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Failed Students</span>
+                <span className="text-xl font-bold text-rose-400 mt-1 block">{performance.failed_students}</span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-surface-card border border-surface-border">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Average Score</span>
+                <span className="text-xl font-bold text-cyan-300 mt-1 block">{performance.average_percentage}%</span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-surface-card border border-surface-border">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Overall Pass Rate</span>
+                <span className="text-xl font-bold text-emerald-300 mt-1 block">{performance.pass_percentage}%</span>
+              </div>
+              <div className="p-3.5 rounded-xl bg-surface-card border border-surface-border">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Eval Completion</span>
+                <span className="text-xl font-bold text-amber-400 mt-1 block">{performance.evaluation_completion_rate}%</span>
+              </div>
+            </div>
+          )}
 
-          {/* Subject Breakdown Table */}
-          <div className="p-5 rounded-2xl bg-surface-card border border-surface-border space-y-4">
-            <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-primary-400" />
-              <span>Performance by Subject</span>
-            </h3>
-            {academic.by_subject.length > 0 ? (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-slate-300">
-                  <thead className="border-b border-surface-border text-[10px] uppercase font-bold text-slate-400">
-                    <tr>
-                      <th className="py-2.5 px-3">Subject</th>
-                      <th className="py-2.5 px-3">Evaluated Students</th>
-                      <th className="py-2.5 px-3">Average %</th>
-                      <th className="py-2.5 px-3">Pass Rate</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-surface-border">
-                    {academic.by_subject.map((s) => (
-                      <tr key={s.id} className="hover:bg-surface-elevated">
-                        <td className="py-2.5 px-3 font-semibold text-white">{s.name}</td>
-                        <td className="py-2.5 px-3">{s.students}</td>
-                        <td className="py-2.5 px-3 font-mono text-cyan-300">{s.average_percentage}%</td>
-                        <td className="py-2.5 px-3">
-                          <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                            s.pass_rate >= 50 ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'
-                          }`}>
-                            {s.pass_rate}%
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          {/* Programme Breakdown Table */}
+          {academic && (
+            <>
+              <div className="p-5 rounded-2xl bg-surface-card border border-surface-border space-y-4">
+                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <GraduationCap className="w-4 h-4 text-cyan-400" />
+                  <span>Performance by Academic Programme</span>
+                </h3>
+                {academic.by_programme.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs text-slate-300">
+                      <thead className="border-b border-surface-border text-[10px] uppercase font-bold text-slate-400">
+                        <tr>
+                          <th className="py-2.5 px-3">Programme</th>
+                          <th className="py-2.5 px-3">Evaluated Students</th>
+                          <th className="py-2.5 px-3">Passed / Failed</th>
+                          <th className="py-2.5 px-3">Average %</th>
+                          <th className="py-2.5 px-3">Pass Rate</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-surface-border">
+                        {academic.by_programme.map((p, idx) => {
+                          const label = p.programme || p.name || 'General Programme';
+                          const total = p.total_students ?? p.students ?? 0;
+                          const passed = p.passed ?? Math.round((p.pass_rate / 100) * total);
+                          const failed = p.failed ?? Math.max(0, total - passed);
+                          return (
+                            <tr key={p.id || `${label}-${idx}`} className="hover:bg-surface-elevated">
+                              <td className="py-2.5 px-3 font-semibold text-white">{label}</td>
+                              <td className="py-2.5 px-3 font-mono">{total}</td>
+                              <td className="py-2.5 px-3 text-[11px]">
+                                <span className="text-emerald-400 font-semibold">{passed}</span>
+                                <span className="text-slate-500 mx-1">/</span>
+                                <span className="text-rose-400 font-semibold">{failed}</span>
+                              </td>
+                              <td className="py-2.5 px-3 font-mono text-cyan-300">{p.average_percentage}%</td>
+                              <td className="py-2.5 px-3">
+                                <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                                  p.pass_rate >= 50 ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'
+                                }`}>
+                                  {p.pass_rate}%
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-500">No programme breakdown records available.</div>
+                )}
               </div>
-            ) : (
-              <div className="text-xs text-slate-500">No subject breakdown records available.</div>
-            )}
-          </div>
+
+              {/* Subject Breakdown Table */}
+              <div className="p-5 rounded-2xl bg-surface-card border border-surface-border space-y-4">
+                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-primary-400" />
+                  <span>Performance by Subject</span>
+                </h3>
+                {academic.by_subject.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs text-slate-300">
+                      <thead className="border-b border-surface-border text-[10px] uppercase font-bold text-slate-400">
+                        <tr>
+                          <th className="py-2.5 px-3">Subject</th>
+                          <th className="py-2.5 px-3">Evaluated Students</th>
+                          <th className="py-2.5 px-3">Passed / Failed</th>
+                          <th className="py-2.5 px-3">Average %</th>
+                          <th className="py-2.5 px-3">Pass Rate</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-surface-border">
+                        {academic.by_subject.map((s, idx) => {
+                          const label = s.subject || s.name || 'General Subject';
+                          const total = s.total_students ?? s.students ?? 0;
+                          const passed = s.passed ?? Math.round((s.pass_rate / 100) * total);
+                          const failed = s.failed ?? Math.max(0, total - passed);
+                          return (
+                            <tr key={s.id || `${label}-${idx}`} className="hover:bg-surface-elevated">
+                              <td className="py-2.5 px-3 font-semibold text-white">{label}</td>
+                              <td className="py-2.5 px-3 font-mono">{total}</td>
+                              <td className="py-2.5 px-3 text-[11px]">
+                                <span className="text-emerald-400 font-semibold">{passed}</span>
+                                <span className="text-slate-500 mx-1">/</span>
+                                <span className="text-rose-400 font-semibold">{failed}</span>
+                              </td>
+                              <td className="py-2.5 px-3 font-mono text-cyan-300">{s.average_percentage}%</td>
+                              <td className="py-2.5 px-3">
+                                <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                                  s.pass_rate >= 50 ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'
+                                }`}>
+                                  {s.pass_rate}%
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-500">No subject breakdown records available.</div>
+                )}
+              </div>
+
+              {/* Semester Breakdown Table */}
+              <div className="p-5 rounded-2xl bg-surface-card border border-surface-border space-y-4">
+                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-amber-400" />
+                  <span>Performance by Semester</span>
+                </h3>
+                {academic.by_semester.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs text-slate-300">
+                      <thead className="border-b border-surface-border text-[10px] uppercase font-bold text-slate-400">
+                        <tr>
+                          <th className="py-2.5 px-3">Semester</th>
+                          <th className="py-2.5 px-3">Evaluated Students</th>
+                          <th className="py-2.5 px-3">Passed / Failed</th>
+                          <th className="py-2.5 px-3">Average %</th>
+                          <th className="py-2.5 px-3">Pass Rate</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-surface-border">
+                        {academic.by_semester.map((sem, idx) => {
+                          const label = sem.semester || sem.name || 'Semester I';
+                          const total = sem.total_students ?? sem.students ?? 0;
+                          const passed = sem.passed ?? Math.round((sem.pass_rate / 100) * total);
+                          const failed = sem.failed ?? Math.max(0, total - passed);
+                          return (
+                            <tr key={sem.id || `${label}-${idx}`} className="hover:bg-surface-elevated">
+                              <td className="py-2.5 px-3 font-semibold text-white">{label}</td>
+                              <td className="py-2.5 px-3 font-mono">{total}</td>
+                              <td className="py-2.5 px-3 text-[11px]">
+                                <span className="text-emerald-400 font-semibold">{passed}</span>
+                                <span className="text-slate-500 mx-1">/</span>
+                                <span className="text-rose-400 font-semibold">{failed}</span>
+                              </td>
+                              <td className="py-2.5 px-3 font-mono text-cyan-300">{sem.average_percentage}%</td>
+                              <td className="py-2.5 px-3">
+                                <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                                  sem.pass_rate >= 50 ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'
+                                }`}>
+                                  {sem.pass_rate}%
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-500">No semester breakdown records available.</div>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
 
       {/* 5. PASS / FAIL ANALYSIS */}
       {activeTab === 'pass-fail' && passFail && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Overall Pass / Fail Summary */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="p-4 rounded-xl bg-surface-card border border-surface-border">
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Passed</span>
+              <div className="text-xl font-bold text-emerald-400 mt-1">{passFail.overall_pass_count}</div>
+            </div>
+            <div className="p-4 rounded-xl bg-surface-card border border-surface-border">
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Failed</span>
+              <div className="text-xl font-bold text-rose-400 mt-1">{passFail.overall_fail_count}</div>
+            </div>
+            <div className="p-4 rounded-xl bg-surface-card border border-surface-border">
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Overall Pass Rate</span>
+              <div className="text-xl font-bold text-emerald-300 mt-1">{passFail.overall_pass_percentage}%</div>
+            </div>
+            <div className="p-4 rounded-xl bg-surface-card border border-surface-border">
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Overall Fail Rate</span>
+              <div className="text-xl font-bold text-rose-300 mt-1">{passFail.overall_fail_percentage}%</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="p-5 rounded-2xl bg-surface-card border border-surface-border space-y-4">
               <h3 className="text-sm font-semibold text-white">Subject-wise Pass Rates</h3>
               {passFail.subject_wise.length > 0 ? (
                 <div className="space-y-3 text-xs">
-                  {passFail.subject_wise.map((sw, i) => (
-                    <div key={i} className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-                      <div className="flex justify-between items-center text-slate-200">
-                        <span className="font-semibold">{sw.name}</span>
-                        <span className="text-emerald-400 font-bold">{sw.pass_percentage}% Pass</span>
+                  {passFail.subject_wise.map((sw, i) => {
+                    const label = sw.subject || sw.name || 'General Subject';
+                    const total = sw.total ?? (sw.passed + (sw.failed ?? 0));
+                    const failed = sw.failed ?? Math.max(0, total - sw.passed);
+                    return (
+                      <div key={`${label}-${i}`} className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                        <div className="flex justify-between items-center text-slate-200">
+                          <span className="font-semibold truncate pr-2">{label}</span>
+                          <span className={`font-bold shrink-0 ${sw.pass_percentage >= 50 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {sw.pass_percentage}% Pass
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${sw.pass_percentage >= 50 ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                            style={{ width: `${Math.min(100, Math.max(0, sw.pass_percentage))}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>Passed: <strong className="text-emerald-300">{sw.passed}</strong></span>
+                          <span>Failed: <strong className="text-rose-300">{failed}</strong></span>
+                          <span>Total: <strong className="text-white">{total}</strong></span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] text-slate-400">
-                        <span>Passed: <strong className="text-white">{sw.passed}</strong></span>
-                        <span>Failed: <strong className="text-white">{sw.failed}</strong></span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="text-xs text-slate-500">No subject records found.</div>
@@ -837,24 +981,97 @@ export function AnalyticsDashboardView() {
               <h3 className="text-sm font-semibold text-white">Programme-wise Pass Rates</h3>
               {passFail.programme_wise.length > 0 ? (
                 <div className="space-y-3 text-xs">
-                  {passFail.programme_wise.map((pw, i) => (
-                    <div key={i} className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-                      <div className="flex justify-between items-center text-slate-200">
-                        <span className="font-semibold">{pw.name}</span>
-                        <span className="text-emerald-400 font-bold">{pw.pass_percentage}% Pass</span>
+                  {passFail.programme_wise.map((pw, i) => {
+                    const label = pw.programme || pw.name || 'Default Programme';
+                    const total = pw.total ?? (pw.passed + (pw.failed ?? 0));
+                    const failed = pw.failed ?? Math.max(0, total - pw.passed);
+                    return (
+                      <div key={`${label}-${i}`} className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                        <div className="flex justify-between items-center text-slate-200">
+                          <span className="font-semibold truncate pr-2">{label}</span>
+                          <span className={`font-bold shrink-0 ${pw.pass_percentage >= 50 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {pw.pass_percentage}% Pass
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${pw.pass_percentage >= 50 ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                            style={{ width: `${Math.min(100, Math.max(0, pw.pass_percentage))}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>Passed: <strong className="text-emerald-300">{pw.passed}</strong></span>
+                          <span>Failed: <strong className="text-rose-300">{failed}</strong></span>
+                          <span>Total: <strong className="text-white">{total}</strong></span>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 text-[10px] text-slate-400">
-                        <span>Passed: <strong className="text-white">{pw.passed}</strong></span>
-                        <span>Failed: <strong className="text-white">{pw.failed}</strong></span>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="text-xs text-slate-500">No programme records found.</div>
               )}
             </div>
+
+            <div className="p-5 rounded-2xl bg-surface-card border border-surface-border space-y-4">
+              <h3 className="text-sm font-semibold text-white">Semester-wise Pass Rates</h3>
+              {passFail.semester_wise.length > 0 ? (
+                <div className="space-y-3 text-xs">
+                  {passFail.semester_wise.map((sm, i) => {
+                    const label = sm.semester || sm.name || 'Semester I';
+                    const total = sm.total ?? (sm.passed + (sm.failed ?? 0));
+                    const failed = sm.failed ?? Math.max(0, total - sm.passed);
+                    return (
+                      <div key={`${label}-${i}`} className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
+                        <div className="flex justify-between items-center text-slate-200">
+                          <span className="font-semibold truncate pr-2">{label}</span>
+                          <span className={`font-bold shrink-0 ${sm.pass_percentage >= 50 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            {sm.pass_percentage}% Pass
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${sm.pass_percentage >= 50 ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                            style={{ width: `${Math.min(100, Math.max(0, sm.pass_percentage))}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>Passed: <strong className="text-emerald-300">{sm.passed}</strong></span>
+                          <span>Failed: <strong className="text-rose-300">{failed}</strong></span>
+                          <span>Total: <strong className="text-white">{total}</strong></span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="text-xs text-slate-500">No semester records found.</div>
+              )}
+            </div>
           </div>
+
+          {/* Daily Pass vs Fail Trend */}
+          {passFail.trend_over_time.length > 0 && (
+            <div className="p-5 rounded-2xl bg-surface-card border border-surface-border space-y-4">
+              <h3 className="text-sm font-semibold text-white">Pass vs Fail Evaluation Timeline</h3>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={passFail.trend_over_time}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
+                    <XAxis dataKey="date" stroke={chartColors.text} fontSize={10} />
+                    <YAxis stroke={chartColors.text} fontSize={10} allowDecimals={false} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: chartColors.tooltipBg, borderColor: chartColors.tooltipBorder, color: chartColors.tooltipText, borderRadius: '12px' }}
+                      itemStyle={{ color: chartColors.tooltipText }}
+                    />
+                    <Legend verticalAlign="top" height={36} />
+                    <Bar dataKey="passed" name="Passed" fill="#10b981" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="failed" name="Failed" fill="#f43f5e" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -942,9 +1159,9 @@ export function AnalyticsDashboardView() {
                   <tbody className="divide-y divide-surface-border">
                     {evaluations.evaluator_workload.map((ev) => (
                       <tr key={ev.evaluator_id} className="hover:bg-surface-elevated">
-                        <td className="py-2.5 px-3 font-semibold text-white">{ev.evaluator_name}</td>
-                        <td className="py-2.5 px-3 font-mono text-emerald-400">{ev.evaluated_count}</td>
-                        <td className="py-2.5 px-3 font-mono text-amber-400">{ev.pending_count}</td>
+                        <td className="py-2.5 px-3 font-semibold text-white">{ev.evaluator_name || ev.evaluator_id}</td>
+                        <td className="py-2.5 px-3 font-mono text-emerald-400">{ev.completed ?? ev.evaluated_count ?? 0}</td>
+                        <td className="py-2.5 px-3 font-mono text-amber-400">{ev.pending ?? ev.pending_count ?? 0}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1050,13 +1267,13 @@ export function AnalyticsDashboardView() {
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={trends.data_points}>
                   <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
-                  <XAxis dataKey="label" stroke={chartColors.text} fontSize={10} />
-                  <YAxis stroke={chartColors.text} fontSize={10} />
+                  <XAxis dataKey="date" stroke={chartColors.text} fontSize={10} />
+                  <YAxis stroke={chartColors.text} fontSize={10} allowDecimals={false} />
                   <Tooltip contentStyle={{ backgroundColor: chartColors.tooltipBg, borderColor: chartColors.tooltipBorder, color: chartColors.tooltipText, borderRadius: '12px' }} itemStyle={{ color: chartColors.tooltipText }} />
                   <Legend verticalAlign="top" height={36} />
-                  <Line type="monotone" dataKey="attempts" name="Total Attempts" stroke="#06b6d4" strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="completed" name="Completed" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="average_score" name="Avg Score %" stroke="#f59e0b" strokeWidth={2} strokeDasharray="5 5" />
+                  <Line type="monotone" dataKey="attempts_started" name="Started Attempts" stroke="#06b6d4" strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="attempts_submitted" name="Submitted Attempts" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="results_published" name="Results Published" stroke="#f59e0b" strokeWidth={2} strokeDasharray="5 5" />
                 </LineChart>
               </ResponsiveContainer>
             </div>

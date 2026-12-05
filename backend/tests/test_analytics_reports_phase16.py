@@ -413,7 +413,18 @@ def test_06_pass_fail_analytics(client, setup_db):
     assert data["overall_pass_percentage"] == 50.0
     assert len(data["subject_wise"]) >= 1
     assert data["subject_wise"][0]["subject"] == "Data Structures & Algorithms"
+    assert data["subject_wise"][0]["total"] == 2
+    assert data["subject_wise"][0]["passed"] == 1
+    assert data["subject_wise"][0]["failed"] == 1
     assert data["subject_wise"][0]["pass_percentage"] == 50.0
+    assert len(data["programme_wise"]) >= 1
+    assert data["programme_wise"][0]["programme"] == "B.Tech Computer Science"
+    assert data["programme_wise"][0]["failed"] == 1
+    assert len(data["semester_wise"]) >= 1
+    assert data["semester_wise"][0]["failed"] == 1
+    assert len(data["trend_over_time"]) >= 1
+    assert data["trend_over_time"][0]["passed"] == 1
+    assert data["trend_over_time"][0]["failed"] == 1
 
 
 def test_07_score_distribution_bands(client, setup_db):
@@ -442,10 +453,19 @@ def test_08_academic_performance(client, setup_db):
 
     assert len(data["by_programme"]) >= 1
     assert data["by_programme"][0]["programme"] == "B.Tech Computer Science"
+    assert data["by_programme"][0]["total_students"] == 2
+    assert data["by_programme"][0]["passed"] == 1
+    assert data["by_programme"][0]["failed"] == 1
     assert data["by_programme"][0]["average_percentage"] == 62.5
 
     assert len(data["by_subject"]) >= 1
     assert data["by_subject"][0]["subject"] == "Data Structures & Algorithms"
+    assert data["by_subject"][0]["passed"] == 1
+    assert data["by_subject"][0]["failed"] == 1
+
+    assert len(data["by_semester"]) >= 1
+    assert data["by_semester"][0]["passed"] == 1
+    assert data["by_semester"][0]["failed"] == 1
 
 
 def test_09_examination_trends(client, setup_db):

@@ -490,6 +490,8 @@ class AnalyticsService:
             res_query = res_query.filter(Quiz.programme_id == filters.programme_id)
         if filters.subject_id:
             res_query = res_query.filter(Quiz.subject_id == filters.subject_id)
+        if filters.semester_id:
+            res_query = res_query.filter(Quiz.semester_id == filters.semester_id)
         if filters.start_date:
             res_query = res_query.filter(ExaminationResult.calculated_at >= filters.start_date)
         if filters.end_date:
@@ -529,6 +531,7 @@ class AnalyticsService:
                 "subject": k,
                 "total": v["total"],
                 "passed": v["passed"],
+                "failed": v["total"] - v["passed"],
                 "pass_percentage": round((v["passed"] / v["total"]) * 100.0, 1),
             }
             for k, v in subj_map.items()
@@ -549,6 +552,7 @@ class AnalyticsService:
                 "programme": k,
                 "total": v["total"],
                 "passed": v["passed"],
+                "failed": v["total"] - v["passed"],
                 "pass_percentage": round((v["passed"] / v["total"]) * 100.0, 1),
             }
             for k, v in prog_map.items()
@@ -569,9 +573,34 @@ class AnalyticsService:
                 "semester": k,
                 "total": v["total"],
                 "passed": v["passed"],
+                "failed": v["total"] - v["passed"],
                 "pass_percentage": round((v["passed"] / v["total"]) * 100.0, 1),
             }
             for k, v in sem_map.items()
+        ]
+
+        # Daily Pass/Fail trend
+        trend_map = {}
+        for r in results:
+            if r.calculated_at:
+                d_str = r.calculated_at.date().strftime("%Y-%m-%d")
+                if d_str not in trend_map:
+                    trend_map[d_str] = {"passed": 0, "failed": 0}
+                if r.is_passed:
+                    trend_map[d_str]["passed"] += 1
+                else:
+                    trend_map[d_str]["failed"] += 1
+
+        trend_over_time = [
+            {
+                "date": d_str,
+                "passed": vals["passed"],
+                "failed": vals["failed"],
+                "pass_percentage": round((vals["passed"] / (vals["passed"] + vals["failed"])) * 100.0, 1)
+                if (vals["passed"] + vals["failed"]) > 0
+                else 0.0,
+            }
+            for d_str, vals in sorted(trend_map.items())
         ]
 
         return PassFailAnalyticsResponse(
@@ -582,7 +611,7 @@ class AnalyticsService:
             subject_wise=subject_wise,
             programme_wise=programme_wise,
             semester_wise=semester_wise,
-            trend_over_time=[],
+            trend_over_time=trend_over_time,
         )
 
     @staticmethod
@@ -593,10 +622,16 @@ class AnalyticsService:
     ) -> ScoreDistributionResponse:
         auth_quiz_ids = _get_authorized_quiz_ids(db, admin)
 
-        res_query = db.query(ExaminationResult.percentage).filter(
+        res_query = db.query(ExaminationResult.percentage).join(Quiz, ExaminationResult.quiz_id == Quiz.id).filter(
             ExaminationResult.evaluation_status.in_(["RESULT_READY", "APPROVED", "RESULT_PUBLISHED"])
         )
         res_query = _apply_quiz_filter(res_query, ExaminationResult.quiz_id, auth_quiz_ids, filters.quiz_id)
+        if filters.programme_id:
+            res_query = res_query.filter(Quiz.programme_id == filters.programme_id)
+        if filters.subject_id:
+            res_query = res_query.filter(Quiz.subject_id == filters.subject_id)
+        if filters.semester_id:
+            res_query = res_query.filter(Quiz.semester_id == filters.semester_id)
 
         if filters.start_date:
             res_query = res_query.filter(ExaminationResult.calculated_at >= filters.start_date)
@@ -674,6 +709,12 @@ class AnalyticsService:
         ).filter(ExaminationResult.evaluation_status.in_(["RESULT_READY", "APPROVED", "RESULT_PUBLISHED"]))
 
         q = _apply_quiz_filter(q, ExaminationResult.quiz_id, auth_quiz_ids, filters.quiz_id)
+        if filters.programme_id:
+            q = q.filter(Quiz.programme_id == filters.programme_id)
+        if filters.subject_id:
+            q = q.filter(Quiz.subject_id == filters.subject_id)
+        if filters.semester_id:
+            q = q.filter(Quiz.semester_id == filters.semester_id)
         if filters.start_date:
             q = q.filter(ExaminationResult.calculated_at >= filters.start_date)
         if filters.end_date:
@@ -716,6 +757,8 @@ class AnalyticsService:
             {
                 "programme": k,
                 "total_students": len(v["scores"]),
+                "passed": v["passed"],
+                "failed": len(v["scores"]) - v["passed"],
                 "average_percentage": round(sum(v["scores"]) / len(v["scores"]), 1),
                 "pass_rate": round(v["passed"] / len(v["scores"]) * 100.0, 1),
             }
@@ -726,6 +769,8 @@ class AnalyticsService:
             {
                 "subject": k,
                 "total_students": len(v["scores"]),
+                "passed": v["passed"],
+                "failed": len(v["scores"]) - v["passed"],
                 "average_percentage": round(sum(v["scores"]) / len(v["scores"]), 1),
                 "pass_rate": round(v["passed"] / len(v["scores"]) * 100.0, 1),
             }
@@ -736,6 +781,8 @@ class AnalyticsService:
             {
                 "semester": k,
                 "total_students": len(v["scores"]),
+                "passed": v["passed"],
+                "failed": len(v["scores"]) - v["passed"],
                 "average_percentage": round(sum(v["scores"]) / len(v["scores"]), 1),
                 "pass_rate": round(v["passed"] / len(v["scores"]) * 100.0, 1),
             }
@@ -875,8 +922,10 @@ class AnalyticsService:
 
         # Evaluator Workload
         evaluator_map = {}
+        eval_admin_ids = set()
         for e in evals:
             if getattr(e, "evaluator_id", None):
+                eval_admin_ids.add(e.evaluator_id)
                 e_id = str(e.evaluator_id)
                 if e_id not in evaluator_map:
                     evaluator_map[e_id] = {"evaluator_id": e_id, "completed": 0, "pending": 0}
@@ -884,6 +933,15 @@ class AnalyticsService:
                     evaluator_map[e_id]["completed"] += 1
                 else:
                     evaluator_map[e_id]["pending"] += 1
+
+        if eval_admin_ids:
+            admins = db.query(Admin).filter(Admin.id.in_(eval_admin_ids)).all()
+            name_map = {
+                str(a.id): (getattr(a, "full_name", None) or getattr(a, "email", None) or str(a.id))
+                for a in admins
+            }
+            for e_id, entry in evaluator_map.items():
+                entry["evaluator_name"] = name_map.get(e_id, e_id)
 
         workload = list(evaluator_map.values())
 

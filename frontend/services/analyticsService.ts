@@ -63,8 +63,8 @@ export interface ParticipationAnalyticsResponse {
   unstarted_participants: number;
   completion_rate: number;
   conversion_rate: number;
-  college_distribution: Array<{ name: string; count: number }>;
-  academic_year_distribution: Array<{ name: string; count: number }>;
+  college_distribution: Array<{ college?: string; name?: string; count: number }>;
+  academic_year_distribution: Array<{ academic_year?: string; name?: string; count: number }>;
 }
 
 export interface PerformanceAnalyticsResponse {
@@ -82,15 +82,42 @@ export interface PerformanceAnalyticsResponse {
   provisional_results_count: number;
 }
 
+export interface PassFailSubjectItem {
+  subject?: string;
+  name?: string;
+  total?: number;
+  passed: number;
+  failed?: number;
+  pass_percentage: number;
+}
+
+export interface PassFailProgrammeItem {
+  programme?: string;
+  name?: string;
+  total?: number;
+  passed: number;
+  failed?: number;
+  pass_percentage: number;
+}
+
+export interface PassFailSemesterItem {
+  semester?: string;
+  name?: string;
+  total?: number;
+  passed: number;
+  failed?: number;
+  pass_percentage: number;
+}
+
 export interface PassFailAnalyticsResponse {
   overall_pass_count: number;
   overall_fail_count: number;
   overall_pass_percentage: number;
   overall_fail_percentage: number;
-  subject_wise: Array<{ name: string; passed: number; failed: number; pass_percentage: number }>;
-  programme_wise: Array<{ name: string; passed: number; failed: number; pass_percentage: number }>;
-  semester_wise: Array<{ name: string; passed: number; failed: number; pass_percentage: number }>;
-  trend_over_time: Array<{ date: string; passed: number; failed: number }>;
+  subject_wise: PassFailSubjectItem[];
+  programme_wise: PassFailProgrammeItem[];
+  semester_wise: PassFailSemesterItem[];
+  trend_over_time: Array<{ date: string; passed: number; failed: number; pass_percentage?: number }>;
 }
 
 export interface ScoreBandItem {
@@ -110,22 +137,42 @@ export interface ScoreDistributionResponse {
   total_results: number;
 }
 
+export interface AcademicPerformanceItem {
+  id?: string;
+  programme?: string;
+  subject?: string;
+  semester?: string;
+  name?: string;
+  total_students?: number;
+  students?: number;
+  passed?: number;
+  failed?: number;
+  average_percentage: number;
+  pass_rate: number;
+}
+
 export interface AcademicPerformanceResponse {
-  by_programme: Array<{ id: string; name: string; students: number; average_percentage: number; pass_rate: number }>;
-  by_subject: Array<{ id: string; name: string; students: number; average_percentage: number; pass_rate: number }>;
-  by_semester: Array<{ id: string; name: string; students: number; average_percentage: number; pass_rate: number }>;
+  by_programme: AcademicPerformanceItem[];
+  by_subject: AcademicPerformanceItem[];
+  by_semester: AcademicPerformanceItem[];
 }
 
 export interface ExaminationTrendsResponse {
   interval: string;
   data_points: Array<{
-    timestamp: string;
-    label: string;
-    total_quizzes: number;
-    participants: number;
-    attempts: number;
-    completed: number;
-    average_score: number;
+    date?: string;
+    timestamp?: string;
+    label?: string;
+    quizzes_created?: number;
+    total_quizzes?: number;
+    registrations?: number;
+    participants?: number;
+    attempts_started?: number;
+    attempts?: number;
+    attempts_submitted?: number;
+    completed?: number;
+    results_published?: number;
+    average_score?: number;
   }>;
 }
 
@@ -136,7 +183,14 @@ export interface EvaluationAnalyticsResponse {
   awaiting_moderation: number;
   awaiting_approval: number;
   published_results: number;
-  evaluator_workload: Array<{ evaluator_id: string; evaluator_name: string; evaluated_count: number; pending_count: number }>;
+  evaluator_workload: Array<{
+    evaluator_id: string;
+    evaluator_name?: string;
+    completed?: number;
+    pending?: number;
+    evaluated_count?: number;
+    pending_count?: number;
+  }>;
   result_corrections_count: number;
 }
 
