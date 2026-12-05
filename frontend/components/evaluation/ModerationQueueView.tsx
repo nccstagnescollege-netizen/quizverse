@@ -15,12 +15,14 @@ import {
   X,
   Check,
 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   evaluationService,
   ModerationEvaluationItem,
 } from '@/services/evaluationService';
 
 export default function ModerationQueueView() {
+  const { token: authToken, isLoading: authLoading } = useAuth();
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [queue, setQueue] = useState<ModerationEvaluationItem[]>([]);
@@ -35,12 +37,19 @@ export default function ModerationQueueView() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    const stored =
-      localStorage.getItem('token') ||
-      localStorage.getItem('admin_token') ||
-      localStorage.getItem('access_token');
-    setToken(stored);
-  }, []);
+    const resolved =
+      authToken ||
+      (typeof window !== 'undefined'
+        ? localStorage.getItem('quizverse_admin_token') ||
+          localStorage.getItem('token') ||
+          localStorage.getItem('admin_token') ||
+          localStorage.getItem('access_token')
+        : null);
+    setToken(resolved);
+    if (!authLoading && !resolved) {
+      setLoading(false);
+    }
+  }, [authToken, authLoading]);
 
   const loadQueue = useCallback(async () => {
     if (!token) return;

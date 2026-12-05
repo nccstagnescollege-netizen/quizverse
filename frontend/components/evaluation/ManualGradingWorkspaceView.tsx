@@ -17,6 +17,7 @@ import {
   Sparkles,
   Check,
 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   evaluationService,
   EvaluationTaskItem,
@@ -25,6 +26,7 @@ import {
 } from '@/services/evaluationService';
 
 export default function ManualGradingWorkspaceView() {
+  const { token: authToken, isLoading: authLoading } = useAuth();
   const [token, setToken] = useState<string | null>(null);
   const [loadingTasks, setLoadingTasks] = useState(true);
   const [tasks, setTasks] = useState<EvaluationTaskItem[]>([]);
@@ -45,12 +47,19 @@ export default function ManualGradingWorkspaceView() {
   const [saveSuccess, setSaveSuccess] = useState(false);
 
   useEffect(() => {
-    const stored =
-      localStorage.getItem('token') ||
-      localStorage.getItem('admin_token') ||
-      localStorage.getItem('access_token');
-    setToken(stored);
-  }, []);
+    const resolved =
+      authToken ||
+      (typeof window !== 'undefined'
+        ? localStorage.getItem('quizverse_admin_token') ||
+          localStorage.getItem('token') ||
+          localStorage.getItem('admin_token') ||
+          localStorage.getItem('access_token')
+        : null);
+    setToken(resolved);
+    if (!authLoading && !resolved) {
+      setLoadingTasks(false);
+    }
+  }, [authToken, authLoading]);
 
   const loadTasks = useCallback(async () => {
     if (!token) return;

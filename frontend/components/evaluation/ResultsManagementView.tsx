@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   evaluationService,
   ResultListItem,
@@ -36,6 +37,7 @@ interface ResultsManagementViewProps {
 }
 
 export default function ResultsManagementView({ isSuperAdmin = false }: ResultsManagementViewProps) {
+  const { token: authToken, isLoading: authLoading } = useAuth();
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [resultsData, setResultsData] = useState<ResultListResponse | null>(null);
@@ -58,14 +60,21 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
   const [actionSubmitting, setActionSubmitting] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
-  // Read Auth Token
+  // Read Auth Token from AuthContext / Storage
   useEffect(() => {
-    const storedToken =
-      localStorage.getItem('token') ||
-      localStorage.getItem('admin_token') ||
-      localStorage.getItem('access_token');
-    setToken(storedToken);
-  }, []);
+    const resolved =
+      authToken ||
+      (typeof window !== 'undefined'
+        ? localStorage.getItem('quizverse_admin_token') ||
+          localStorage.getItem('token') ||
+          localStorage.getItem('admin_token') ||
+          localStorage.getItem('access_token')
+        : null);
+    setToken(resolved);
+    if (!authLoading && !resolved) {
+      setLoading(false);
+    }
+  }, [authToken, authLoading]);
 
   const loadResults = useCallback(async () => {
     if (!token) return;

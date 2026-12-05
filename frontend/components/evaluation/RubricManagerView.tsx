@@ -14,6 +14,7 @@ import {
   X,
   Check,
 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   evaluationService,
   GradingRubric,
@@ -21,6 +22,7 @@ import {
 } from '@/services/evaluationService';
 
 export default function RubricManagerView() {
+  const { token: authToken, isLoading: authLoading } = useAuth();
   const [token, setToken] = useState<string | null>(null);
   const [rubrics, setRubrics] = useState<GradingRubric[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,12 +44,19 @@ export default function RubricManagerView() {
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    const stored =
-      localStorage.getItem('token') ||
-      localStorage.getItem('admin_token') ||
-      localStorage.getItem('access_token');
-    setToken(stored);
-  }, []);
+    const resolved =
+      authToken ||
+      (typeof window !== 'undefined'
+        ? localStorage.getItem('quizverse_admin_token') ||
+          localStorage.getItem('token') ||
+          localStorage.getItem('admin_token') ||
+          localStorage.getItem('access_token')
+        : null);
+    setToken(resolved);
+    if (!authLoading && !resolved) {
+      setLoading(false);
+    }
+  }, [authToken, authLoading]);
 
   const loadRubrics = useCallback(async () => {
     if (!token) return;
