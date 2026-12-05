@@ -130,7 +130,7 @@ export function SEBConfigManagerModal({
     setRevoking(true);
     setError(null);
     try {
-      const res = await desktopExamService.revokeSEBConfig(quizId, revokeReason, adminToken);
+      const res = await desktopExamService.revokeSEBConfig(quizId, revokeReason.trim(), adminToken);
       setExistingConfig(res);
       setSuccessMsg('Safe Exam Browser configuration has been revoked. Desktop entry will now be restricted or fallen back.');
       setShowRevokeConfirm(false);

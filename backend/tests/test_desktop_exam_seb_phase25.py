@@ -4,6 +4,7 @@ import plistlib
 from datetime import datetime, timezone
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 from fastapi.testclient import TestClient
 
 from backend.app.core.database import Base
@@ -35,7 +36,7 @@ from backend.app.schemas.desktop_security import (
 
 # In-memory SQLite for testing
 TEST_DATABASE_URL = "sqlite:///:memory:"
-engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False})
+engine = create_engine(TEST_DATABASE_URL, connect_args={"check_same_thread": False}, poolclass=StaticPool)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
@@ -480,3 +481,58 @@ def test_computer_lab_crud_and_readiness_audit(db_session):
     assert re_audit.ready_devices == 3
     assert re_audit.readiness_percentage == 100.0
     assert re_audit.is_ready_for_examination is True
+
+
+def test_seb_revoke_flexible_payloads(db_session, mock_quiz, mock_admin):
+    """Ensure short reasons, reason alias, or omitted body do not trigger 422 validation errors."""
+    from fastapi.testclient import TestClient
+    from backend.app.main import app
+    from backend.app.core.database import get_db
+    from backend.app.services.auth_service import create_access_token, create_session
+    from datetime import timedelta
+
+    app.dependency_overrides[get_db] = lambda: db_session
+    try:
+        token_str, jti, _ = create_access_token(mock_admin)
+        create_session(
+            db_session,
+            admin_id=mock_admin.id,
+            token_jti=jti,
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+        )
+        headers = {"Authorization": f"Bearer {token_str}"}
+        client = TestClient(app)
+
+        # Create published config first
+        DesktopSecurityService.create_or_update_seb_config(
+            db_session,
+            mock_quiz.id,
+            SEBConfigCreateRequest(is_mandatory=True),
+            admin_id=mock_admin.id,
+        )
+
+        # Short reason (<3 chars) should succeed cleanly without 422
+        resp = client.post(
+            f"/api/v1/desktop-exam/quizzes/{mock_quiz.id}/seb-config/revoke",
+            headers=headers,
+            json={"revocation_reason": "no"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["status"] == "revoked"
+        assert resp.json()["revocation_reason"] == "no"
+
+        # Re-publish and revoke with empty body
+        DesktopSecurityService.create_or_update_seb_config(
+            db_session,
+            mock_quiz.id,
+            SEBConfigCreateRequest(is_mandatory=True),
+            admin_id=mock_admin.id,
+        )
+        resp_empty = client.post(
+            f"/api/v1/desktop-exam/quizzes/{mock_quiz.id}/seb-config/revoke",
+            headers=headers,
+        )
+        assert resp_empty.status_code == 200, resp_empty.text
+        assert resp_empty.json()["revocation_reason"] == "Revoked by administrator"
+    finally:
+        app.dependency_overrides.pop(get_db, None)

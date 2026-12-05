@@ -1,6 +1,6 @@
 import uuid
 from typing import Optional, List, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, status, Path, Query, Header, Request, Response
+from fastapi import APIRouter, Body, Depends, HTTPException, status, Path, Query, Header, Request, Response
 from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
@@ -94,7 +94,7 @@ def download_seb_file(
 )
 def revoke_seb_config(
     quiz_id: uuid.UUID = Path(..., description="Target quiz UUID"),
-    req: SEBRevokeRequest = ...,
+    req: Optional[SEBRevokeRequest] = Body(default=None),
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
 ):
@@ -102,7 +102,7 @@ def revoke_seb_config(
     return DesktopSecurityService.revoke_seb_config(
         db=db,
         quiz_id=quiz_id,
-        req=req,
+        req=req or SEBRevokeRequest(),
         admin_id=admin.id,
     )
 

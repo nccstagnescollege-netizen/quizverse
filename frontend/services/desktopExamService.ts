@@ -172,17 +172,19 @@ export const desktopExamService = {
     reason: string,
     adminToken: string
   ): Promise<SEBConfiguration> {
+    const normalizedReason = reason.trim() || 'Revoked by administrator';
     const res = await fetch(`${API_BASE_URL}/desktop-exam/quizzes/${quizId}/seb-config/revoke`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${adminToken}`,
       },
-      body: JSON.stringify({ revocation_reason: reason }),
+      body: JSON.stringify({ revocation_reason: normalizedReason }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to revoke SEB configuration');
+      const msg = err.error?.message || (typeof err.detail === 'string' ? err.detail : null) || 'Failed to revoke SEB configuration';
+      throw new Error(msg);
     }
     return res.json();
   },

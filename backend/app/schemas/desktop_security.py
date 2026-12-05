@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from typing import Optional, List, Dict, Any
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 
 # -------------------------------------------------------------
@@ -48,7 +48,22 @@ class SEBConfigResponse(BaseModel):
 
 
 class SEBRevokeRequest(BaseModel):
-    revocation_reason: str = Field(..., min_length=3, max_length=500)
+    revocation_reason: str = Field(default="Revoked by administrator", min_length=1, max_length=500)
+    reason: Optional[str] = Field(default=None, max_length=500)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_reason(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        raw = data.get("revocation_reason")
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            raw = data.get("reason")
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            data["revocation_reason"] = "Revoked by administrator"
+        elif isinstance(raw, str):
+            data["revocation_reason"] = raw.strip()
+        return data
 
 
 # -------------------------------------------------------------
