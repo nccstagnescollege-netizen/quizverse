@@ -266,7 +266,7 @@ export const analyticsService = {
   },
 
   async getPassFail(token: string, filters?: AnalyticsFilterParams): Promise<PassFailAnalyticsResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/pass-fail${buildQueryString(filters)}`, {
+    const res = await fetch(`${API_BASE_URL}/analytics/pass-rates${buildQueryString(filters)}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
@@ -300,7 +300,7 @@ export const analyticsService = {
 
   async getExaminationTrends(token: string, filters?: AnalyticsFilterParams, interval: string = 'day'): Promise<ExaminationTrendsResponse> {
     const params = { ...(filters || {}), interval };
-    const res = await fetch(`${API_BASE_URL}/analytics/examination-trends${buildQueryString(params)}`, {
+    const res = await fetch(`${API_BASE_URL}/analytics/trends${buildQueryString(params)}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {
@@ -311,7 +311,7 @@ export const analyticsService = {
   },
 
   async getEvaluations(token: string, filters?: AnalyticsFilterParams): Promise<EvaluationAnalyticsResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/evaluations${buildQueryString(filters)}`, {
+    const res = await fetch(`${API_BASE_URL}/analytics/evaluation${buildQueryString(filters)}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) {

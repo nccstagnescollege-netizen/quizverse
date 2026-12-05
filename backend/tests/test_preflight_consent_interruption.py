@@ -78,14 +78,16 @@ def setup_db():
     db.add(quiz)
     db.commit()
 
-    yield {
-        "db": db,
-        "quiz": quiz,
-        "admin": admin,
-    }
-
-    db.close()
-    Base.metadata.drop_all(bind=engine)
+    try:
+        yield {
+            "db": db,
+            "quiz": quiz,
+            "admin": admin,
+        }
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        db.close()
+        Base.metadata.drop_all(bind=engine)
 
 
 def test_monitoring_consent_preflight_guest(setup_db):
@@ -146,3 +148,61 @@ def test_interruption_device_preparation_preflight_guest(setup_db):
     assert data["success"] is True
     assert data["can_proceed"] is True
     assert len(data["recommendations"]) > 0
+
+
+def test_media_session_preflight_candidate_no_fk_error(setup_db):
+    """
+    Candidate initializes media-session during pre-flight with a raw UUID token
+    that is not yet linked to a persisted Student record.
+    Should succeed cleanly without FK errors (candidate_id=None).
+    """
+    app.dependency_overrides[get_db] = lambda: setup_db["db"]
+    quiz_id = str(setup_db["quiz"].id)
+    raw_landing_token = str(uuid.uuid4())
+
+    response = client.post(
+        f"/api/v1/monitoring/examinations/{quiz_id}/media-session",
+        headers={"Authorization": f"Bearer {raw_landing_token}"},
+        json={
+            "peer_id": f"peer-preflight-{uuid.uuid4().hex[:8]}",
+            "role": "student",
+            "camera_status": "Connected",
+            "microphone_status": "Connected",
+        },
+    )
+    assert response.status_code == 200, f"Expected 200 OK, got {response.status_code}: {response.text}"
+    data = response.json()
+    assert data["session_token"]
+    assert data["peer_id"].startswith("peer-preflight-")
+
+
+def test_media_session_invigilator_requires_valid_admin(setup_db):
+    """
+    Invigilator media-session initialization succeeds with valid admin JWT
+    and strictly rejects arbitrary UUID tokens (401).
+    """
+    from backend.app.services.auth_service import create_access_token, create_session
+    from datetime import timedelta
+
+    app.dependency_overrides[get_db] = lambda: setup_db["db"]
+    quiz_id = str(setup_db["quiz"].id)
+    admin = setup_db["admin"]
+
+    # 1. Invalid token for invigilator -> 401
+    bad_resp = client.post(
+        f"/api/v1/monitoring/examinations/{quiz_id}/media-session",
+        headers={"Authorization": f"Bearer {uuid.uuid4()}"},
+        json={"peer_id": "invig-bad", "role": "invigilator"},
+    )
+    assert bad_resp.status_code == 401
+
+    # 2. Valid admin JWT -> 200
+    token_str, jti, _ = create_access_token(admin)
+    create_session(setup_db["db"], admin_id=admin.id, token_jti=jti, expires_at=datetime.now(timezone.utc) + timedelta(hours=1))
+    good_resp = client.post(
+        f"/api/v1/monitoring/examinations/{quiz_id}/media-session",
+        headers={"Authorization": f"Bearer {token_str}"},
+        json={"peer_id": f"invig-peer-{uuid.uuid4().hex[:6]}", "role": "invigilator"},
+    )
+    assert good_resp.status_code == 200, f"Expected 200 OK, got {good_resp.status_code}: {good_resp.text}"
+    assert good_resp.json()["session_token"]

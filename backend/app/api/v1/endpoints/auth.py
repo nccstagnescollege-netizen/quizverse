@@ -40,6 +40,12 @@ async def login(
 
     # 2. Admin Lookup
     admin = db.query(Admin).filter(Admin.email == payload.email.lower()).first()
+    if admin and not admin.password_hash:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Account uses external Supabase authentication provider.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     if not admin or not admin.password_hash or not verify_password(payload.password, admin.password_hash):
         record_failed_attempt(rate_limit_key)
         # Log security audit for failed login attempt

@@ -80,7 +80,7 @@ def create_application() -> FastAPI:
     # 4. API v1 Routers
     app.include_router(api_router, prefix=settings.API_V1_STR)
 
-    @app.get("/", tags=["Root"])
+    @app.api_route("/", methods=["GET", "HEAD"], tags=["Root"])
     async def root():
         return {
             "name": settings.PROJECT_NAME,
@@ -89,24 +89,23 @@ def create_application() -> FastAPI:
             "health": f"{settings.API_V1_STR}/health",
         }
 
-    @app.get("/health", tags=["Health"], include_in_schema=False)
-    @app.get("/api/v1/api/v1/health", tags=["Health"], include_in_schema=False)
+    @app.api_route("/health", methods=["GET", "HEAD"], tags=["Health"], include_in_schema=False)
+    @app.api_route("/api/v1/api/v1/health", methods=["GET", "HEAD"], tags=["Health"], include_in_schema=False)
     async def health_alias(request: Request):
         from backend.app.api.v1.endpoints.health import get_health
         return await get_health(request)
 
-    @app.get("/health/live", tags=["Health"], include_in_schema=False)
+    @app.api_route("/health/live", methods=["GET", "HEAD"], tags=["Health"], include_in_schema=False)
     async def liveness_alias():
         from backend.app.api.v1.endpoints.health import get_liveness
         return await get_liveness()
 
-    @app.get("/health/ready", tags=["Health"], include_in_schema=False)
+    @app.api_route("/health/ready", methods=["GET", "HEAD"], tags=["Health"], include_in_schema=False)
     async def readiness_alias():
         from backend.app.api.v1.endpoints.health import get_readiness
         return await get_readiness()
 
-    @app.get("/health/migrate", tags=["Health"], include_in_schema=False)
-    @app.post("/health/migrate", tags=["Health"], include_in_schema=False)
+    @app.api_route("/health/migrate", methods=["GET", "POST", "HEAD"], tags=["Health"], include_in_schema=False)
     async def migrate_alias(request: Request):
         from backend.app.api.v1.endpoints.health import run_db_migrations
         return await run_db_migrations(request)

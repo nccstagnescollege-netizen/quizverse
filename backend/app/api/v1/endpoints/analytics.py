@@ -101,6 +101,7 @@ def get_performance_analytics(
 
 
 @router.get("/pass-rates", response_model=PassFailAnalyticsResponse)
+@router.get("/pass-fail", response_model=PassFailAnalyticsResponse, include_in_schema=False)
 def get_pass_rates(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),
@@ -131,6 +132,7 @@ def get_academic_performance(
 
 
 @router.get("/trends", response_model=ExaminationTrendsResponse)
+@router.get("/examination-trends", response_model=ExaminationTrendsResponse, include_in_schema=False)
 def get_examination_trends(
     interval: str = Query("day", description="Interval grouping (day, week, month)"),
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
@@ -142,6 +144,7 @@ def get_examination_trends(
 
 
 @router.get("/evaluation", response_model=EvaluationAnalyticsResponse)
+@router.get("/evaluations", response_model=EvaluationAnalyticsResponse, include_in_schema=False)
 def get_evaluation_analytics(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),

@@ -182,9 +182,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       let authToken: string | null = null;
       let adminProfile: AdminProfile | null = null;
+      let shouldTrySupabase = false;
 
-      // 1. Try Supabase Auth first if configured
-      if (supabase) {
+      // 1. Authenticate via QUIZVERSE Backend API Auth first
+      try {
+        const res = await fetch(`${API_BASE}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: normalizedEmail, password }),
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.access_token && data.user) {
+          authToken = data.access_token;
+          adminProfile = data.user;
+        } else {
+          const errMsg = data.error?.message || data.detail || 'Authentication failed. Please verify credentials.';
+          if (errMsg.toLowerCase().includes('supabase')) {
+            shouldTrySupabase = true;
+          } else {
+            setIsLoading(false);
+            return { success: false, error: errMsg };
+          }
+        }
+      } catch {
+        // Backend unreachable or network error: try Supabase if configured
+        shouldTrySupabase = Boolean(supabase);
+      }
+
+      // 2. Fallback to Supabase Auth only for externally managed / Supabase-authenticated accounts
+      if ((!authToken || !adminProfile) && shouldTrySupabase && supabase) {
         try {
           const { data: sbData, error: sbError } = await supabase.auth.signInWithPassword({
             email: normalizedEmail,
@@ -209,27 +236,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
           }
         } catch {
-          // Fall through to backend login
+          // Handled by final check below
         }
-      }
-
-      // 2. Fallback to QUIZVERSE Backend API Auth
-      if (!authToken || !adminProfile) {
-        const res = await fetch(`${API_BASE}/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: normalizedEmail, password }),
-        });
-
-        const data = await res.json();
-        if (!res.ok) {
-          setIsLoading(false);
-          const errMsg = data.error?.message || data.detail || 'Authentication failed. Please verify credentials.';
-          return { success: false, error: errMsg };
-        }
-
-        authToken = data.access_token;
-        adminProfile = data.user;
       }
 
       if (!authToken || !adminProfile) {

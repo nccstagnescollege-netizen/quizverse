@@ -132,6 +132,13 @@ def decode_token(token: str) -> Dict[str, Any]:
         )
 
 
+def verify_access_token(token: str) -> Dict[str, Any]:
+    """
+    Decode and validate an access token. Alias for decode_token.
+    """
+    return decode_token(token)
+
+
 def create_session(
     db: Session,
     admin_id: uuid.UUID,

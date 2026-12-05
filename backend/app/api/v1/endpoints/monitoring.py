@@ -423,34 +423,86 @@ def initialize_media_session(
     admin_id = None
     attempt_id = req.attempt_id
 
-    # Try student verification first
     raw_token = None
     if authorization and authorization.startswith("Bearer "):
         raw_token = authorization.split("Bearer ", 1)[1].strip()
     elif x_exam_session_token:
         raw_token = x_exam_session_token.strip()
 
-    if raw_token:
-        try:
-            cand_sess = StudentExamService.verify_session_token(raw_token)
-            candidate_id = uuid.UUID(str(cand_sess["student_id"])) if "student_id" in cand_sess else None
-            if "attempt_id" in cand_sess:
-                attempt_id = uuid.UUID(str(cand_sess["attempt_id"]))
-        except Exception:
-            # Check if it is an admin token
-            try:
-                from backend.app.services.auth_service import verify_access_token
-                token_data = verify_access_token(raw_token)
-                admin_id = uuid.UUID(token_data.sub)
-            except Exception:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Authentication required for media session initialization."
-                )
-    else:
+    if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing authentication credentials."
+        )
+
+    # 1. Try decoding as administrator/invigilator bearer token (native or Supabase JWT)
+    try:
+        from sqlalchemy import or_
+        from backend.app.services.auth_service import decode_token, is_session_active
+        from backend.app.models.auth_rbac import Admin
+        token_data = decode_token(raw_token)
+        sub = token_data.get("sub") or token_data.get("admin_id")
+        token_jti = token_data.get("jti")
+        session_valid = True
+        if token_jti and not is_session_active(db, token_jti):
+            session_valid = False
+
+        if session_valid and sub:
+            admin_obj = None
+            try:
+                parsed_admin_id = uuid.UUID(str(sub))
+                admin_obj = db.query(Admin).filter(
+                    or_(Admin.id == parsed_admin_id, Admin.auth_user_id == parsed_admin_id)
+                ).first()
+            except (ValueError, TypeError):
+                pass
+            if not admin_obj and token_data.get("email"):
+                admin_obj = db.query(Admin).filter(
+                    Admin.email == str(token_data["email"]).lower()
+                ).first()
+            if admin_obj and admin_obj.status == "active":
+                admin_id = admin_obj.id
+    except Exception:
+        admin_id = None
+
+    # 2. If not an admin token, try candidate examination session token
+    is_preflight = False
+    if not admin_id:
+        from backend.app.models.student import Student
+        try:
+            cand_sess = StudentExamService.verify_session_token(raw_token)
+            if "student_id" in cand_sess and cand_sess["student_id"]:
+                parsed_cand_id = uuid.UUID(str(cand_sess["student_id"]))
+                if db.query(Student.id).filter(Student.id == parsed_cand_id).first():
+                    candidate_id = parsed_cand_id
+            if "attempt_id" in cand_sess and cand_sess["attempt_id"]:
+                attempt_id = uuid.UUID(str(cand_sess["attempt_id"]))
+        except Exception:
+            # 3. Check if it is a preflight candidate landing token
+            try:
+                details = StudentExamService.get_exam_landing_details(db, raw_token)
+                if details:
+                    is_preflight = True
+                    if details.candidate:
+                        candidate_id = details.candidate.id
+                    if details.active_attempt_id:
+                        attempt_id = details.active_attempt_id
+            except Exception:
+                pass
+
+    # 4. Fallback for pre-flight guest check when candidate role is requested with UUID/token
+    if not admin_id and not candidate_id and not is_preflight:
+        if req.role in ("candidate", "student"):
+            try:
+                uuid.UUID(raw_token)
+                is_preflight = True
+            except Exception:
+                pass
+
+    if not admin_id and not candidate_id and not is_preflight:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required for media session initialization."
         )
 
     res = LiveMediaMonitoringService.initialize_media_session(

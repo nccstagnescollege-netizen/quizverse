@@ -14,8 +14,9 @@ router = APIRouter()
 START_TIME = time.time()
 
 
-@router.get(
+@router.api_route(
     "/health",
+    methods=["GET", "HEAD"],
     response_model=HealthResponse,
     summary="System Health & Diagnostic Telemetry",
     description="Returns backend process health, database state, and feature flags without exposing secrets.",
@@ -66,8 +67,9 @@ async def get_health(request: Request) -> HealthResponse:
     return HealthResponse(success=True, data=data, meta=meta)
 
 
-@router.get(
+@router.api_route(
     "/health/live",
+    methods=["GET", "HEAD"],
     summary="Liveness Probe",
     description="Kubernetes/Container orchestrator liveness probe confirming the FastAPI event loop is responsive.",
 )
@@ -82,8 +84,9 @@ async def get_liveness():
     }
 
 
-@router.get(
+@router.api_route(
     "/health/ready",
+    methods=["GET", "HEAD"],
     summary="Readiness Probe",
     description="Readiness probe confirming that critical downstream dependencies (PostgreSQL database) are accepting requests.",
 )
@@ -126,8 +129,9 @@ async def get_readiness():
     }
 
 
-@router.get(
+@router.api_route(
     "/health/detailed",
+    methods=["GET", "HEAD"],
     summary="Detailed Diagnostic Telemetry",
     description="Comprehensive diagnostic health check with pool status and latency metrics without secrets.",
 )

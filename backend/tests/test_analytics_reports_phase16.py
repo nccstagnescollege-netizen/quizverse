@@ -596,3 +596,21 @@ def test_16_report_download_security_and_rbac(client, setup_db):
     # Alice can download her own report -> 200 OK
     dl_alice = client.get(f"/api/v1/analytics/reports/{report_id}/download", headers=_get_headers(alice))
     assert dl_alice.status_code == 200
+
+
+def test_17_analytics_route_aliases(client, setup_db):
+    """Verify backward-compatible route aliases resolve cleanly without 404."""
+    super_admin = setup_db["super_admin"]
+    headers = _get_headers(super_admin)
+
+    res_pf = client.get("/api/v1/analytics/pass-fail", headers=headers)
+    assert res_pf.status_code == 200
+    assert res_pf.json()["overall_pass_count"] == 1
+
+    res_tr = client.get("/api/v1/analytics/examination-trends?interval=day", headers=headers)
+    assert res_tr.status_code == 200
+    assert res_tr.json()["interval"] == "day"
+
+    res_ev = client.get("/api/v1/analytics/evaluations", headers=headers)
+    assert res_ev.status_code == 200
+    assert res_ev.json()["auto_evaluations_completed"] == 2

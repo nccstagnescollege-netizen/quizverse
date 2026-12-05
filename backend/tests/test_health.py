@@ -42,3 +42,11 @@ async def test_404_handler():
         payload = response.json()
         assert payload["success"] is False
         assert payload["error"]["code"] == "HTTP_404"
+
+
+@pytest.mark.asyncio
+async def test_head_probes_supported():
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for path in ("/", "/api/v1/health", "/api/v1/health/live", "/api/v1/health/ready", "/health"):
+            res = await client.head(path)
+            assert res.status_code == 200, f"HEAD {path} returned {res.status_code}"
