@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   FileText,
   CheckCircle2,
@@ -27,8 +27,8 @@ import {
 
 export default function ManualGradingWorkspaceView() {
   const { token: authToken, isLoading: authLoading } = useAuth();
-  const [token, setToken] = useState<string | null>(null);
   const [loadingTasks, setLoadingTasks] = useState(true);
+  const [tasksError, setTasksError] = useState<string | null>(null);
   const [tasks, setTasks] = useState<EvaluationTaskItem[]>([]);
   const [selectedAttemptId, setSelectedAttemptId] = useState<string | null>(null);
 
@@ -46,40 +46,43 @@ export default function ManualGradingWorkspaceView() {
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
-  useEffect(() => {
-    const resolved =
-      authToken ||
-      (typeof window !== 'undefined'
-        ? localStorage.getItem('quizverse_admin_token') ||
-          localStorage.getItem('token') ||
-          localStorage.getItem('admin_token') ||
-          localStorage.getItem('access_token')
-        : null);
-    setToken(resolved);
-    if (!authLoading && !resolved) {
-      setLoadingTasks(false);
-    }
-  }, [authToken, authLoading]);
+  const token = useMemo(() => {
+    if (authToken) return authToken;
+    if (typeof window === 'undefined') return null;
+    return (
+      localStorage.getItem('quizverse_admin_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('admin_token') ||
+      localStorage.getItem('access_token')
+    );
+  }, [authToken]);
 
   const loadTasks = useCallback(async () => {
-    if (!token) return;
+    if (!token) {
+      if (!authLoading) {
+        setLoadingTasks(false);
+        setTasksError('Authentication session not found. Please log in again.');
+      }
+      return;
+    }
     try {
       setLoadingTasks(true);
+      setTasksError(null);
       const res = await evaluationService.listManualTasks(token);
       setTasks(res);
       if (res.length > 0 && !selectedAttemptId) {
         setSelectedAttemptId(res[0].attempt_id);
       }
     } catch (err: any) {
-      console.error('Failed to load tasks', err);
+      setTasksError(err.message || 'Failed to load grading tasks');
     } finally {
       setLoadingTasks(false);
     }
-  }, [token, selectedAttemptId]);
+  }, [token, authLoading, selectedAttemptId]);
 
   useEffect(() => {
-    if (token) loadTasks();
-  }, [token, loadTasks]);
+    loadTasks();
+  }, [loadTasks]);
 
   const loadWorkspace = useCallback(async (attemptId: string) => {
     if (!token) return;
@@ -207,6 +210,17 @@ export default function ManualGradingWorkspaceView() {
 
           {loadingTasks ? (
             <div className="p-6 text-center text-slate-500 text-xs">Loading queue...</div>
+          ) : tasksError ? (
+            <div className="p-6 text-center text-rose-400 text-xs space-y-2">
+              <p>{tasksError}</p>
+              <button
+                type="button"
+                onClick={() => loadTasks()}
+                className="px-3 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 font-semibold"
+              >
+                Retry
+              </button>
+            </div>
           ) : tasks.length === 0 ? (
             <div className="p-8 text-center text-slate-500 space-y-2">
               <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-400/50" />
@@ -228,8 +242,8 @@ export default function ManualGradingWorkspaceView() {
                   <div className="text-xs font-semibold truncate">{t.student_identifier}</div>
                   <div className="text-[11px] text-slate-500 truncate mt-0.5">{t.quiz_title}</div>
                   <div className="flex items-center justify-between text-[10px] font-mono text-cyan-400 mt-2">
-                    <span>{t.pending_questions_count} pending</span>
-                    <span>{new Date(t.submitted_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    <span>{t.pending_manual_count ?? t.pending_questions_count ?? 0} pending</span>
+                    <span>{t.submitted_at ? new Date(t.submitted_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '--'}</span>
                   </div>
                 </button>
               ))}

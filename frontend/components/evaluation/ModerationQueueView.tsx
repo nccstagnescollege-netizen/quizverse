@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   ShieldAlert,
   Search,
@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   Clock,
   Sparkles,
+  RefreshCw,
   X,
   Check,
 } from 'lucide-react';
@@ -23,7 +24,6 @@ import {
 
 export default function ModerationQueueView() {
   const { token: authToken, isLoading: authLoading } = useAuth();
-  const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [queue, setQueue] = useState<ModerationEvaluationItem[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -36,23 +36,25 @@ export default function ModerationQueueView() {
   const [submitting, setSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    const resolved =
-      authToken ||
-      (typeof window !== 'undefined'
-        ? localStorage.getItem('quizverse_admin_token') ||
-          localStorage.getItem('token') ||
-          localStorage.getItem('admin_token') ||
-          localStorage.getItem('access_token')
-        : null);
-    setToken(resolved);
-    if (!authLoading && !resolved) {
-      setLoading(false);
-    }
-  }, [authToken, authLoading]);
+  const token = useMemo(() => {
+    if (authToken) return authToken;
+    if (typeof window === 'undefined') return null;
+    return (
+      localStorage.getItem('quizverse_admin_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('admin_token') ||
+      localStorage.getItem('access_token')
+    );
+  }, [authToken]);
 
   const loadQueue = useCallback(async () => {
-    if (!token) return;
+    if (!token) {
+      if (!authLoading) {
+        setLoading(false);
+        setError('Authentication session not found. Please log in again.');
+      }
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
@@ -63,11 +65,11 @@ export default function ModerationQueueView() {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, authLoading]);
 
   useEffect(() => {
-    if (token) loadQueue();
-  }, [token, loadQueue]);
+    loadQueue();
+  }, [loadQueue]);
 
   const handleOpenActionModal = (
     item: ModerationEvaluationItem,
@@ -120,16 +122,28 @@ export default function ModerationQueueView() {
       {/* Header Banner */}
       <div className="glass-card rounded-2xl border border-surface-border p-6 shadow-xl relative overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 via-rose-500 to-primary-500" />
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
-            <ShieldAlert className="w-6 h-6" />
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-white">Evaluation Review & Moderation Queue</h1>
+              <p className="text-xs text-slate-400 mt-1">
+                Arbitrate flagged or contested answers, resolve grading discrepancies, and maintain institutional scoring fairness.
+              </p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl font-bold text-white">Evaluation Review & Moderation Queue</h1>
-            <p className="text-xs text-slate-400 mt-1">
-              Arbitrate flagged or contested answers, resolve grading discrepancies, and maintain institutional scoring fairness.
-            </p>
-          </div>
+
+          <button
+            type="button"
+            onClick={() => loadQueue()}
+            disabled={loading}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors flex items-center gap-1.5 self-start sm:self-auto disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
         </div>
       </div>
 
@@ -148,9 +162,16 @@ export default function ModerationQueueView() {
             <p className="text-xs">Checking moderation queue for flagged evaluations...</p>
           </div>
         ) : error ? (
-          <div className="p-8 text-center text-rose-400 space-y-2">
+          <div className="p-8 text-center text-rose-400 space-y-3">
             <AlertTriangle className="w-8 h-8 mx-auto" />
             <p className="text-sm font-semibold">{error}</p>
+            <button
+              type="button"
+              onClick={() => loadQueue()}
+              className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 transition-colors"
+            >
+              Retry
+            </button>
           </div>
         ) : queue.length === 0 ? (
           <div className="p-12 text-center text-slate-500 space-y-2">

@@ -942,16 +942,16 @@ class EvaluationService:
                 description=r.description,
                 subject_id=r.subject_id,
                 subject_name=r.subject.subject_name if r.subject else None,
-                applicable_question_types=r.applicable_question_types,
-                total_max_marks=r.total_max_marks,
-                status=r.status,
-                version=r.version,
+                applicable_question_types=r.applicable_question_types or [],
+                total_max_marks=r.total_max_marks if r.total_max_marks is not None else Decimal("0.00"),
+                status=r.status or "approved",
+                version=r.version or 1,
                 grading_instructions=r.grading_instructions,
                 created_by=r.created_by,
                 created_by_name=r.author.full_name if r.author else None,
                 created_at=r.created_at,
                 updated_at=r.updated_at,
-                criteria=[GradingCriterionResponse.model_validate(c) for c in r.criteria],
+                criteria=[GradingCriterionResponse.model_validate(c) for c in (r.criteria or [])],
             )
             result.append(dto)
         return result
@@ -1069,6 +1069,8 @@ class EvaluationService:
         """List evaluations requiring moderation review or marks override."""
         is_super = admin.is_super_admin
         query = db.query(QuestionEvaluation).join(ExaminationResult).join(Quiz).options(
+            joinedload(QuestionEvaluation.result).joinedload(ExaminationResult.student),
+            joinedload(QuestionEvaluation.result).joinedload(ExaminationResult.quiz),
             joinedload(QuestionEvaluation.result).joinedload(ExaminationResult.attempt).joinedload(ExaminationAttempt.student),
             joinedload(QuestionEvaluation.quiz_question),
             joinedload(QuestionEvaluation.evaluator),
@@ -1080,7 +1082,16 @@ class EvaluationService:
             )
         )
         if not is_super:
-            query = query.filter(Quiz.created_by == admin.id)
+            assigned_quiz_ids = [
+                a.quiz_id for a in db.query(GradingAssignment.quiz_id).filter(
+                    GradingAssignment.evaluator_id == admin.id,
+                    GradingAssignment.status == "active",
+                ).all()
+            ]
+            if assigned_quiz_ids:
+                query = query.filter(or_(Quiz.created_by == admin.id, Quiz.id.in_(assigned_quiz_ids)))
+            else:
+                query = query.filter(Quiz.created_by == admin.id)
         if quiz_id:
             query = query.filter(ExaminationResult.quiz_id == quiz_id)
 
@@ -1088,9 +1099,9 @@ class EvaluationService:
         items = []
         for e in evals:
             res = e.result
-            stud = res.student if res else None
+            stud = (res.student if res and res.student else (res.attempt.student if res and res.attempt else None))
             qq = e.quiz_question
-            snap = qq.question_snapshot if qq else {}
+            snap = (qq.question_snapshot or {}) if qq else {}
             items.append(ModerationEvaluationItem(
                 evaluation_id=e.id,
                 result_id=res.id,
@@ -1101,14 +1112,14 @@ class EvaluationService:
                 quiz_question_id=e.quiz_question_id,
                 question_text=snap.get("question_text", "Question"),
                 question_type=snap.get("question_type", "descriptive"),
-                max_marks=e.max_marks,
+                max_marks=e.max_marks if e.max_marks is not None else Decimal("1.00"),
                 student_answer_text=e.attempt_answer.text_response if e.attempt_answer else None,
                 evaluator_id=e.evaluator_id,
                 evaluator_name=e.evaluator.full_name if e.evaluator else None,
-                marks_awarded=e.marks_awarded,
+                marks_awarded=e.marks_awarded if e.marks_awarded is not None else Decimal("0.00"),
                 feedback=e.feedback,
                 private_notes=e.private_notes,
-                is_flagged_for_moderation=e.is_flagged_for_moderation,
+                is_flagged_for_moderation=bool(e.is_flagged_for_moderation),
                 moderation_status=e.moderation_status,
                 override_reason=e.override_reason,
                 created_at=e.created_at,

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Sparkles,
   Plus,
@@ -11,6 +11,7 @@ import {
   BookOpen,
   Award,
   Layers,
+  RefreshCw,
   X,
   Check,
 } from 'lucide-react';
@@ -23,10 +24,10 @@ import {
 
 export default function RubricManagerView() {
   const { token: authToken, isLoading: authLoading } = useAuth();
-  const [token, setToken] = useState<string | null>(null);
   const [rubrics, setRubrics] = useState<GradingRubric[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   // Create / Edit Modal State
@@ -43,38 +44,47 @@ export default function RubricManagerView() {
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
 
+  const token = useMemo(() => {
+    if (authToken) return authToken;
+    if (typeof window === 'undefined') return null;
+    return (
+      localStorage.getItem('quizverse_admin_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('admin_token') ||
+      localStorage.getItem('access_token')
+    );
+  }, [authToken]);
+
   useEffect(() => {
-    const resolved =
-      authToken ||
-      (typeof window !== 'undefined'
-        ? localStorage.getItem('quizverse_admin_token') ||
-          localStorage.getItem('token') ||
-          localStorage.getItem('admin_token') ||
-          localStorage.getItem('access_token')
-        : null);
-    setToken(resolved);
-    if (!authLoading && !resolved) {
-      setLoading(false);
-    }
-  }, [authToken, authLoading]);
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const loadRubrics = useCallback(async () => {
-    if (!token) return;
+    if (!token) {
+      if (!authLoading) {
+        setLoading(false);
+        setError('Authentication session not found. Please log in again.');
+      }
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
-      const res = await evaluationService.listRubrics(token, undefined, search || undefined);
+      const res = await evaluationService.listRubrics(token, undefined, debouncedSearch || undefined);
       setRubrics(res);
     } catch (err: any) {
       setError(err.message || 'Failed to fetch rubrics');
     } finally {
       setLoading(false);
     }
-  }, [token, search]);
+  }, [token, authLoading, debouncedSearch]);
 
   useEffect(() => {
-    if (token) loadRubrics();
-  }, [token, loadRubrics]);
+    loadRubrics();
+  }, [loadRubrics]);
 
   const handleAddCriterion = () => {
     setCriteria((prev) => [
@@ -150,13 +160,24 @@ export default function RubricManagerView() {
             </div>
           </div>
 
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="px-4 py-2 rounded-xl text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white transition-colors flex items-center gap-1.5 shadow-lg shadow-primary-900/30"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Rubric</span>
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => loadRubrics()}
+              disabled={loading}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white transition-colors flex items-center gap-1.5 shadow-lg shadow-primary-900/30"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create Rubric</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -186,6 +207,18 @@ export default function RubricManagerView() {
         <div className="glass-card rounded-2xl border border-surface-border p-12 text-center text-slate-400 space-y-3">
           <div className="w-8 h-8 rounded-full border-2 border-primary-500/20 border-t-primary-500 animate-spin mx-auto" />
           <p className="text-xs">Loading rubric catalog...</p>
+        </div>
+      ) : error ? (
+        <div className="glass-card rounded-2xl border border-rose-500/30 p-8 text-center text-rose-400 space-y-3">
+          <AlertTriangle className="w-8 h-8 mx-auto" />
+          <p className="text-sm font-semibold">{error}</p>
+          <button
+            type="button"
+            onClick={() => loadRubrics()}
+            className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 transition-colors"
+          >
+            Retry
+          </button>
         </div>
       ) : rubrics.length === 0 ? (
         <div className="glass-card rounded-2xl border border-surface-border p-12 text-center text-slate-500 space-y-2">

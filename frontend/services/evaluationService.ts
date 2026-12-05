@@ -4,6 +4,32 @@
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
+async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 20000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Request timed out while waiting for the server. Please try again.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function parseErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = await res.json();
+    if (typeof data?.detail === 'string') return data.detail;
+    if (Array.isArray(data?.detail)) return data.detail.map((d: any) => d?.msg || JSON.stringify(d)).join(', ');
+  } catch {
+    // Non-JSON error response (e.g., 502/504 HTML or plain text)
+  }
+  return `${fallback} (HTTP ${res.status})`;
+}
+
 export interface GradingCriterion {
   id?: string;
   rubric_id?: string;
@@ -125,14 +151,17 @@ export interface EvaluationJobStatus {
 }
 
 export interface EvaluationTaskItem {
-  job_id: string;
+  job_id?: string;
   attempt_id: string;
   quiz_id: string;
   quiz_title: string;
   subject_name?: string | null;
   student_identifier: string;
-  submitted_at: string;
-  pending_questions_count: number;
+  total_questions?: number;
+  pending_manual_count?: number;
+  pending_questions_count?: number;
+  submitted_at?: string | null;
+  status?: string;
 }
 
 export interface ResultListItem {
@@ -295,17 +324,17 @@ export const evaluationService = {
 
   async listManualTasks(token: string, quizId?: string): Promise<EvaluationTaskItem[]> {
     const url = quizId ? `${API_BASE_URL}/evaluations/tasks?quiz_id=${quizId}` : `${API_BASE_URL}/evaluations/tasks`;
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to list manual grading tasks');
+    const res = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to list manual grading tasks'));
     return res.json();
   },
 
   // 2. Manual Grading Workspace
   async getGradingWorkspace(token: string, attemptId: string): Promise<ManualGradingWorkspace> {
-    const res = await fetch(`${API_BASE_URL}/grading/workspaces/${attemptId}`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/grading/workspaces/${attemptId}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to fetch grading workspace');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to fetch grading workspace'));
     return res.json();
   },
 
@@ -323,7 +352,7 @@ export const evaluationService = {
       flag_for_moderation?: boolean;
     }
   ): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/grading/workspace/evaluate`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/grading/workspace/evaluate`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -331,7 +360,7 @@ export const evaluationService = {
       },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to save evaluation marks');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to save evaluation marks'));
     return res.json();
   },
 
@@ -342,15 +371,15 @@ export const evaluationService = {
     if (search) params.append('search', search);
     const qs = params.toString() ? `?${params.toString()}` : '';
 
-    const res = await fetch(`${API_BASE_URL}/grading/rubrics${qs}`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/grading/rubrics${qs}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to list rubrics');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to list rubrics'));
     return res.json();
   },
 
   async createRubric(token: string, payload: any): Promise<GradingRubric> {
-    const res = await fetch(`${API_BASE_URL}/grading/rubrics`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/grading/rubrics`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -358,12 +387,12 @@ export const evaluationService = {
       },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to create rubric');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to create rubric'));
     return res.json();
   },
 
   async updateRubric(token: string, rubricId: string, payload: any): Promise<GradingRubric> {
-    const res = await fetch(`${API_BASE_URL}/grading/rubrics/${rubricId}`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/grading/rubrics/${rubricId}`, {
       method: 'PATCH',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -371,20 +400,20 @@ export const evaluationService = {
       },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to update rubric');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to update rubric'));
     return res.json();
   },
 
   // 4. Assignments
   async listAssignments(token: string, quizId?: string): Promise<GradingAssignment[]> {
     const url = quizId ? `${API_BASE_URL}/grading/assignments?quiz_id=${quizId}` : `${API_BASE_URL}/grading/assignments`;
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to list grading assignments');
+    const res = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to list grading assignments'));
     return res.json();
   },
 
   async createAssignment(token: string, payload: any): Promise<GradingAssignment> {
-    const res = await fetch(`${API_BASE_URL}/grading/assignments`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/grading/assignments`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -392,15 +421,15 @@ export const evaluationService = {
       },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to assign evaluator');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to assign evaluator'));
     return res.json();
   },
 
   // 5. Moderation
   async listModerationQueue(token: string, quizId?: string): Promise<ModerationEvaluationItem[]> {
     const url = quizId ? `${API_BASE_URL}/evaluations/moderation?quiz_id=${quizId}` : `${API_BASE_URL}/evaluations/moderation`;
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to fetch moderation queue');
+    const res = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to fetch moderation queue'));
     return res.json();
   },
 
@@ -411,7 +440,7 @@ export const evaluationService = {
     newMarks?: number,
     reason?: string
   ): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/evaluations/moderation/${evaluationId}/action`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/evaluations/moderation/${evaluationId}/action`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -424,7 +453,7 @@ export const evaluationService = {
         override_reason: reason,
       }),
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to process moderation action');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to process moderation action'));
     return res.json();
   },
 
@@ -451,10 +480,10 @@ export const evaluationService = {
     if (params?.limit) qp.append('limit', String(params.limit));
     const qs = qp.toString() ? `?${qp.toString()}` : '';
 
-    const res = await fetch(`${API_BASE_URL}/results${qs}`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/results${qs}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to list results');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to list results'));
     return res.json();
   },
 
