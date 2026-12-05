@@ -3,13 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import {
   Lock,
-  ShieldCheck,
-  Clock,
   AlertTriangle,
   RefreshCw,
   CheckCircle2,
-  Sliders,
-  FileText,
   UserCheck,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -27,7 +23,7 @@ export default function SecurityCenterPrivacyPage() {
   // Edit Modal State
   const [editingPolicy, setEditingPolicy] = useState<PrivacyRetentionPolicy | null>(null);
   const [newRetentionDays, setNewRetentionDays] = useState<number>(30);
-  const [justification, setJustification] = useState('');
+  const [purposeText, setPurposeText] = useState('');
   const [saving, setSaving] = useState(false);
   const [modalSuccess, setModalSuccess] = useState<string | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -53,7 +49,7 @@ export default function SecurityCenterPrivacyPage() {
   const handleOpenEdit = (p: PrivacyRetentionPolicy) => {
     setEditingPolicy(p);
     setNewRetentionDays(p.retention_days);
-    setJustification('');
+    setPurposeText(p.purpose_of_collection || '');
     setModalSuccess(null);
     setModalError(null);
   };
@@ -62,24 +58,19 @@ export default function SecurityCenterPrivacyPage() {
     e.preventDefault();
     if (!token || !editingPolicy) return;
 
-    if (!justification.trim()) {
-      setModalError('A formal institutional justification is required to adjust retention periods.');
-      return;
-    }
-
     try {
       setSaving(true);
       setModalError(null);
       await securityCenterService.updatePrivacyRetention(token, {
-        category: editingPolicy.category,
+        category: editingPolicy.data_category,
         retention_days: newRetentionDays,
-        justification: justification.trim(),
+        purpose_of_collection: purposeText.trim() || undefined,
       });
       setModalSuccess('Retention policy updated and logged in immutable audit records.');
       setTimeout(() => {
         setEditingPolicy(null);
         fetchPolicies();
-      }, 1500);
+      }, 1200);
     } catch (err: any) {
       setModalError(err.message || 'Failed to update retention policy.');
     } finally {
@@ -143,18 +134,20 @@ export default function SecurityCenterPrivacyPage() {
                 <tr>
                   <th className="py-3 px-4">Data Category</th>
                   <th className="py-3 px-4">Retention Window</th>
-                  <th className="py-3 px-4">Anonymization Procedure</th>
-                  <th className="py-3 px-4">Immutability</th>
+                  <th className="py-3 px-4">Purpose & Anonymization</th>
+                  <th className="py-3 px-4">Governance Lock</th>
                   <th className="py-3 px-4 text-right">Governance Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-border">
                 {policies.map((p) => (
-                  <tr key={p.category} className="hover:bg-surface-surface/40 transition-colors">
+                  <tr key={p.data_category} className="hover:bg-surface-surface/40 transition-colors">
                     <td className="py-3.5 px-4">
-                      <div className="font-semibold text-foreground">{p.display_name}</div>
+                      <div className="font-semibold text-foreground capitalize">
+                        {p.data_category.replace(/_/g, ' ')}
+                      </div>
                       <div className="text-[11px] font-mono text-muted-foreground uppercase">
-                        {p.category}
+                        {p.data_category}
                       </div>
                     </td>
                     <td className="py-3.5 px-4 font-mono font-bold text-xs">
@@ -167,12 +160,15 @@ export default function SecurityCenterPrivacyPage() {
                       )}
                     </td>
                     <td className="py-3.5 px-4 text-xs text-muted-foreground max-w-xs">
-                      {p.anonymization_procedure}
+                      <div className="text-foreground">{p.purpose_of_collection}</div>
+                      {p.anonymization_procedure && (
+                        <div className="text-[11px] text-muted-foreground mt-0.5">{p.anonymization_procedure}</div>
+                      )}
                     </td>
                     <td className="py-3.5 px-4">
-                      {p.is_immutable_audit ? (
+                      {p.is_locked ? (
                         <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-[10px] font-mono font-bold">
-                          IMMUTABLE AUDIT
+                          LOCKED RECORD
                         </span>
                       ) : (
                         <span className="px-2 py-0.5 rounded bg-surface-surface text-muted-foreground text-[10px] font-mono">
@@ -181,7 +177,7 @@ export default function SecurityCenterPrivacyPage() {
                       )}
                     </td>
                     <td className="py-3.5 px-4 text-right">
-                      {isSuperAdmin && !p.is_immutable_audit ? (
+                      {isSuperAdmin && !p.is_locked ? (
                         <button
                           onClick={() => handleOpenEdit(p)}
                           className="px-3 py-1.5 rounded-lg border border-surface-border hover:bg-surface-surface text-xs font-medium text-foreground transition-colors"
@@ -190,7 +186,7 @@ export default function SecurityCenterPrivacyPage() {
                         </button>
                       ) : (
                         <span className="text-[11px] text-muted-foreground font-mono">
-                          {p.is_immutable_audit ? 'Locked' : 'Super Admin Only'}
+                          {p.is_locked ? 'Locked' : 'Super Admin Only'}
                         </span>
                       )}
                     </td>
@@ -210,7 +206,10 @@ export default function SecurityCenterPrivacyPage() {
               Modify Data Retention Window
             </h3>
             <p className="text-xs text-muted-foreground mb-4">
-              Category: <span className="font-semibold text-foreground">{editingPolicy.display_name}</span>
+              Category:{' '}
+              <span className="font-semibold text-foreground capitalize">
+                {editingPolicy.data_category.replace(/_/g, ' ')}
+              </span>
             </p>
 
             <form onSubmit={handleSavePolicy} className="space-y-4">
@@ -220,25 +219,24 @@ export default function SecurityCenterPrivacyPage() {
                 </label>
                 <input
                   type="number"
-                  min={1}
-                  max={365}
+                  min={0}
+                  max={3650}
                   required
                   value={newRetentionDays}
-                  onChange={(e) => setNewRetentionDays(parseInt(e.target.value) || 1)}
+                  onChange={(e) => setNewRetentionDays(parseInt(e.target.value, 10) || 0)}
                   className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-surface-border bg-surface-surface focus:outline-none focus:ring-1 focus:ring-brand-500 font-mono"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-foreground mb-1">
-                  Institutional Justification (Audited): *
+                  Purpose & Compliance Justification:
                 </label>
                 <textarea
                   rows={3}
-                  required
-                  placeholder="e.g. Updated institutional policy in compliance with State Higher Education Board decree..."
-                  value={justification}
-                  onChange={(e) => setJustification(e.target.value)}
+                  placeholder="e.g. Updated institutional policy in compliance with institutional audit schedule..."
+                  value={purposeText}
+                  onChange={(e) => setPurposeText(e.target.value)}
                   className="w-full p-2.5 text-xs sm:text-sm rounded-xl border border-surface-border bg-surface-surface focus:outline-none focus:ring-1 focus:ring-brand-500"
                 />
               </div>

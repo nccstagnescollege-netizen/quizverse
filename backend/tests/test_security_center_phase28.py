@@ -574,3 +574,32 @@ def test_10_privacy_retention_and_audit_trail(setup_db):
     assert len(logs) > 0
     actions = [l.action for l in logs]
     assert any("POLICY" in a or "SECURITY_ACTION" in a or "PRIVACY" in a for a in actions)
+
+
+def test_11_security_center_optional_device_check_and_filters(setup_db):
+    """Verify optional quiz_id in device check, status='all' / search in live sessions, and audit skip pagination."""
+    data = setup_db
+    db = data["db"]
+    super_admin = data["super_admin"]
+
+    chk = AntiCheatingControlCenterService.check_device_compatibility(
+        db,
+        DeviceCheckRequest(
+            os_name="Windows",
+            browser_name="Chrome",
+            has_camera=True,
+            has_microphone=True,
+        ),
+    )
+    assert chk.can_enter is True
+    assert chk.security_mode == "STANDARD_BROWSER"
+
+    feed_all = AntiCheatingControlCenterService.get_live_exam_sessions(
+        db, super_admin, status_filter="all", search="Jordan"
+    )
+    assert feed_all.total_active >= 1
+
+    logs_page2 = AntiCheatingControlCenterService.get_security_audit_logs(
+        db, super_admin, limit=2, skip=1
+    )
+    assert isinstance(logs_page2, list)

@@ -117,7 +117,7 @@ class DeviceCapabilityMatrixResponse(BaseModel):
 
 
 class DeviceCheckRequest(BaseModel):
-    quiz_id: uuid.UUID
+    quiz_id: Optional[uuid.UUID] = None
     os_name: str
     os_version: Optional[str] = None
     browser_name: str

@@ -407,20 +407,28 @@ class AntiCheatingControlCenterService:
 
         # 1. SEB Conflict Check
         require_seb = payload.get("require_seb", False)
+        allow_mobile = payload.get("allow_mobile", False)
         if require_seb:
             supported = ["Windows 10/11", "macOS (10.13+)"]
             unsupported.extend(["Android (Standard Browser)", "iOS (Standard Browser)", "Linux"])
+            if allow_mobile:
+                conflicts.append("Conflicting requirements: 'require_seb' cannot be combined with 'allow_mobile' because Safe Exam Browser is not supported for standard mobile testing here.")
             warnings.append("Safe Exam Browser required: Mobile devices and Linux stations will be blocked from examination entry.")
             recommendations.append("Ensure students are informed in advance to install Safe Exam Browser 3.x+ on desktop computers.")
 
         # 2. Native Mobile Secure App Check
-        require_native = payload.get("require_native_app", False)
+        require_native = payload.get("require_native_app", False) or payload.get("require_android_native", False)
         if require_native:
             if require_seb:
                 conflicts.append("Conflicting requirements: Cannot mandate both 'require_seb' (Desktop) and 'require_native_app' (Mobile) simultaneously.")
             supported = ["Android (QUIZVERSE Native App)", "iOS (QUIZVERSE Native App)"]
             unsupported.extend(["Standard Desktop Browsers (Chrome, Firefox, Safari)"])
             warnings.append("Native App Mode mandated: Web browser access will be disabled.")
+
+        # 2b. OS Screenshot Blocking Check
+        if payload.get("block_os_screenshots", False) and not require_native and not require_seb:
+            warnings.append("OS screenshot blocking is only enforceable in Android Native Secure Mode (FLAG_SECURE) or SEB, not standard web browsers.")
+            recommendations.append("Enable Dynamic Watermarking to deter off-screen capture on standard browsers.")
 
         # 3. AI Proctoring Hardware Pre-requisites
         webcam = payload.get("webcam_monitoring_enabled", False)
@@ -604,24 +612,29 @@ class AntiCheatingControlCenterService:
     @staticmethod
     def check_device_compatibility(db: Session, req: DeviceCheckRequest) -> DeviceCheckResponse:
         """
-        Evaluates a candidate's station against the security policy of an examination.
+        Evaluates a candidate's station against the security policy of an examination
+        (or performs baseline capability inspection when quiz_id is omitted).
         """
-        quiz = db.query(Quiz).filter(Quiz.id == req.quiz_id).first()
-        if not quiz:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quiz not found.")
+        quiz = None
+        cfg = None
+        seb_cfg = None
+        if req.quiz_id:
+            quiz = db.query(Quiz).filter(Quiz.id == req.quiz_id).first()
+            if not quiz:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Quiz not found.")
+            cfg = quiz.configuration
+            seb_cfg = db.query(SEBConfiguration).filter(
+                SEBConfiguration.quiz_id == req.quiz_id,
+                SEBConfiguration.is_mandatory == True
+            ).first()
 
-        cfg = quiz.configuration
         reasons: List[str] = []
         actions: List[str] = []
         can_enter = True
-        security_mode = "STANDARD_BROWSER"
+        security_mode = "SAFE_EXAM_BROWSER" if req.is_seb else ("NATIVE_MOBILE_APP" if req.is_native_app else "STANDARD_BROWSER")
         compat_level = "FULL"
 
         # 1. SEB Requirement
-        seb_cfg = db.query(SEBConfiguration).filter(
-            SEBConfiguration.quiz_id == req.quiz_id,
-            SEBConfiguration.is_mandatory == True
-        ).first()
         if (cfg and getattr(cfg, "require_seb", False)) or seb_cfg:
             security_mode = "SAFE_EXAM_BROWSER"
             if not req.is_seb:
@@ -672,6 +685,7 @@ class AntiCheatingControlCenterService:
         admin: Admin,
         quiz_id: Optional[uuid.UUID] = None,
         status_filter: Optional[str] = None,
+        search: Optional[str] = None,
     ) -> LiveExamSessionListResponse:
         """
         Returns real-time examination sessions with device, connection, timer,
@@ -690,12 +704,21 @@ class AntiCheatingControlCenterService:
         elif auth_quiz_ids is not None:
             query = query.filter(ExaminationAttempt.quiz_id.in_(auth_quiz_ids))
 
-        if status_filter:
+        if status_filter and status_filter != "all":
             query = query.filter(ExaminationAttempt.status == status_filter)
-        else:
+        elif not status_filter:
             query = query.filter(ExaminationAttempt.status == "in_progress")
 
         attempts = query.order_by(desc(ExaminationAttempt.started_at)).all()
+        if search and search.strip():
+            q = search.strip().lower()
+            attempts = [
+                att for att in attempts
+                if (att.quiz and q in (att.quiz.title or "").lower())
+                or (att.student and q in (att.student.full_name or "").lower())
+                or (att.student and att.student.profile and q in (att.student.profile.student_identifier or "").lower())
+                or q in str(att.id).lower()
+            ]
         now = datetime.now(timezone.utc)
 
         sessions: List[LiveExamSessionItem] = []
@@ -989,7 +1012,7 @@ class AntiCheatingControlCenterService:
 
     @staticmethod
     def get_security_audit_logs(
-        db: Session, admin: Admin, limit: int = 50, action_filter: Optional[str] = None
+        db: Session, admin: Admin, limit: int = 50, skip: int = 0, action_filter: Optional[str] = None
     ) -> List[SecurityAuditEventResponse]:
         """
         Retrieves the tamper-evident append-only security audit log.
@@ -1010,7 +1033,7 @@ class AntiCheatingControlCenterService:
         if action_filter:
             query = query.filter(SecurityAuditEvent.action.ilike(f"%{action_filter}%"))
 
-        logs = query.order_by(desc(SecurityAuditEvent.timestamp)).limit(limit).all()
+        logs = query.order_by(desc(SecurityAuditEvent.timestamp)).offset(skip).limit(limit).all()
         return [
             SecurityAuditEventResponse(
                 id=log.id,

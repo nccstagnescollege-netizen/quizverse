@@ -9,94 +9,76 @@ export interface SecurityOverviewStats {
   active_examinations_count: number;
   active_attempts_count: number;
   connected_students_count: number;
-  interrupted_attempts_count: number;
+  interrupted_students_count: number;
   open_incidents_count: number;
   critical_incidents_count: number;
-  active_proctoring_sessions_count: number;
-  high_risk_proctoring_count: number;
+  awaiting_action_incidents_count: number;
+  seb_active_count: number;
+  native_mobile_active_count: number;
+  standard_browser_count: number;
+  proctoring_sessions_count: number;
   pending_recovery_count: number;
-  seb_enforced_exams_count: number;
-  android_native_exams_count: number;
-  security_events_last_hour_count: number;
-  subsystem_health_summary: Record<string, string>;
-  quick_action_items: Array<{
-    type: string;
-    label: string;
-    count: number;
-    severity: 'critical' | 'high' | 'medium' | 'low';
-    target_url: string;
-  }>;
+  last_refresh_timestamp: string;
 }
 
-export interface SubsystemHealth {
-  name: string;
-  status: 'healthy' | 'degraded' | 'offline';
-  latency_ms: number;
-  message: string;
-  last_checked_at: string;
-  details?: Record<string, any>;
+export interface SecurityHealthItem {
+  component: string;
+  status: 'OPERATIONAL' | 'DEGRADED' | 'UNAVAILABLE' | 'NOT_CONFIGURED' | 'CRITICAL' | string;
+  latency_ms?: number | null;
+  details?: string | null;
+  last_checked: string;
 }
 
 export interface SecurityHealthResponse {
-  overall_status: 'healthy' | 'degraded' | 'offline';
+  overall_status: 'HEALTHY' | 'DEGRADED' | 'CRITICAL' | string;
+  checks: SecurityHealthItem[];
   timestamp: string;
-  subsystems: SubsystemHealth[];
 }
 
 export interface SecurityPolicyTemplate {
   id: string;
-  name: string;
+  template_name: string;
   code: string;
-  description: string;
-  is_system: boolean;
-  category: string;
-  config: Record<string, any>;
-  supported_platforms: string[];
-  restricted_platforms: string[];
+  description?: string | null;
+  is_system_template: boolean;
+  configuration_payload: Record<string, any>;
+  required_capabilities?: string[] | null;
+  platform_limitations?: string[] | null;
   created_at: string;
   updated_at: string;
 }
 
-export interface PolicyValidationConflict {
-  field_name: string;
-  conflict_rule: string;
-  description: string;
-  suggested_resolution: string;
-}
-
 export interface PolicyValidationResult {
   is_valid: boolean;
-  severity: 'valid' | 'warning' | 'conflict_error';
-  conflicts: PolicyValidationConflict[];
+  conflicts: string[];
+  warnings: string[];
   recommendations: string[];
-  compatible_platforms: string[];
-  incompatible_platforms: string[];
+  supported_platforms: string[];
+  unsupported_platforms: string[];
 }
 
-export interface PlatformCapability {
-  platform: string;
-  display_name: string;
-  tier: string;
-  supported_modes: string[];
-  browser_lockdown_supported: boolean;
-  fullscreen_lock_supported: boolean;
-  tab_switch_detection_supported: boolean;
-  clipboard_restriction_supported: boolean;
-  watermark_supported: boolean;
-  ai_proctoring_supported: boolean;
-  os_screenshot_blocking_supported: boolean;
-  phone_call_suppression_supported: boolean;
-  notification_shade_blocking_supported: boolean;
-  boundary_notes: string;
+export interface CapabilityItem {
+  feature_name: string;
+  description: string;
+  standard_browser: 'SUPPORTED' | 'LIMITED' | 'UNAVAILABLE' | string;
+  seb_desktop: 'SUPPORTED' | 'LIMITED' | 'UNAVAILABLE' | string;
+  android_native: 'SUPPORTED' | 'LIMITED' | 'UNAVAILABLE' | string;
+  ios_browser: 'SUPPORTED' | 'LIMITED' | 'UNAVAILABLE' | string;
+  technical_boundary_note: string;
+}
+
+export interface DeviceCapabilityMatrixResponse {
+  platforms: string[];
+  capabilities: CapabilityItem[];
+  last_updated: string;
 }
 
 export interface DeviceCompatibilityCheckResponse {
-  detected_platform: string;
-  is_compatible: boolean;
-  unmet_requirements: string[];
-  warnings: string[];
-  suggested_mode: string;
-  platform_boundary_explanation: string;
+  can_enter: boolean;
+  security_mode: string;
+  compatibility_level: 'FULL' | 'LIMITED' | 'INCOMPATIBLE' | string;
+  reasons: string[];
+  recommended_actions: string[];
 }
 
 export interface LiveExamSessionItem {
@@ -105,63 +87,78 @@ export interface LiveExamSessionItem {
   quiz_title: string;
   student_id: string;
   student_name: string;
-  student_identifier: string;
+  student_identifier?: string | null;
   status: string;
-  client_platform: string;
-  connection_status: 'connected' | 'reconnecting' | 'disconnected';
-  remaining_seconds: number;
-  open_incidents_count: number;
-  highest_incident_severity?: string;
-  ai_proctoring_score?: number;
-  ai_proctoring_level?: string;
-  is_interrupted: boolean;
-  pending_recovery: boolean;
-  last_heartbeat_at?: string;
-  started_at: string;
+  device_category: string;
+  browser_or_app: string;
+  security_mode: string;
+  connection_status: 'ONLINE' | 'DEGRADED' | 'OFFLINE' | string;
+  last_heartbeat_at?: string | null;
+  server_remaining_seconds: number;
+  watermark_code?: string | null;
+  proctoring_risk_score?: number | null;
+  proctoring_risk_level?: string | null;
+  incident_count: number;
+  critical_incident_count: number;
+}
+
+export interface LiveExamSessionListResponse {
+  total_active: number;
+  sessions: LiveExamSessionItem[];
 }
 
 export interface SecurityActionRequest {
-  action: 'SEND_WARNING' | 'FLAG_ATTEMPT' | 'PAUSE_EXAM' | 'PERMIT_RECOVERY' | 'REVOKE_SESSION' | 'TERMINATE_ATTEMPT';
+  action_type: 'SEND_WARNING' | 'FLAG_ATTEMPT' | 'PAUSE_EXAM' | 'PERMIT_RECOVERY' | 'REVOKE_SESSION' | 'TERMINATE_ATTEMPT';
   attempt_id: string;
+  quiz_id: string;
   reason: string;
-  confirmation_code: string; // Must be "CONFIRM"
-  custom_message?: string;
+  confirmation_code?: string;
+}
+
+export interface SecurityActionExecuteResponse {
+  success: boolean;
+  action_type: string;
+  attempt_id: string;
+  previous_status: string;
+  new_status: string;
+  message: string;
+  audit_event_id: string;
 }
 
 export interface SecurityReportsData {
-  timeframe_days: number;
-  total_incidents: number;
-  incidents_by_category: Record<string, number>;
-  incidents_by_severity: Record<string, number>;
-  incident_resolution_rate: number;
-  average_recovery_time_seconds: number;
-  false_positive_rate_estimate: number;
-  policy_compliance_index: number;
-  top_flagged_quizzes: Array<{ quiz_id: string; quiz_title: string; incident_count: number }>;
+  total_events_count: number;
+  incident_category_breakdown: Record<string, number>;
+  incident_severity_breakdown: Record<string, number>;
+  security_mode_distribution: Record<string, number>;
+  network_interruption_rate: number;
+  examination_recovery_rate: number;
+  false_positive_rate: number;
+  timeline_distribution: Array<Record<string, any>>;
 }
 
 export interface PrivacyRetentionPolicy {
-  category: string;
-  display_name: string;
+  id: string;
+  data_category: string;
   retention_days: number;
-  anonymization_procedure: string;
-  is_immutable_audit: boolean;
-  last_updated_at?: string;
+  purpose_of_collection: string;
+  anonymization_procedure?: string | null;
+  requires_explicit_consent: boolean;
+  is_locked: boolean;
+  updated_at: string;
 }
 
 export interface SecurityAuditEvent {
   id: string;
-  actor_id?: string;
-  actor_name: string;
+  actor_id?: string | null;
   actor_role: string;
+  actor_name: string;
   action: string;
   target_type: string;
-  target_id?: string;
-  reason?: string;
+  target_id?: string | null;
+  reason?: string | null;
   outcome: string;
-  ip_address?: string;
-  created_at: string;
-  details?: Record<string, any>;
+  details?: Record<string, any> | null;
+  timestamp: string;
 }
 
 class SecurityCenterService {
@@ -172,13 +169,17 @@ class SecurityCenterService {
     };
   }
 
+  private async extractError(res: Response, fallback: string): Promise<string> {
+    const err = await res.json().catch(() => ({}));
+    return err.error?.message || err.detail || fallback;
+  }
+
   async getOverview(token: string): Promise<SecurityOverviewStats> {
     const res = await fetch(`${API_BASE_URL}/security-center/overview`, {
       headers: this.getHeaders(token),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch security overview stats');
+      throw new Error(await this.extractError(res, 'Failed to fetch security overview stats'));
     }
     return res.json();
   }
@@ -188,185 +189,222 @@ class SecurityCenterService {
       headers: this.getHeaders(token),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch security subsystem health');
+      throw new Error(await this.extractError(res, 'Failed to fetch security subsystem health'));
     }
     return res.json();
   }
 
   async listPolicyTemplates(token: string): Promise<SecurityPolicyTemplate[]> {
-    const res = await fetch(`${API_BASE_URL}/security-center/policies/templates`, {
+    const res = await fetch(`${API_BASE_URL}/security-center/policies`, {
       headers: this.getHeaders(token),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch policy templates');
+      throw new Error(await this.extractError(res, 'Failed to fetch policy templates'));
     }
     return res.json();
   }
 
-  async createCustomTemplate(token: string, payload: {
-    name: string;
-    code: string;
-    description: string;
-    category?: string;
-    config: Record<string, any>;
-    supported_platforms?: string[];
-    restricted_platforms?: string[];
-  }): Promise<SecurityPolicyTemplate> {
-    const res = await fetch(`${API_BASE_URL}/security-center/policies/templates`, {
+  async createCustomTemplate(
+    token: string,
+    payload: {
+      template_name: string;
+      code: string;
+      description?: string;
+      configuration_payload: Record<string, any>;
+      required_capabilities?: string[];
+      platform_limitations?: string[];
+    }
+  ): Promise<SecurityPolicyTemplate> {
+    const res = await fetch(`${API_BASE_URL}/security-center/policies`, {
       method: 'POST',
       headers: this.getHeaders(token),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to create security template');
+      throw new Error(await this.extractError(res, 'Failed to create security template'));
     }
     return res.json();
   }
 
-  async validatePolicy(token: string, config: Record<string, any>): Promise<PolicyValidationResult> {
+  async validatePolicy(
+    token: string,
+    config: Record<string, any>,
+    targetQuizId?: string
+  ): Promise<PolicyValidationResult> {
     const res = await fetch(`${API_BASE_URL}/security-center/policies/validate`, {
       method: 'POST',
       headers: this.getHeaders(token),
-      body: JSON.stringify({ config }),
+      body: JSON.stringify({
+        configuration_payload: config,
+        ...(targetQuizId ? { target_quiz_id: targetQuizId } : {}),
+      }),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to validate security policy');
+      throw new Error(await this.extractError(res, 'Failed to validate security policy'));
     }
     return res.json();
   }
 
-  async assignPolicy(token: string, payload: {
+  async assignPolicy(
+    token: string,
+    payload: {
+      quiz_id: string;
+      template_code_or_id: string;
+      custom_overrides?: Record<string, any>;
+    }
+  ): Promise<{
+    success: boolean;
     quiz_id: string;
-    template_code_or_id: string;
-    custom_overrides?: Record<string, any>;
-  }): Promise<{ message: string; quiz_id: string; applied_template: string }> {
+    template_assigned: string;
+    applied_configuration: Record<string, any>;
+    audit_event_id: string;
+  }> {
     const res = await fetch(`${API_BASE_URL}/security-center/policies/assign`, {
       method: 'POST',
       headers: this.getHeaders(token),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to assign policy to quiz');
+      throw new Error(await this.extractError(res, 'Failed to assign policy to quiz'));
     }
     return res.json();
   }
 
-  async getCapabilityMatrix(token: string): Promise<PlatformCapability[]> {
-    const res = await fetch(`${API_BASE_URL}/security-center/device/capabilities`, {
+  async getCapabilityMatrix(token: string): Promise<DeviceCapabilityMatrixResponse> {
+    const res = await fetch(`${API_BASE_URL}/security-center/device-capabilities`, {
       headers: this.getHeaders(token),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch device capability matrix');
+      throw new Error(await this.extractError(res, 'Failed to fetch device capability matrix'));
     }
     return res.json();
   }
 
-  async checkDeviceCompatibility(token: string, payload: {
-    user_agent?: string;
-    platform?: string;
-    sec_ch_ua?: string;
-    quiz_id?: string;
-  }): Promise<DeviceCompatibilityCheckResponse> {
-    const res = await fetch(`${API_BASE_URL}/security-center/device/compatibility-check`, {
+  async checkDeviceCompatibility(
+    token: string,
+    payload: {
+      quiz_id?: string;
+      os_name: string;
+      os_version?: string;
+      browser_name: string;
+      browser_version?: string;
+      is_native_app?: boolean;
+      is_seb?: boolean;
+      has_camera?: boolean;
+      has_microphone?: boolean;
+    }
+  ): Promise<DeviceCompatibilityCheckResponse> {
+    const res = await fetch(`${API_BASE_URL}/security-center/device-capabilities/check`, {
       method: 'POST',
       headers: this.getHeaders(token),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to check device compatibility');
+      throw new Error(await this.extractError(res, 'Failed to check device compatibility'));
     }
     return res.json();
   }
 
-  async getLiveSessions(token: string, params?: { status?: string; search?: string }): Promise<LiveExamSessionItem[]> {
+  async getLiveSessions(
+    token: string,
+    params?: { quiz_id?: string; status?: string; search?: string }
+  ): Promise<LiveExamSessionItem[]> {
     const searchParams = new URLSearchParams();
+    if (params?.quiz_id) searchParams.append('quiz_id', params.quiz_id);
     if (params?.status) searchParams.append('status', params.status);
     if (params?.search) searchParams.append('search', params.search);
 
     const qs = searchParams.toString();
-    const url = `${API_BASE_URL}/security-center/monitoring/live${qs ? `?${qs}` : ''}`;
+    const url = `${API_BASE_URL}/security-center/live-exams${qs ? `?${qs}` : ''}`;
     const res = await fetch(url, {
       headers: this.getHeaders(token),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch live monitoring sessions');
+      throw new Error(await this.extractError(res, 'Failed to fetch live monitoring sessions'));
     }
-    return res.json();
+    const data: LiveExamSessionListResponse | LiveExamSessionItem[] = await res.json();
+    return Array.isArray(data) ? data : data.sessions || [];
   }
 
-  async executeSecurityAction(token: string, payload: SecurityActionRequest): Promise<{
-    success: boolean;
-    action: string;
-    attempt_id: string;
-    timestamp: string;
-    message: string;
-  }> {
+  async executeSecurityAction(
+    token: string,
+    payload: SecurityActionRequest
+  ): Promise<SecurityActionExecuteResponse> {
     const res = await fetch(`${API_BASE_URL}/security-center/actions/execute`, {
       method: 'POST',
       headers: this.getHeaders(token),
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to execute security action');
+      throw new Error(await this.extractError(res, 'Failed to execute security action'));
     }
     return res.json();
   }
 
-  async getSecurityReports(token: string, days: number = 30): Promise<SecurityReportsData> {
-    const res = await fetch(`${API_BASE_URL}/security-center/reports?days=${days}`, {
+  async getSecurityReports(token: string, quizId?: string): Promise<SecurityReportsData> {
+    const qs = quizId ? `?quiz_id=${encodeURIComponent(quizId)}` : '';
+    const res = await fetch(`${API_BASE_URL}/security-center/reports${qs}`, {
       headers: this.getHeaders(token),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch security analytics reports');
+      throw new Error(await this.extractError(res, 'Failed to fetch security analytics reports'));
     }
     return res.json();
   }
 
   async getPrivacyPolicies(token: string): Promise<PrivacyRetentionPolicy[]> {
-    const res = await fetch(`${API_BASE_URL}/security-center/privacy/policies`, {
+    const res = await fetch(`${API_BASE_URL}/security-center/privacy`, {
       headers: this.getHeaders(token),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch privacy retention policies');
+      throw new Error(await this.extractError(res, 'Failed to fetch privacy retention policies'));
     }
     return res.json();
   }
 
-  async updatePrivacyRetention(token: string, payload: {
-    category: string;
-    retention_days: number;
-    justification: string;
-  }): Promise<{ message: string; category: string; new_retention_days: number }> {
-    const res = await fetch(`${API_BASE_URL}/security-center/privacy/policies`, {
-      method: 'PUT',
-      headers: this.getHeaders(token),
-      body: JSON.stringify(payload),
-    });
+  async updatePrivacyRetention(
+    token: string,
+    payload: {
+      category: string;
+      retention_days: number;
+      purpose_of_collection?: string;
+      anonymization_procedure?: string;
+    }
+  ): Promise<PrivacyRetentionPolicy> {
+    const res = await fetch(
+      `${API_BASE_URL}/security-center/privacy/retention/${encodeURIComponent(payload.category)}`,
+      {
+        method: 'PUT',
+        headers: this.getHeaders(token),
+        body: JSON.stringify({
+          retention_days: payload.retention_days,
+          ...(payload.purpose_of_collection ? { purpose_of_collection: payload.purpose_of_collection } : {}),
+          ...(payload.anonymization_procedure ? { anonymization_procedure: payload.anonymization_procedure } : {}),
+        }),
+      }
+    );
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to update privacy retention');
+      throw new Error(await this.extractError(res, 'Failed to update privacy retention'));
     }
     return res.json();
   }
 
-  async getAuditLogs(token: string, limit: number = 50, skip: number = 0): Promise<SecurityAuditEvent[]> {
-    const res = await fetch(`${API_BASE_URL}/security-center/audit?limit=${limit}&skip=${skip}`, {
+  async getAuditLogs(
+    token: string,
+    limit: number = 50,
+    skip: number = 0,
+    action?: string
+  ): Promise<SecurityAuditEvent[]> {
+    const searchParams = new URLSearchParams();
+    searchParams.append('limit', String(limit));
+    searchParams.append('skip', String(skip));
+    if (action) searchParams.append('action', action);
+
+    const res = await fetch(`${API_BASE_URL}/security-center/audit-logs?${searchParams.toString()}`, {
       headers: this.getHeaders(token),
     });
     if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch security audit logs');
+      throw new Error(await this.extractError(res, 'Failed to fetch security audit logs'));
     }
     return res.json();
   }

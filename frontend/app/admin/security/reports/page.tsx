@@ -3,12 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import {
   BarChart3,
-  FileSpreadsheet,
   Download,
-  Calendar,
   ShieldCheck,
   AlertTriangle,
-  RefreshCw,
   Clock,
   PieChart,
   CheckCircle2,
@@ -24,7 +21,6 @@ export default function SecurityCenterReportsPage() {
   const { token } = useAuth();
   const [reports, setReports] = useState<SecurityReportsData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [days, setDays] = useState(30);
   const [error, setError] = useState<string | null>(null);
 
   const fetchReports = async () => {
@@ -32,7 +28,7 @@ export default function SecurityCenterReportsPage() {
     try {
       setError(null);
       setLoading(true);
-      const data = await securityCenterService.getSecurityReports(token, days);
+      const data = await securityCenterService.getSecurityReports(token);
       setReports(data);
     } catch (err: any) {
       setError(err.message || 'Failed to fetch security analytics reports.');
@@ -43,7 +39,7 @@ export default function SecurityCenterReportsPage() {
 
   useEffect(() => {
     fetchReports();
-  }, [token, days]);
+  }, [token]);
 
   const handleExportJSON = () => {
     if (!reports) return;
@@ -51,7 +47,7 @@ export default function SecurityCenterReportsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `quizverse_security_report_${days}d.json`;
+    a.download = `quizverse_security_report.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -59,26 +55,28 @@ export default function SecurityCenterReportsPage() {
   const handleExportCSV = () => {
     if (!reports) return;
     let csv = 'Category,Count\n';
-    Object.entries(reports.incidents_by_category || {}).forEach(([cat, cnt]) => {
+    Object.entries(reports.incident_category_breakdown || {}).forEach(([cat, cnt]) => {
       csv += `"${cat}",${cnt}\n`;
     });
     csv += '\nSeverity,Count\n';
-    Object.entries(reports.incidents_by_severity || {}).forEach(([sev, cnt]) => {
+    Object.entries(reports.incident_severity_breakdown || {}).forEach(([sev, cnt]) => {
       csv += `"${sev}",${cnt}\n`;
     });
-    csv += `\nTotal Incidents,${reports.total_incidents}\n`;
-    csv += `Resolution Rate,${reports.incident_resolution_rate}%\n`;
-    csv += `Average Recovery Time (s),${reports.average_recovery_time_seconds}\n`;
-    csv += `False Positive Rate,${reports.false_positive_rate_estimate}%\n`;
+    csv += `\nTotal Timeline Events,${reports.total_events_count}\n`;
+    csv += `Examination Recovery Rate,${reports.examination_recovery_rate}%\n`;
+    csv += `Network Interruption Rate,${reports.network_interruption_rate}%\n`;
+    csv += `False Positive Rate,${reports.false_positive_rate}%\n`;
 
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `quizverse_security_report_${days}d.csv`;
+    a.download = `quizverse_security_report.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const totalIncidents = Object.values(reports?.incident_category_breakdown || {}).reduce((acc, v) => acc + v, 0);
 
   return (
     <div className="space-y-6">
@@ -89,22 +87,11 @@ export default function SecurityCenterReportsPage() {
             <span>Security Analytics, Compliance & Incident Reports</span>
           </h2>
           <p className="text-xs text-muted-foreground">
-            Empirical incident distribution, false positive rates, recovery latency, and policy adherence.
+            Empirical incident distribution, false positive rates, recovery rates, and policy adherence.
           </p>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <select
-            value={days}
-            onChange={(e) => setDays(parseInt(e.target.value) || 30)}
-            className="px-3 py-1.5 rounded-xl border border-surface-border bg-surface-surface text-xs font-medium focus:outline-none focus:ring-1 focus:ring-brand-500"
-          >
-            <option value={7}>Last 7 Days</option>
-            <option value={14}>Last 14 Days</option>
-            <option value={30}>Last 30 Days</option>
-            <option value={90}>Last 90 Days</option>
-          </select>
-
           <button
             onClick={handleExportCSV}
             className="flex items-center gap-1 px-3 py-1.5 rounded-xl border border-surface-border text-xs font-medium hover:bg-surface-surface transition-colors"
@@ -138,29 +125,29 @@ export default function SecurityCenterReportsPage() {
       ) : (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard
-            label="Total Incidents"
-            value={reports?.total_incidents ?? 0}
+            label="Security Timeline Events"
+            value={reports?.total_events_count ?? 0}
             icon={BarChart3}
             variant="purple"
-            description={`In the last ${days} days`}
+            description={`${totalIncidents} total flagged incidents`}
           />
           <StatCard
-            label="Resolution Rate"
-            value={`${reports?.incident_resolution_rate ?? 0}%`}
+            label="Recovery Rate"
+            value={`${reports?.examination_recovery_rate ?? 0}%`}
             icon={CheckCircle2}
             variant="emerald"
-            description="Human-reviewed determination"
+            description="Resumed interrupted sessions"
           />
           <StatCard
-            label="Avg Recovery Latency"
-            value={`${reports?.average_recovery_time_seconds ?? 0}s`}
+            label="Network Drop Rate"
+            value={`${reports?.network_interruption_rate ?? 0}%`}
             icon={Clock}
             variant="cyan"
-            description="From interruption to reconnect"
+            description="Share of network-related incidents"
           />
           <StatCard
             label="False Positive Rate"
-            value={`${reports?.false_positive_rate_estimate ?? 0}%`}
+            value={`${reports?.false_positive_rate ?? 0}%`}
             icon={ShieldCheck}
             variant="brand"
             description="Discounted non-violating flags"
@@ -176,12 +163,12 @@ export default function SecurityCenterReportsPage() {
             <span>Incidents by Category</span>
           </h3>
 
-          {Object.keys(reports?.incidents_by_category || {}).length === 0 ? (
-            <p className="text-xs text-muted-foreground">No incident category records found for this period.</p>
+          {Object.keys(reports?.incident_category_breakdown || {}).length === 0 ? (
+            <p className="text-xs text-muted-foreground">No incident category records found.</p>
           ) : (
             <div className="space-y-3">
-              {Object.entries(reports?.incidents_by_category || {}).map(([cat, count]) => {
-                const total = reports?.total_incidents || 1;
+              {Object.entries(reports?.incident_category_breakdown || {}).map(([cat, count]) => {
+                const total = totalIncidents || 1;
                 const pct = Math.round((count / total) * 100);
                 return (
                   <div key={cat} className="space-y-1">
@@ -212,19 +199,20 @@ export default function SecurityCenterReportsPage() {
             <span>Incidents by Severity</span>
           </h3>
 
-          {Object.keys(reports?.incidents_by_severity || {}).length === 0 ? (
-            <p className="text-xs text-muted-foreground">No severity breakdown records found for this period.</p>
+          {Object.keys(reports?.incident_severity_breakdown || {}).length === 0 ? (
+            <p className="text-xs text-muted-foreground">No severity breakdown records found.</p>
           ) : (
             <div className="space-y-3">
-              {Object.entries(reports?.incidents_by_severity || {}).map(([sev, count]) => {
-                const total = reports?.total_incidents || 1;
+              {Object.entries(reports?.incident_severity_breakdown || {}).map(([sev, count]) => {
+                const total = totalIncidents || 1;
                 const pct = Math.round((count / total) * 100);
+                const lower = sev.toLowerCase();
                 const color =
-                  sev === 'critical'
+                  lower.includes('4') || lower.includes('critical')
                     ? 'bg-red-500'
-                    : sev === 'high'
+                    : lower.includes('3') || lower.includes('high')
                     ? 'bg-amber-500'
-                    : sev === 'medium'
+                    : lower.includes('2') || lower.includes('medium')
                     ? 'bg-yellow-500'
                     : 'bg-emerald-500';
 

@@ -40,7 +40,7 @@ export default function SecurityCenterLiveMonitoringPage() {
 
   // Action Modal State
   const [selectedSession, setSelectedSession] = useState<LiveExamSessionItem | null>(null);
-  const [actionType, setActionType] = useState<SecurityActionRequest['action']>('SEND_WARNING');
+  const [actionType, setActionType] = useState<SecurityActionRequest['action_type']>('SEND_WARNING');
   const [reason, setReason] = useState('');
   const [customMessage, setCustomMessage] = useState('');
   const [confirmationCode, setConfirmationCode] = useState('');
@@ -76,7 +76,7 @@ export default function SecurityCenterLiveMonitoringPage() {
     fetchSessions();
   };
 
-  const openActionModal = (session: LiveExamSessionItem, defaultAction: SecurityActionRequest['action'] = 'SEND_WARNING') => {
+  const openActionModal = (session: LiveExamSessionItem, defaultAction: SecurityActionRequest['action_type'] = 'SEND_WARNING') => {
     setSelectedSession(session);
     setActionType(defaultAction);
     setReason('');
@@ -104,14 +104,14 @@ export default function SecurityCenterLiveMonitoringPage() {
       setSubmittingAction(true);
       setActionError(null);
       const res = await securityCenterService.executeSecurityAction(token, {
-        action: actionType,
+        action_type: actionType,
         attempt_id: selectedSession.attempt_id,
-        reason: reason.trim(),
+        quiz_id: selectedSession.quiz_id,
+        reason: customMessage.trim() ? `${reason.trim()} | Notice: ${customMessage.trim()}` : reason.trim(),
         confirmation_code: 'CONFIRM',
-        custom_message: customMessage.trim() || undefined,
       });
 
-      setActionSuccess(`Action ${res.action} executed successfully. Attempt logged.`);
+      setActionSuccess(`Action ${res.action_type} executed successfully. Attempt logged.`);
       setTimeout(() => {
         setSelectedSession(null);
         fetchSessions();
@@ -227,8 +227,10 @@ export default function SecurityCenterLiveMonitoringPage() {
               </thead>
               <tbody className="divide-y divide-surface-border">
                 {sessions.map((s) => {
-                  const isCritical = (s.highest_incident_severity === 'critical') || (s.ai_proctoring_score ?? 0) >= 80;
-                  const isHigh = (s.highest_incident_severity === 'high') || (s.ai_proctoring_score ?? 0) >= 50;
+                  const isCritical = s.critical_incident_count > 0 || (s.proctoring_risk_score ?? 0) >= 80;
+                  const isHigh = s.incident_count > 0 || (s.proctoring_risk_score ?? 0) >= 50;
+                  const isConnected = (s.connection_status || '').toUpperCase() === 'ONLINE';
+                  const isDegraded = (s.connection_status || '').toUpperCase() === 'DEGRADED';
 
                   return (
                     <tr
@@ -251,24 +253,24 @@ export default function SecurityCenterLiveMonitoringPage() {
                       </td>
                       <td className="py-3.5 px-4 font-mono text-xs">
                         <span className="px-2 py-0.5 rounded bg-surface-surface border border-surface-border uppercase text-[11px]">
-                          {s.client_platform || 'web'}
+                          {s.device_category || 'web'} · {s.security_mode}
                         </span>
                       </td>
                       <td className="py-3.5 px-4">
                         <span
                           className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium ${
-                            s.connection_status === 'connected'
+                            isConnected
                               ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                              : s.connection_status === 'reconnecting'
+                              : isDegraded
                               ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30'
                               : 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30'
                           }`}
                         >
                           <span
                             className={`w-1.5 h-1.5 rounded-full ${
-                              s.connection_status === 'connected'
+                              isConnected
                                 ? 'bg-emerald-500'
-                                : s.connection_status === 'reconnecting'
+                                : isDegraded
                                 ? 'bg-amber-500 animate-pulse'
                                 : 'bg-red-500'
                             }`}
@@ -277,21 +279,21 @@ export default function SecurityCenterLiveMonitoringPage() {
                         </span>
                       </td>
                       <td className="py-3.5 px-4 font-mono text-xs font-semibold">
-                        {formatRemainingTime(s.remaining_seconds)}
+                        {formatRemainingTime(s.server_remaining_seconds)}
                       </td>
                       <td className="py-3.5 px-4">
-                        {s.ai_proctoring_score !== undefined && s.ai_proctoring_score !== null ? (
+                        {s.proctoring_risk_score !== undefined && s.proctoring_risk_score !== null ? (
                           <div className="flex items-center gap-2">
                             <span
                               className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold ${
-                                s.ai_proctoring_score >= 80
+                                s.proctoring_risk_score >= 80
                                   ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30'
-                                  : s.ai_proctoring_score >= 50
+                                  : s.proctoring_risk_score >= 50
                                   ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30'
                                   : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
                               }`}
                             >
-                              Risk: {s.ai_proctoring_score}
+                              Risk: {s.proctoring_risk_score}
                             </span>
                           </div>
                         ) : (
@@ -299,9 +301,9 @@ export default function SecurityCenterLiveMonitoringPage() {
                         )}
                       </td>
                       <td className="py-3.5 px-4">
-                        {s.open_incidents_count > 0 ? (
+                        {s.incident_count > 0 ? (
                           <span className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-mono text-[11px] font-bold">
-                            {s.open_incidents_count} Open
+                            {s.incident_count} Total{s.critical_incident_count > 0 ? ` (${s.critical_incident_count} Crit)` : ''}
                           </span>
                         ) : (
                           <span className="text-emerald-600 dark:text-emerald-400 text-xs font-mono">0</span>
@@ -316,7 +318,7 @@ export default function SecurityCenterLiveMonitoringPage() {
                           >
                             <MessageSquare className="w-4 h-4" />
                           </button>
-                          {s.pending_recovery ? (
+                          {s.status === 'paused' ? (
                             <button
                               onClick={() => openActionModal(s, 'PERMIT_RECOVERY')}
                               title="Permit Re-entry / Recovery"

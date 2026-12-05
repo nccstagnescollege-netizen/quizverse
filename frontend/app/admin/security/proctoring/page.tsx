@@ -35,7 +35,7 @@ export default function SecurityCenterProctoringPage() {
       setError(null);
       const data = await securityCenterService.getLiveSessions(token, { status: 'in_progress' });
       // Filter for sessions with AI proctoring active or scores
-      setSessions(data.filter((s) => s.ai_proctoring_score !== undefined && s.ai_proctoring_score !== null));
+      setSessions(data.filter((s) => s.proctoring_risk_score !== undefined && s.proctoring_risk_score !== null));
     } catch (err: any) {
       setError(err.message || 'Failed to load proctoring sessions.');
     } finally {
@@ -135,7 +135,7 @@ export default function SecurityCenterProctoringPage() {
               </thead>
               <tbody className="divide-y divide-surface-border">
                 {sessions.map((s) => {
-                  const score = s.ai_proctoring_score ?? 0;
+                  const score = s.proctoring_risk_score ?? 0;
                   const isHigh = score >= 75;
                   const isElevated = score >= 45 && score < 75;
 
@@ -183,7 +183,7 @@ export default function SecurityCenterProctoringPage() {
                               : 'text-emerald-600 dark:text-emerald-400'
                           }`}
                         >
-                          {s.ai_proctoring_level || (isHigh ? 'HIGH_RISK' : isElevated ? 'ELEVATED' : 'NOMINAL')}
+                          {s.proctoring_risk_level || (isHigh ? 'HIGH_RISK' : isElevated ? 'ELEVATED' : 'NOMINAL')}
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right">

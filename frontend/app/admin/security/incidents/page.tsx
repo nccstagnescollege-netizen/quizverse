@@ -34,8 +34,8 @@ export default function SecurityCenterIncidentsPage() {
     try {
       setError(null);
       const data = await securityCenterService.getLiveSessions(token);
-      // Filter for sessions with incidents or interruptions
-      setSessions(data.filter((s) => s.open_incidents_count > 0 || s.is_interrupted));
+      // Filter for sessions with incidents or offline interruptions
+      setSessions(data.filter((s) => s.incident_count > 0 || s.connection_status === 'OFFLINE'));
     } catch (err: any) {
       setError(err.message || 'Failed to fetch active incidents feed.');
     } finally {
@@ -47,8 +47,15 @@ export default function SecurityCenterIncidentsPage() {
     fetchIncidentsFeed();
   }, [token]);
 
+  const getSessionSeverity = (s: LiveExamSessionItem) => {
+    if (s.critical_incident_count > 0) return 'critical';
+    if (s.incident_count >= 3) return 'high';
+    if (s.incident_count > 0) return 'medium';
+    return 'low';
+  };
+
   const filtered = sessions.filter((s) => {
-    if (severityFilter !== 'all' && s.highest_incident_severity !== severityFilter) {
+    if (severityFilter !== 'all' && getSessionSeverity(s) !== severityFilter) {
       return false;
     }
     if (search.trim()) {
@@ -151,7 +158,7 @@ export default function SecurityCenterIncidentsPage() {
               </thead>
               <tbody className="divide-y divide-surface-border">
                 {filtered.map((s) => {
-                  const severity = s.highest_incident_severity || 'medium';
+                  const severity = getSessionSeverity(s);
                   const isCrit = severity === 'critical';
 
                   return (
@@ -175,24 +182,24 @@ export default function SecurityCenterIncidentsPage() {
                       <td className="py-3.5 px-4">
                         <div className="font-semibold text-foreground">{s.student_name}</div>
                         <div className="text-[11px] font-mono text-muted-foreground">
-                          {s.student_identifier}
+                          {s.student_identifier || s.student_id.slice(0, 8)}
                         </div>
                       </td>
                       <td className="py-3.5 px-4 font-medium text-foreground">
                         {s.quiz_title}
                       </td>
                       <td className="py-3.5 px-4 font-mono font-semibold">
-                        {s.open_incidents_count}
+                        {s.incident_count}
                       </td>
                       <td className="py-3.5 px-4 font-mono text-xs">
                         <span className="capitalize">{s.status.replace(/_/g, ' ')}</span>
                       </td>
                       <td className="py-3.5 px-4">
-                        {s.pending_recovery ? (
+                        {s.status === 'paused' ? (
                           <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-mono font-bold">
-                            PENDING RECOVERY
+                            PAUSED / RECOVERY
                           </span>
-                        ) : s.is_interrupted ? (
+                        ) : s.connection_status === 'OFFLINE' ? (
                           <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-[10px] font-mono font-bold">
                             INTERRUPTED
                           </span>

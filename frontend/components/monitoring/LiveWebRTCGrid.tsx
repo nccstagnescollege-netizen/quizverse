@@ -72,6 +72,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
 
   // 1. Initialize invigilator media session
   const initInvigilatorSession = useCallback(async () => {
+    if (!token || !quizId) return;
     try {
       const sess = await monitoringService.initMediaSession(token, quizId, {
         peer_id: localPeerIdRef.current,
@@ -85,6 +86,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
 
   // 2. Fetch live media telemetry feed
   const fetchFeed = useCallback(async (isManual = false) => {
+    if (!token || !quizId) return;
     if (isManual) setRefreshing(true);
     setError(null);
     try {

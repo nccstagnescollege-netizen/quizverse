@@ -136,7 +136,7 @@ export default function SecurityCenterOverviewPage() {
         />
         <StatCard
           label="Interrupted Attempts"
-          value={overview?.interrupted_attempts_count ?? 0}
+          value={overview?.interrupted_students_count ?? 0}
           icon={AlertTriangle}
           variant="purple"
           description="Phone calls, blur, or network drops"
@@ -157,7 +157,7 @@ export default function SecurityCenterOverviewPage() {
         />
         <StatCard
           label="AI Proctoring Sessions"
-          value={overview?.active_proctoring_sessions_count ?? 0}
+          value={overview?.proctoring_sessions_count ?? 0}
           icon={Eye}
           variant="cyan"
           description="Webcam & audio telemetry"
@@ -189,43 +189,37 @@ export default function SecurityCenterOverviewPage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {Object.entries(overview?.subsystem_health_summary || {}).map(([key, status]) => {
-            const isHealthy = status === 'healthy';
-            const isDegraded = status === 'degraded';
-            return (
-              <div
-                key={key}
-                className="p-3 rounded-xl border border-surface-border bg-surface-surface/40 flex flex-col justify-between"
-              >
-                <div className="text-xs font-mono text-muted-foreground uppercase truncate">
-                  {key.replace(/_/g, ' ')}
-                </div>
-                <div className="mt-2 flex items-center gap-1.5">
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      isHealthy
-                        ? 'bg-emerald-500'
-                        : isDegraded
-                        ? 'bg-amber-500'
-                        : 'bg-red-500'
-                    }`}
-                  />
-                  <span
-                    className={`text-xs font-semibold capitalize ${
-                      isHealthy
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : isDegraded
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-red-600 dark:text-red-400'
-                    }`}
-                  >
-                    {status}
-                  </span>
-                </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {[
+            {
+              label: 'Standard Browser',
+              count: overview?.standard_browser_count ?? 0,
+              note: 'Active HTML5 lockdown sessions',
+            },
+            {
+              label: 'Safe Exam Browser (SEB)',
+              count: overview?.seb_active_count ?? 0,
+              note: 'Enforced desktop kiosk exams',
+            },
+            {
+              label: 'Android Native Secure',
+              count: overview?.native_mobile_active_count ?? 0,
+              note: 'FLAG_SECURE & LockTask sessions',
+            },
+          ].map((mode) => (
+            <div
+              key={mode.label}
+              className="p-3.5 rounded-xl border border-surface-border bg-surface-surface/40 flex items-center justify-between"
+            >
+              <div>
+                <div className="text-xs font-mono text-muted-foreground uppercase">{mode.label}</div>
+                <div className="text-[11px] text-muted-foreground mt-0.5">{mode.note}</div>
               </div>
-            );
-          })}
+              <span className="text-lg font-display font-bold text-foreground font-mono">
+                {mode.count}
+              </span>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -249,7 +243,7 @@ export default function SecurityCenterOverviewPage() {
             </Link>
           </div>
 
-          {(overview?.quick_action_items || []).length === 0 ? (
+          {(overview?.awaiting_action_incidents_count ?? 0) === 0 && (overview?.pending_recovery_count ?? 0) === 0 ? (
             <div className="p-8 text-center rounded-xl bg-surface-surface/40 border border-surface-border">
               <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-2" />
               <div className="text-sm font-semibold text-foreground">All Clear</div>
@@ -259,39 +253,54 @@ export default function SecurityCenterOverviewPage() {
             </div>
           ) : (
             <div className="space-y-2.5">
-              {(overview?.quick_action_items || []).map((item, idx) => (
-                <div
-                  key={idx}
-                  className="p-3.5 rounded-xl border border-surface-border bg-surface-surface/50 flex items-center justify-between gap-3 hover:border-brand-500/40 transition-colors"
-                >
+              {(overview?.awaiting_action_incidents_count ?? 0) > 0 && (
+                <div className="p-3.5 rounded-xl border border-surface-border bg-surface-surface/50 flex items-center justify-between gap-3 hover:border-brand-500/40 transition-colors">
                   <div className="flex items-center gap-3">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
-                        item.severity === 'critical'
-                          ? 'bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/30'
-                          : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                      }`}
-                    >
-                      {item.severity}
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                      {(overview?.critical_incidents_count ?? 0) > 0 ? 'critical' : 'high'}
                     </span>
                     <div>
                       <div className="text-xs sm:text-sm font-semibold text-foreground">
-                        {item.label}
+                        Unassigned Security Incidents Awaiting Triage
                       </div>
                       <div className="text-[11px] text-muted-foreground font-mono">
-                        Count: {item.count} items pending
+                        Count: {overview?.awaiting_action_incidents_count ?? 0} items pending
                       </div>
                     </div>
                   </div>
                   <Link
-                    href={item.target_url}
+                    href="/admin/security/incidents"
                     className="px-3 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-xs font-medium transition-colors shrink-0 flex items-center gap-1"
                   >
                     <span>Investigate</span>
                     <ArrowRight className="w-3 h-3" />
                   </Link>
                 </div>
-              ))}
+              )}
+              {(overview?.pending_recovery_count ?? 0) > 0 && (
+                <div className="p-3.5 rounded-xl border border-surface-border bg-surface-surface/50 flex items-center justify-between gap-3 hover:border-brand-500/40 transition-colors">
+                  <div className="flex items-center gap-3">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                      recovery
+                    </span>
+                    <div>
+                      <div className="text-xs sm:text-sm font-semibold text-foreground">
+                        Candidate Recovery Sessions Requiring Revalidation
+                      </div>
+                      <div className="text-[11px] text-muted-foreground font-mono">
+                        Count: {overview?.pending_recovery_count ?? 0} sessions pending
+                      </div>
+                    </div>
+                  </div>
+                  <Link
+                    href="/admin/security/live"
+                    className="px-3 py-1.5 rounded-lg bg-brand-500 hover:bg-brand-600 text-white text-xs font-medium transition-colors shrink-0 flex items-center gap-1"
+                  >
+                    <span>Review</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </Link>
+                </div>
+              )}
             </div>
           )}
         </div>

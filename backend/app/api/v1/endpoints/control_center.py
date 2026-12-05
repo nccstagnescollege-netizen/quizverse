@@ -150,6 +150,7 @@ def check_device_compatibility(
 def get_live_exam_sessions(
     quiz_id: Optional[uuid.UUID] = Query(None),
     status_filter: Optional[str] = Query(None, alias="status"),
+    search: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
 ):
@@ -158,7 +159,7 @@ def get_live_exam_sessions(
     connection status, proctoring risk score, and incident telemetry.
     """
     return AntiCheatingControlCenterService.get_live_exam_sessions(
-        db=db, admin=admin, quiz_id=quiz_id, status_filter=status_filter
+        db=db, admin=admin, quiz_id=quiz_id, status_filter=status_filter, search=search
     )
 
 
@@ -237,6 +238,7 @@ def update_privacy_retention(
 @router.get("/audit-logs", response_model=List[SecurityAuditEventResponse])
 def get_security_audit_logs(
     limit: int = Query(50, ge=1, le=200),
+    skip: int = Query(0, ge=0),
     action: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -245,5 +247,5 @@ def get_security_audit_logs(
     Retrieves the append-only, tamper-evident security audit trail.
     """
     return AntiCheatingControlCenterService.get_security_audit_logs(
-        db=db, admin=admin, limit=limit, action_filter=action
+        db=db, admin=admin, limit=limit, skip=skip, action_filter=action
     )

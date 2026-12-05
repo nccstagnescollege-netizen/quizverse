@@ -129,7 +129,7 @@ export default function SecurityCenterAuditPage() {
                 {filteredLogs.map((log) => (
                   <tr key={log.id} className="hover:bg-surface-surface/40 transition-colors">
                     <td className="py-3 px-4 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                      {new Date(log.created_at).toLocaleString()}
+                      {new Date(log.timestamp).toLocaleString()}
                     </td>
                     <td className="py-3 px-4 font-semibold text-foreground">
                       {log.actor_name}
@@ -157,7 +157,7 @@ export default function SecurityCenterAuditPage() {
                         {log.outcome}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-xs text-muted-foreground max-w-sm truncate" title={log.reason}>
+                    <td className="py-3 px-4 text-xs text-muted-foreground max-w-sm truncate" title={log.reason || undefined}>
                       {log.reason || '—'}
                     </td>
                   </tr>

@@ -98,7 +98,7 @@ export default function SecurityCenterPoliciesPage() {
         quiz_id: assignQuizId.trim(),
         template_code_or_id: assignTemplateCode,
       });
-      setAssignSuccess(`Template '${res.applied_template}' successfully applied to quiz.`);
+      setAssignSuccess(`Template '${res.template_assigned}' successfully applied to quiz.`);
     } catch (err: any) {
       setAssignError(err.message || 'Failed to assign policy to quiz.');
     } finally {
@@ -148,28 +148,28 @@ export default function SecurityCenterPoliciesPage() {
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-brand-500/10 text-brand-500 border border-brand-500/20">
                       {tmpl.code}
                     </span>
-                    {tmpl.is_system && (
+                    {tmpl.is_system_template && (
                       <span className="text-[10px] font-mono text-muted-foreground">
                         SYSTEM BASELINE
                       </span>
                     )}
                   </div>
                   <h4 className="font-semibold text-foreground text-sm sm:text-base">
-                    {tmpl.name}
+                    {tmpl.template_name}
                   </h4>
                   <p className="text-xs text-muted-foreground mt-1 line-clamp-3">
-                    {tmpl.description}
+                    {tmpl.description || 'Standardized institutional security baseline.'}
                   </p>
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-surface-border">
                   <div className="flex flex-wrap gap-1 mb-3">
-                    {tmpl.supported_platforms.map((p) => (
+                    {(tmpl.required_capabilities || []).map((cap) => (
                       <span
-                        key={p}
+                        key={cap}
                         className="px-1.5 py-0.5 rounded bg-surface-surface text-[10px] font-mono text-muted-foreground uppercase"
                       >
-                        {p}
+                        {cap}
                       </span>
                     ))}
                   </div>
@@ -294,58 +294,72 @@ export default function SecurityCenterPoliciesPage() {
         </div>
 
         {/* Validation Result Box */}
-        {validationResult && (
-          <div
-            className={`p-4 rounded-xl border text-xs sm:text-sm mt-3 ${
-              validationResult.severity === 'conflict_error'
-                ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'
-                : validationResult.severity === 'warning'
-                ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
-                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-            }`}
-          >
-            <div className="flex items-center gap-2 font-semibold">
-              {validationResult.severity === 'conflict_error' ? (
-                <>
-                  <XCircle className="w-5 h-5 shrink-0" />
-                  <span>Validation Failed: Incompatible Constraints Detected</span>
-                </>
-              ) : validationResult.severity === 'warning' ? (
-                <>
-                  <AlertTriangle className="w-5 h-5 shrink-0" />
-                  <span>Validation Notice: Practical Caveats Detected</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-5 h-5 shrink-0" />
-                  <span>Policy Configuration Fully Harmonized</span>
-                </>
-              )}
-            </div>
+        {validationResult && (() => {
+          const hasConflicts = (validationResult.conflicts || []).length > 0 || !validationResult.is_valid;
+          const hasWarnings = (validationResult.warnings || []).length > 0;
+          return (
+            <div
+              className={`p-4 rounded-xl border text-xs sm:text-sm mt-3 ${
+                hasConflicts
+                  ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'
+                  : hasWarnings
+                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
+                  : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+              }`}
+            >
+              <div className="flex items-center gap-2 font-semibold">
+                {hasConflicts ? (
+                  <>
+                    <XCircle className="w-5 h-5 shrink-0" />
+                    <span>Validation Failed: Incompatible Constraints Detected</span>
+                  </>
+                ) : hasWarnings ? (
+                  <>
+                    <AlertTriangle className="w-5 h-5 shrink-0" />
+                    <span>Validation Notice: Practical Caveats Detected</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-5 h-5 shrink-0" />
+                    <span>Policy Configuration Fully Harmonized</span>
+                  </>
+                )}
+              </div>
 
-            {validationResult.conflicts.length > 0 && (
-              <ul className="mt-2 space-y-1.5 list-disc list-inside">
-                {validationResult.conflicts.map((c, i) => (
-                  <li key={i} className="text-xs">
-                    <span className="font-semibold">{c.field_name}:</span> {c.description}{' '}
-                    <span className="italic font-mono">({c.suggested_resolution})</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {validationResult.recommendations.length > 0 && (
-              <div className="mt-2 pt-2 border-t border-current/20 text-xs">
-                <span className="font-semibold">Recommendations:</span>
-                <ul className="mt-1 list-disc list-inside space-y-0.5">
-                  {validationResult.recommendations.map((r, i) => (
-                    <li key={i}>{r}</li>
+              {(validationResult.conflicts || []).length > 0 && (
+                <ul className="mt-2 space-y-1 list-disc list-inside">
+                  {validationResult.conflicts.map((conflict, i) => (
+                    <li key={i} className="text-xs">
+                      {conflict}
+                    </li>
                   ))}
                 </ul>
-              </div>
-            )}
-          </div>
-        )}
+              )}
+
+              {(validationResult.warnings || []).length > 0 && (
+                <div className="mt-2 pt-2 border-t border-current/20 text-xs">
+                  <span className="font-semibold">Warnings:</span>
+                  <ul className="mt-1 list-disc list-inside space-y-0.5">
+                    {validationResult.warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {(validationResult.recommendations || []).length > 0 && (
+                <div className="mt-2 pt-2 border-t border-current/20 text-xs">
+                  <span className="font-semibold">Recommendations:</span>
+                  <ul className="mt-1 list-disc list-inside space-y-0.5">
+                    {validationResult.recommendations.map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* Assign Template to Quiz Form */}
@@ -377,7 +391,7 @@ export default function SecurityCenterPoliciesPage() {
             >
               {templates.map((t) => (
                 <option key={t.code} value={t.code}>
-                  {t.name} ({t.code})
+                  {t.template_name} ({t.code})
                 </option>
               ))}
             </select>

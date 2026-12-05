@@ -8,26 +8,69 @@ import {
   AlertTriangle,
   Info,
   RefreshCw,
-  Smartphone,
-  Shield,
-  HelpCircle,
-  ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   securityCenterService,
-  PlatformCapability,
+  DeviceCapabilityMatrixResponse,
   DeviceCompatibilityCheckResponse,
 } from '@/services/securityCenterService';
 
+function detectStationInfo() {
+  if (typeof navigator === 'undefined') {
+    return { os_name: 'Unknown', browser_name: 'Unknown', is_seb: false, is_native_app: false };
+  }
+  const ua = navigator.userAgent || '';
+  let os_name = 'Unknown';
+  if (/Windows/i.test(ua)) os_name = 'Windows';
+  else if (/Android/i.test(ua)) os_name = 'Android';
+  else if (/iPhone|iPad|iPod/i.test(ua)) os_name = 'iOS';
+  else if (/Mac OS X|Macintosh/i.test(ua)) os_name = 'macOS';
+  else if (/Linux/i.test(ua)) os_name = 'Linux';
+
+  let browser_name = 'Standard Browser';
+  const is_seb = /SEB/i.test(ua);
+  if (is_seb) browser_name = 'SafeExamBrowser';
+  else if (/Edg\//i.test(ua)) browser_name = 'Microsoft Edge';
+  else if (/Chrome\//i.test(ua)) browser_name = 'Chrome';
+  else if (/Firefox\//i.test(ua)) browser_name = 'Firefox';
+  else if (/Safari\//i.test(ua)) browser_name = 'Safari';
+
+  return { os_name, browser_name, is_seb, is_native_app: false };
+}
+
+function CapabilityBadge({ state }: { state: string }) {
+  const normalized = (state || '').toUpperCase();
+  if (normalized === 'SUPPORTED') {
+    return (
+      <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-mono font-bold">
+        SUPPORTED
+      </span>
+    );
+  }
+  if (normalized === 'LIMITED') {
+    return (
+      <span className="px-2 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-[10px] font-mono font-bold">
+        LIMITED
+      </span>
+    );
+  }
+  return (
+    <span className="px-2 py-0.5 rounded bg-surface-surface text-muted-foreground text-[10px] font-mono">
+      UNAVAILABLE
+    </span>
+  );
+}
+
 export default function SecurityCenterCompatibilityPage() {
   const { token } = useAuth();
-  const [matrix, setMatrix] = useState<PlatformCapability[]>([]);
+  const [matrix, setMatrix] = useState<DeviceCapabilityMatrixResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Pre-flight test state
   const [testResult, setTestResult] = useState<DeviceCompatibilityCheckResponse | null>(null);
+  const [detectedLabel, setDetectedLabel] = useState<string>('');
   const [testingDevice, setTestingDevice] = useState(false);
 
   const fetchMatrix = async () => {
@@ -51,11 +94,16 @@ export default function SecurityCenterCompatibilityPage() {
     if (!token) return;
     try {
       setTestingDevice(true);
-      const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-      const platform = typeof navigator !== 'undefined' ? navigator.platform : '';
+      setError(null);
+      const info = detectStationInfo();
+      setDetectedLabel(`${info.os_name} / ${info.browser_name}`);
       const res = await securityCenterService.checkDeviceCompatibility(token, {
-        user_agent: userAgent,
-        platform: platform,
+        os_name: info.os_name,
+        browser_name: info.browser_name,
+        is_seb: info.is_seb,
+        is_native_app: info.is_native_app,
+        has_camera: typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices),
+        has_microphone: typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices),
       });
       setTestResult(res);
     } catch (err: any) {
@@ -64,6 +112,8 @@ export default function SecurityCenterCompatibilityPage() {
       setTestingDevice(false);
     }
   };
+
+  const capabilities = matrix?.capabilities || [];
 
   return (
     <div className="space-y-6">
@@ -100,24 +150,32 @@ export default function SecurityCenterCompatibilityPage() {
         <div className="glass-card rounded-2xl p-5 border border-brand-500/30 bg-brand-500/5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-5 h-5 text-brand-500" />
+              {testResult.can_enter ? (
+                <CheckCircle2 className="w-5 h-5 text-brand-500" />
+              ) : (
+                <XCircle className="w-5 h-5 text-red-500" />
+              )}
               <h3 className="font-semibold text-foreground text-sm">
-                Device Pre-Flight Diagnostic Result
+                Device Pre-Flight Diagnostic Result ({testResult.compatibility_level})
               </h3>
             </div>
             <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase bg-brand-500/10 text-brand-500 border border-brand-500/20">
-              Detected: {testResult.detected_platform}
+              Detected: {detectedLabel || 'Station'}
             </span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="p-3 rounded-xl bg-surface-card border border-surface-border">
               <span className="font-semibold text-foreground">Recommended Examination Mode:</span>
-              <p className="text-brand-500 font-mono mt-0.5">{testResult.suggested_mode}</p>
+              <p className="text-brand-500 font-mono mt-0.5">{testResult.security_mode}</p>
             </div>
             <div className="p-3 rounded-xl bg-surface-card border border-surface-border">
-              <span className="font-semibold text-foreground">Platform Boundary Reality:</span>
-              <p className="text-muted-foreground mt-0.5">{testResult.platform_boundary_explanation}</p>
+              <span className="font-semibold text-foreground">Diagnostic Findings:</span>
+              <ul className="text-muted-foreground mt-0.5 space-y-1 list-disc list-inside">
+                {(testResult.reasons || []).map((r, i) => (
+                  <li key={i}>{r}</li>
+                ))}
+              </ul>
             </div>
           </div>
         </div>
@@ -148,72 +206,35 @@ export default function SecurityCenterCompatibilityPage() {
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-surface-surface/60 border-b border-surface-border font-mono text-[11px] text-muted-foreground uppercase">
                 <tr>
-                  <th className="py-3 px-4">Platform</th>
-                  <th className="py-3 px-4">Lockdown Tier</th>
-                  <th className="py-3 px-4 text-center">Browser Lockdown</th>
-                  <th className="py-3 px-4 text-center">Watermark</th>
-                  <th className="py-3 px-4 text-center">AI Proctoring</th>
-                  <th className="py-3 px-4 text-center">Block OS Screenshots</th>
-                  <th className="py-3 px-4 text-center">Suppress Phone Calls</th>
-                  <th className="py-3 px-4">Actual Boundaries & Limitations</th>
+                  <th className="py-3 px-4">Security Capability</th>
+                  <th className="py-3 px-4 text-center">Standard Browser</th>
+                  <th className="py-3 px-4 text-center">SEB Desktop</th>
+                  <th className="py-3 px-4 text-center">Android Native</th>
+                  <th className="py-3 px-4 text-center">iOS Browser</th>
+                  <th className="py-3 px-4">Technical Boundary</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-border">
-                {matrix.map((item) => (
-                  <tr key={item.platform} className="hover:bg-surface-surface/40 transition-colors">
-                    <td className="py-3.5 px-4 font-semibold text-foreground">
-                      {item.display_name}
-                    </td>
-                    <td className="py-3.5 px-4 font-mono text-xs">
-                      <span className="px-2 py-0.5 rounded bg-surface-surface border border-surface-border uppercase text-[11px]">
-                        {item.tier}
-                      </span>
+                {capabilities.map((item) => (
+                  <tr key={item.feature_name} className="hover:bg-surface-surface/40 transition-colors">
+                    <td className="py-3.5 px-4">
+                      <div className="font-semibold text-foreground">{item.feature_name}</div>
+                      <div className="text-[11px] text-muted-foreground mt-0.5">{item.description}</div>
                     </td>
                     <td className="py-3.5 px-4 text-center">
-                      {item.browser_lockdown_supported ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500 mx-auto" />
-                      ) : (
-                        <XCircle className="w-4 h-4 text-muted-foreground/40 mx-auto" />
-                      )}
+                      <CapabilityBadge state={item.standard_browser} />
                     </td>
                     <td className="py-3.5 px-4 text-center">
-                      {item.watermark_supported ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500 mx-auto" />
-                      ) : (
-                        <XCircle className="w-4 h-4 text-muted-foreground/40 mx-auto" />
-                      )}
+                      <CapabilityBadge state={item.seb_desktop} />
                     </td>
                     <td className="py-3.5 px-4 text-center">
-                      {item.ai_proctoring_supported ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500 mx-auto" />
-                      ) : (
-                        <XCircle className="w-4 h-4 text-muted-foreground/40 mx-auto" />
-                      )}
+                      <CapabilityBadge state={item.android_native} />
                     </td>
                     <td className="py-3.5 px-4 text-center">
-                      {item.os_screenshot_blocking_supported ? (
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-mono font-bold">
-                          SUPPORTED
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded bg-surface-surface text-muted-foreground text-[10px] font-mono">
-                          NO (OS BOUNDARY)
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-center">
-                      {item.phone_call_suppression_supported ? (
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-mono font-bold">
-                          SUPPORTED
-                        </span>
-                      ) : (
-                        <span className="px-2 py-0.5 rounded bg-surface-surface text-muted-foreground text-[10px] font-mono">
-                          NO (BROWSER LIMIT)
-                        </span>
-                      )}
+                      <CapabilityBadge state={item.ios_browser} />
                     </td>
                     <td className="py-3.5 px-4 text-xs text-muted-foreground max-w-xs">
-                      {item.boundary_notes}
+                      {item.technical_boundary_note}
                     </td>
                   </tr>
                 ))}
