@@ -386,6 +386,25 @@ class LiveMediaMonitoringService:
         participant_items: List[MediaParticipantSessionItem] = []
         represented_student_ids = set()
         represented_attempt_ids = set()
+        needs_commit = False
+
+        # Batch fetch student metadata cleanly to avoid N+1 DB queries
+        session_student_ids = {s.candidate_id for s in sessions if s.candidate_id}
+
+        active_attempts = (
+            db.query(ExaminationAttempt)
+            .filter(
+                ExaminationAttempt.quiz_id == quiz_id,
+                ExaminationAttempt.status.in_(["in_progress", "ACTIVE", "STARTED"]),
+            )
+            .all()
+        )
+        attempt_student_ids = {a.student_id for a in active_attempts if a.student_id}
+        all_student_ids = session_student_ids | attempt_student_ids
+        student_map: Dict[uuid.UUID, Student] = {}
+        if all_student_ids:
+            for stu in db.query(Student).filter(Student.id.in_(all_student_ids)).all():
+                student_map[stu.id] = stu
 
         for s in sessions:
             if s.candidate_id:
@@ -398,11 +417,12 @@ class LiveMediaMonitoringService:
             if hb and hb.tzinfo is None:
                 hb = hb.replace(tzinfo=timezone.utc)
 
-            if hb and hb < threshold:
+            if hb and hb < threshold and s.stream_status != "OFFLINE":
                 s.stream_status = "OFFLINE"
                 s.camera_status = "Disconnected"
                 s.microphone_status = "Disconnected"
                 s.network_quality = "CRITICAL"
+                needs_commit = True
 
             if s.camera_status == "Connected":
                 connected_cameras += 1
@@ -414,11 +434,10 @@ class LiveMediaMonitoringService:
             # Student details
             cand_name = "Candidate"
             cand_email = None
-            if s.candidate_id:
-                student = db.query(Student).filter(Student.id == s.candidate_id).first()
-                if student:
-                    cand_name = getattr(student, "full_name", None) or getattr(student, "name", None) or f"Candidate {str(student.id)[:8]}"
-                    cand_email = student.email
+            if s.candidate_id and s.candidate_id in student_map:
+                student = student_map[s.candidate_id]
+                cand_name = getattr(student, "full_name", None) or getattr(student, "name", None) or f"Candidate {str(student.id)[:8]}"
+                cand_email = student.email
 
             participant_items.append(
                 MediaParticipantSessionItem(
@@ -429,33 +448,24 @@ class LiveMediaMonitoringService:
                     candidate_name=cand_name,
                     candidate_email=cand_email,
                     attempt_id=s.attempt_id,
-                    session_token=s.session_token,
-                    peer_id=s.peer_id,
-                    role=s.role,
-                    camera_status=s.camera_status,
-                    microphone_status=s.microphone_status,
-                    stream_status=s.stream_status,
-                    audio_level=s.audio_level,
-                    network_quality=s.network_quality,
+                    session_token=s.session_token or "",
+                    peer_id=s.peer_id or str(s.id),
+                    role=s.role or "student",
+                    camera_status=s.camera_status or "Disconnected",
+                    microphone_status=s.microphone_status or "Disconnected",
+                    stream_status=s.stream_status or "LIVE",
+                    audio_level=s.audio_level or "no_input",
+                    network_quality=s.network_quality or "GOOD",
                     device_info=s.device_info,
-                    is_active=s.is_active,
-                    is_pinned=s.is_pinned,
-                    is_audio_listened=s.is_audio_listened,
-                    last_heartbeat_at=s.last_heartbeat_at,
-                    created_at=s.created_at,
+                    is_active=bool(s.is_active),
+                    is_pinned=bool(s.is_pinned),
+                    is_audio_listened=bool(s.is_audio_listened),
+                    last_heartbeat_at=hb or now,
+                    created_at=s.created_at or now,
                 )
             )
 
         # Also include online/in-progress examination attempts whose media session has not registered yet
-        active_attempts = (
-            db.query(ExaminationAttempt)
-            .filter(
-                ExaminationAttempt.quiz_id == quiz_id,
-                ExaminationAttempt.status.in_(["in_progress", "ACTIVE", "STARTED"]),
-            )
-            .all()
-        )
-
         unrepresented_att_ids = [
             a.id for a in active_attempts
             if a.id not in represented_attempt_ids and a.student_id not in represented_student_ids
@@ -481,8 +491,8 @@ class LiveMediaMonitoringService:
             cam_raw = (getattr(proct, "camera_status", None) or "").lower()
             mic_raw = (getattr(proct, "microphone_status", None) or "").lower()
 
-            cam_status = "Connected" if cam_raw in ("connected", "active", "ready") else "Disconnected"
-            mic_status = "Connected" if mic_raw in ("connected", "active", "ready") else "Disconnected"
+            cam_status = "Connected" if cam_raw in ("connected", "active", "ready", "granted") else "Disconnected"
+            mic_status = "Connected" if mic_raw in ("connected", "active", "ready", "granted") else "Disconnected"
             if cam_status == "Connected":
                 connected_cameras += 1
             if mic_status == "Connected":
@@ -497,11 +507,10 @@ class LiveMediaMonitoringService:
 
             cand_name = "Candidate"
             cand_email = None
-            if att.student_id:
-                student = db.query(Student).filter(Student.id == att.student_id).first()
-                if student:
-                    cand_name = getattr(student, "full_name", None) or getattr(student, "name", None) or f"Candidate {str(student.id)[:8]}"
-                    cand_email = student.email
+            if att.student_id and att.student_id in student_map:
+                student = student_map[att.student_id]
+                cand_name = getattr(student, "full_name", None) or getattr(student, "name", None) or f"Candidate {str(student.id)[:8]}"
+                cand_email = student.email
 
             participant_items.append(
                 MediaParticipantSessionItem(
@@ -529,7 +538,8 @@ class LiveMediaMonitoringService:
                 )
             )
 
-        db.commit()
+        if needs_commit:
+            db.commit()
 
         return MediaFeedResponse(
             quiz_id=room.quiz_id,
