@@ -158,7 +158,10 @@ class QuizAnalyticsService:
             .filter(ExaminationResult.quiz_id == quiz.id)
             .all()
         )
-        completed_evaluations = sum(1 for r in results if r.evaluation_status in ("evaluated", "approved", "published"))
+        completed_evaluations = sum(
+            1 for r in results
+            if r.evaluation_status in ("evaluated", "approved", "published", "RESULT_READY", "APPROVED", "RESULT_PUBLISHED")
+        )
         pending_evaluations = sum(1 for a in attempts if a.status in ("submitted", "time_expired")) - completed_evaluations
         pending_evaluations = max(0, pending_evaluations)
 
@@ -196,13 +199,17 @@ class QuizAnalyticsService:
 
         # Participation Funnel
         published_results = sum(1 for r in results if r.is_published)
+        funnel_base = max(total_registered, total_eligible, started_attempts, 1)
         participation_funnel = [
-            {"stage": "Registered", "count": total_registered},
-            {"stage": "Eligible", "count": total_eligible},
-            {"stage": "Started", "count": started_attempts},
-            {"stage": "Submitted", "count": submitted_attempts},
-            {"stage": "Evaluated", "count": completed_evaluations},
-            {"stage": "Result Published", "count": published_results},
+            {"stage": stage, "count": cnt, "percentage": round((cnt / funnel_base) * 100.0, 1)}
+            for stage, cnt in [
+                ("Registered", total_registered),
+                ("Eligible", total_eligible),
+                ("Started", started_attempts),
+                ("Submitted", submitted_attempts),
+                ("Evaluated", completed_evaluations),
+                ("Result Published", published_results),
+            ]
         ]
 
         # Section Performance comparison
@@ -266,7 +273,7 @@ class QuizAnalyticsService:
             else:
                 difficulty_accuracy[d] = 0.0
 
-        is_provisional = any(r.evaluation_status != "published" for r in results)
+        is_provisional = any(r.evaluation_status not in ("published", "RESULT_PUBLISHED") for r in results)
 
         return QuizOverviewAnalyticsResponse(
             quiz_info=quiz_info,
@@ -402,11 +409,15 @@ class QuizAnalyticsService:
         terminated_count = sum(1 for a in all_atts if a.status == "terminated")
         unique_students = len(set(p.student_id for p in all_parts))
 
+        funnel_base = max(total_registered, total_eligible, started_count, 1)
         funnel = [
-            {"stage": "Registered", "count": total_registered},
-            {"stage": "Eligible", "count": total_eligible},
-            {"stage": "Started", "count": started_count},
-            {"stage": "Submitted", "count": submitted_count},
+            {"stage": stage, "count": cnt, "percentage": round((cnt / funnel_base) * 100.0, 1)}
+            for stage, cnt in [
+                ("Registered", total_registered),
+                ("Eligible", total_eligible),
+                ("Started", started_count),
+                ("Submitted", submitted_count),
+            ]
         ]
 
         return QuizParticipantAnalyticsResponse(
@@ -505,7 +516,10 @@ class QuizAnalyticsService:
         # Calculate Ranking based on finalized percentage (standard competition ranking: 1, 1, 3 for ties)
         # Exclude unfinalized/draft attempts from official ranks
         ranked_rows = sorted(
-            [r for r in rows if r["evaluation_status"] in ("evaluated", "approved", "published")],
+            [
+                r for r in rows
+                if r["evaluation_status"] in ("evaluated", "approved", "published", "RESULT_READY", "APPROVED", "RESULT_PUBLISHED")
+            ],
             key=lambda x: x["percentage"],
             reverse=True,
         )

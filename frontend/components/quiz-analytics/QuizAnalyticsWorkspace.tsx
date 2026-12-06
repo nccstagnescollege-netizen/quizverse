@@ -56,6 +56,11 @@ interface QuizAnalyticsWorkspaceProps {
   initialStudentId?: string;
 }
 
+const fmt = (val: unknown, digits = 1): string => {
+  const num = Number(val);
+  return Number.isFinite(num) ? num.toFixed(digits) : (0).toFixed(digits);
+};
+
 export type AnalyticsTab =
   | 'overview'
   | 'participants'
@@ -206,7 +211,7 @@ export function QuizAnalyticsWorkspace({
           </div>
           <div>
             <span className="text-slate-500 block text-[11px]">Completion Rate</span>
-            <span className="font-semibold text-cyan-400 font-mono">{overview?.completion_rate?.toFixed(1) || 0}%</span>
+            <span className="font-semibold text-cyan-400 font-mono">{fmt(overview?.completion_rate)}%</span>
           </div>
         </div>
       </div>
@@ -306,12 +311,12 @@ function OverviewTabView({
     { label: 'Evaluated', val: overview.completed_evaluations, color: 'text-emerald-400' },
     { label: 'Passed', val: overview.pass_count, color: 'text-emerald-400' },
     { label: 'Failed', val: overview.fail_count, color: 'text-rose-400' },
-    { label: 'Pass Rate', val: `${overview.pass_percentage.toFixed(1)}%`, color: 'text-emerald-400' },
-    { label: 'Average', val: `${overview.average_percentage.toFixed(1)}%`, color: 'text-cyan-400' },
-    { label: 'Median', val: `${overview.median_percentage.toFixed(1)}%`, color: 'text-indigo-400' },
-    { label: 'Highest', val: `${overview.highest_percentage.toFixed(1)}%`, color: 'text-emerald-300' },
-    { label: 'Lowest', val: `${overview.lowest_percentage.toFixed(1)}%`, color: 'text-amber-400' },
-    { label: 'Completion', val: `${overview.completion_rate.toFixed(1)}%`, color: 'text-cyan-300' },
+    { label: 'Pass Rate', val: `${fmt(overview.pass_percentage)}%`, color: 'text-emerald-400' },
+    { label: 'Average', val: `${fmt(overview.average_percentage)}%`, color: 'text-cyan-400' },
+    { label: 'Median', val: `${fmt(overview.median_percentage)}%`, color: 'text-indigo-400' },
+    { label: 'Highest', val: `${fmt(overview.highest_percentage)}%`, color: 'text-emerald-300' },
+    { label: 'Lowest', val: `${fmt(overview.lowest_percentage)}%`, color: 'text-amber-400' },
+    { label: 'Completion', val: `${fmt(overview.completion_rate)}%`, color: 'text-cyan-300' },
   ];
 
   return (
@@ -342,7 +347,7 @@ function OverviewTabView({
                 {overview.pass_count}
               </span>
               <span className="text-[11px] text-emerald-500/80 font-medium">
-                {overview.pass_percentage.toFixed(1)}% of evaluated
+                {fmt(overview.pass_percentage)}% of evaluated
               </span>
             </div>
             <div className="flex-1 bg-surface-elevated p-4 rounded-xl border border-surface-border text-center">
@@ -351,7 +356,7 @@ function OverviewTabView({
                 {overview.fail_count}
               </span>
               <span className="text-[11px] text-rose-500/80 font-medium">
-                {(100 - overview.pass_percentage).toFixed(1)}% of evaluated
+                {fmt(100 - Number(overview.pass_percentage ?? 0))}% of evaluated
               </span>
             </div>
           </div>
@@ -359,22 +364,33 @@ function OverviewTabView({
           {/* Funnel Progress */}
           <div className="space-y-2 pt-2">
             <span className="text-xs font-semibold text-slate-300">Participation Funnel</span>
-            {overview.participation_funnel.map((f, i) => (
-              <div key={i} className="space-y-1">
-                <div className="flex justify-between text-xs text-slate-400">
-                  <span>{f.stage}</span>
-                  <span className="font-mono text-white font-semibold">
-                    {f.count} ({f.percentage.toFixed(1)}%)
-                  </span>
+            {(overview.participation_funnel || []).map((f, i) => {
+              const funnelBase = Math.max(
+                overview.total_registered || 0,
+                overview.total_eligible || 0,
+                overview.started_attempts || 0,
+                1
+              );
+              const pct = Number.isFinite(Number(f.percentage))
+                ? Number(f.percentage)
+                : (Number(f.count ?? 0) / funnelBase) * 100;
+              return (
+                <div key={i} className="space-y-1">
+                  <div className="flex justify-between text-xs text-slate-400">
+                    <span>{f.stage}</span>
+                    <span className="font-mono text-white font-semibold">
+                      {f.count} ({fmt(pct)}%)
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
+                    <div
+                      className="bg-primary-500 h-2 rounded-full transition-all"
+                      style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                  <div
-                    className="bg-primary-500 h-2 rounded-full transition-all"
-                    style={{ width: `${Math.min(100, f.percentage)}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -406,10 +422,10 @@ function OverviewTabView({
 
           {/* Difficulty Accuracy Overview */}
           <div className="pt-4 border-t border-surface-border grid grid-cols-3 gap-2 text-center">
-            {Object.entries(overview.difficulty_accuracy).map(([diff, acc]) => (
+            {Object.entries(overview.difficulty_accuracy || {}).map(([diff, acc]) => (
               <div key={diff} className="p-2.5 rounded-xl bg-surface-elevated border border-surface-border">
                 <span className="text-[10px] text-slate-400 uppercase font-semibold block">{diff}</span>
-                <span className="text-sm font-bold font-mono text-white mt-0.5 block">{acc.toFixed(1)}%</span>
+                <span className="text-sm font-bold font-mono text-white mt-0.5 block">{fmt(acc)}%</span>
               </div>
             ))}
           </div>
@@ -684,7 +700,7 @@ function StudentsTabView({
                     {row.obtained_marks} / {row.max_marks}
                   </td>
                   <td className="p-3 font-mono font-bold text-cyan-300">
-                    {row.percentage.toFixed(1)}%
+                    {fmt(row.percentage)}%
                   </td>
                   <td className="p-3">
                     {row.is_passed === true ? (
@@ -797,7 +813,7 @@ function StudentProfileTabView({
             <div className="p-3 bg-surface-elevated rounded-xl border border-surface-border">
               <span className="text-[11px] text-slate-400 block">Score Percentage</span>
               <span className="text-xl font-bold text-emerald-400 font-mono">
-                {profile.percentage.toFixed(1)}%
+                {fmt(profile.percentage)}%
               </span>
             </div>
           </div>
@@ -812,7 +828,7 @@ function StudentProfileTabView({
             <div key={i} className="p-4 rounded-xl bg-surface-elevated border border-surface-border space-y-2">
               <div className="flex justify-between items-center text-xs">
                 <span className="font-semibold text-white">{sec.section_name}</span>
-                <span className="font-mono text-cyan-400 font-bold">{sec.percentage.toFixed(1)}%</span>
+                <span className="font-mono text-cyan-400 font-bold">{fmt(sec.percentage)}%</span>
               </div>
               <div className="text-[11px] text-slate-400 flex justify-between">
                 <span>Score: {sec.obtained_marks} / {sec.max_marks} pts</span>
@@ -947,7 +963,7 @@ function QuestionsTabView({ quizId, token }: { quizId: string; token: string }) 
               <div className="p-2.5 rounded-xl bg-surface-elevated border border-surface-border">
                 <span className="text-[10px] text-slate-400 block uppercase">Difficulty (P)</span>
                 <span className="font-mono font-bold text-white text-sm">
-                  {q.difficulty_index.toFixed(2)}
+                  {fmt(q.difficulty_index, 2)}
                 </span>
                 <span className="text-[10px] text-cyan-400 capitalize block">{q.assigned_difficulty}</span>
               </div>
@@ -955,26 +971,26 @@ function QuestionsTabView({ quizId, token }: { quizId: string; token: string }) 
                 <span className="text-[10px] text-slate-400 block uppercase">Discrimination (D)</span>
                 <span className="font-mono font-bold text-white text-sm">
                   {q.discrimination_index !== null && q.discrimination_index !== undefined
-                    ? q.discrimination_index.toFixed(2)
+                    ? fmt(q.discrimination_index, 2)
                     : 'N/A'}
                 </span>
                 <span className="text-[10px] text-slate-400 capitalize block">{q.discrimination_status}</span>
               </div>
               <div className="p-2.5 rounded-xl bg-surface-elevated border border-surface-border">
                 <span className="text-[10px] text-slate-400 block uppercase">Accuracy</span>
-                <span className="font-mono font-bold text-emerald-400 text-sm">{q.correct_percentage.toFixed(1)}%</span>
+                <span className="font-mono font-bold text-emerald-400 text-sm">{fmt(q.correct_percentage)}%</span>
               </div>
               <div className="p-2.5 rounded-xl bg-surface-elevated border border-surface-border">
                 <span className="text-[10px] text-slate-400 block uppercase">Incorrect Rate</span>
-                <span className="font-mono font-bold text-rose-400 text-sm">{q.incorrect_percentage.toFixed(1)}%</span>
+                <span className="font-mono font-bold text-rose-400 text-sm">{fmt(q.incorrect_percentage)}%</span>
               </div>
               <div className="p-2.5 rounded-xl bg-surface-elevated border border-surface-border">
                 <span className="text-[10px] text-slate-400 block uppercase">Unanswered</span>
-                <span className="font-mono font-bold text-amber-400 text-sm">{q.unanswered_percentage.toFixed(1)}%</span>
+                <span className="font-mono font-bold text-amber-400 text-sm">{fmt(q.unanswered_percentage)}%</span>
               </div>
               <div className="p-2.5 rounded-xl bg-surface-elevated border border-surface-border">
                 <span className="text-[10px] text-slate-400 block uppercase">Avg Marks</span>
-                <span className="font-mono font-bold text-white text-sm">{q.average_awarded_marks.toFixed(1)} / {q.max_marks}</span>
+                <span className="font-mono font-bold text-white text-sm">{fmt(q.average_awarded_marks)} / {q.max_marks}</span>
               </div>
             </div>
 
@@ -994,7 +1010,7 @@ function QuestionsTabView({ quizId, token }: { quizId: string; token: string }) 
                     >
                       <div className="flex justify-between items-center font-semibold">
                         <span className="truncate">{d.option_text}</span>
-                        <span className="font-mono">{d.selection_percentage.toFixed(1)}%</span>
+                        <span className="font-mono">{fmt(d.selection_percentage)}%</span>
                       </div>
                       <span className="text-[10px] text-slate-400">{d.selection_count} selected</span>
                     </div>
@@ -1095,9 +1111,9 @@ function SectionsAcademicTabView({ quizId, token }: { quizId: string; token: str
                   <td className="p-3 font-semibold text-white">{s.section_title}</td>
                   <td className="p-3 font-mono">{s.total_questions}</td>
                   <td className="p-3 font-mono">{s.max_marks} pts</td>
-                  <td className="p-3 font-mono font-semibold text-cyan-400">{s.average_marks.toFixed(1)}</td>
-                  <td className="p-3 font-mono font-bold text-white">{s.average_percentage.toFixed(1)}%</td>
-                  <td className="p-3 font-mono">{s.questions_attempted_avg.toFixed(1)} / {s.total_questions}</td>
+                  <td className="p-3 font-mono font-semibold text-cyan-400">{fmt(s.average_marks)}</td>
+                  <td className="p-3 font-mono font-bold text-white">{fmt(s.average_percentage)}%</td>
+                  <td className="p-3 font-mono">{fmt(s.questions_attempted_avg)} / {s.total_questions}</td>
                   <td className="p-3">
                     {s.manual_grading_complete ? (
                       <span className="text-emerald-400 font-semibold flex items-center gap-1">
@@ -1122,7 +1138,7 @@ function SectionsAcademicTabView({ quizId, token }: { quizId: string; token: str
             <div key={i} className="p-4 rounded-xl bg-surface-elevated border border-surface-border space-y-1.5">
               <span className="font-semibold text-white text-xs block">{u.name}</span>
               <div className="flex justify-between text-[11px] text-slate-400">
-                <span>Accuracy: <strong className="text-cyan-400 font-mono">{u.average_accuracy_percentage.toFixed(1)}%</strong></span>
+                <span>Accuracy: <strong className="text-cyan-400 font-mono">{fmt(u.average_accuracy_percentage)}%</strong></span>
                 <span>{u.questions_count} Questions</span>
               </div>
             </div>
@@ -1177,7 +1193,7 @@ function DifficultyTypesTabView({ quizId, token }: { quizId: string; token: stri
                 {lvl.difficulty_level} Level
               </span>
               <span className="text-2xl font-bold font-mono text-cyan-400 block">
-                {lvl.average_accuracy.toFixed(1)}%
+                {fmt(lvl.average_accuracy)}%
               </span>
               <span className="text-[11px] text-slate-400 block">
                 {lvl.questions_count} Questions &bull; {lvl.max_marks} Total Marks
@@ -1195,7 +1211,7 @@ function DifficultyTypesTabView({ quizId, token }: { quizId: string; token: stri
             <div key={t.question_type} className="p-4 rounded-xl bg-surface-elevated border border-surface-border space-y-1.5">
               <div className="flex justify-between items-center text-xs">
                 <span className="font-semibold text-white capitalize">{t.question_type.replace(/_/g, ' ')}</span>
-                <span className="font-mono text-cyan-400 font-bold">{t.accuracy_or_score_percentage.toFixed(1)}%</span>
+                <span className="font-mono text-cyan-400 font-bold">{fmt(t.accuracy_or_score_percentage)}%</span>
               </div>
               <div className="text-[11px] text-slate-400 flex justify-between">
                 <span>{t.questions_count} Questions ({t.max_marks} pts)</span>
@@ -1297,7 +1313,7 @@ function TimeNegativeTabView({ quizId, token }: { quizId: string; token: string 
           <div className="p-3 bg-surface-elevated rounded-xl border border-surface-border">
             <span className="text-[11px] text-slate-400 block">Average Penalty per Attempt</span>
             <span className="text-lg font-bold font-mono text-amber-400 mt-0.5 block">
-              -{penalty?.average_negative_marks_per_attempt.toFixed(2)} pts
+              -{fmt(penalty?.average_negative_marks_per_attempt, 2)} pts
             </span>
           </div>
           <div className="p-3 bg-surface-elevated rounded-xl border border-surface-border">
@@ -1309,7 +1325,7 @@ function TimeNegativeTabView({ quizId, token }: { quizId: string; token: string 
           <div className="p-3 bg-surface-elevated rounded-xl border border-surface-border">
             <span className="text-[11px] text-slate-400 block">Marks Lost to Penalties</span>
             <span className="text-lg font-bold font-mono text-rose-400 mt-0.5 block">
-              {penalty?.percentage_of_marks_lost.toFixed(1)}%
+              {fmt(penalty?.percentage_of_marks_lost)}%
             </span>
           </div>
         </div>
@@ -1472,7 +1488,7 @@ function CompareTabView({ quizId, token }: { quizId: string; token: string }) {
                 <div className="truncate">
                   <span>{s.student_name}</span>
                   <span className="text-[10px] text-slate-400 block font-mono">
-                    Score: {s.percentage.toFixed(1)}% &bull; #{s.rank || '—'}
+                    Score: {fmt(s.percentage)}% &bull; #{s.rank || '—'}
                   </span>
                 </div>
                 <div
@@ -1500,16 +1516,16 @@ function CompareTabView({ quizId, token }: { quizId: string; token: string }) {
                   <span className="text-[10px] font-mono text-cyan-400">Class Rank: #{c.rank || '—'}</span>
                 </div>
                 <div className="text-center py-2 bg-slate-900/60 rounded-lg">
-                  <span className="text-xl font-bold font-mono text-emerald-400 block">{c.percentage.toFixed(1)}%</span>
+                  <span className="text-xl font-bold font-mono text-emerald-400 block">{fmt(c.percentage)}%</span>
                   <span className="text-[10px] text-slate-400 font-mono">{c.total_score} pts</span>
                 </div>
                 {/* Section Scores */}
                 <div className="space-y-1 text-[11px] pt-2 border-t border-surface-border">
                   <span className="text-[10px] text-slate-500 font-semibold block uppercase">Sections:</span>
-                  {Object.entries(c.section_scores).map(([sec, sc]) => (
+                  {Object.entries(c.section_scores || {}).map(([sec, sc]) => (
                     <div key={sec} className="flex justify-between text-slate-300 font-mono">
                       <span className="truncate">{sec}</span>
-                      <span>{sc.toFixed(1)} pts</span>
+                      <span>{fmt(sc)} pts</span>
                     </div>
                   ))}
                 </div>
