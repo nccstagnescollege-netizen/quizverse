@@ -167,7 +167,7 @@ function LoginContent() {
           <div className="p-3 rounded-xl bg-surface-card/60 border border-surface-border flex items-center justify-between text-xs text-slate-400">
             <span>Are you a student or candidate?</span>
             <Link
-              href="/exam/demo-token"
+              href="/exam"
               className="text-brand-400 hover:text-brand-300 font-semibold inline-flex items-center gap-1"
             >
               Candidate Portal &rarr;
