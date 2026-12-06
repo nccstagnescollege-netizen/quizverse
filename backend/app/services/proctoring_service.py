@@ -370,6 +370,12 @@ class AIProctoringService:
 
     @staticmethod
     def _compute_and_apply_risk_score(db: Session, session: ProctoringSession) -> None:
+        """Load attempt events synchronously and apply shared risk calculation rules."""
+        attempt_events = db.query(AttemptEvent).filter(AttemptEvent.attempt_id == session.attempt_id).all()
+        AIProctoringService._apply_risk_score_from_events(session, attempt_events)
+
+    @staticmethod
+    def _apply_risk_score_from_events(session: ProctoringSession, attempt_events: List[AttemptEvent]) -> None:
         """
         Explainable, rule-based algorithmic scoring engine.
         Weights discrete events while accounting for false positives (lighting, normal movement).
@@ -435,7 +441,6 @@ class AIProctoringService:
             })
 
         # 5. Integrate Browser & Security Events (Phase 22 Lockdown Events)
-        attempt_events = db.query(AttemptEvent).filter(AttemptEvent.attempt_id == session.attempt_id).all()
         focus_losses = sum(1 for e in attempt_events if e.event_type in ["WINDOW_FOCUS_LOST", "WINDOW_BLUR", "TAB_HIDDEN", "PAGE_HIDDEN"])
         fullscreen_exits = sum(1 for e in attempt_events if e.event_type == "FULLSCREEN_EXIT")
 

@@ -1,9 +1,11 @@
 import uuid
 from typing import List, Optional, Dict, Any
 from fastapi import APIRouter, Depends, Path, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from backend.app.core.database import get_db
+from backend.app.core.database import get_db, get_hot_db
+from backend.app.services.async_hot_path_service import record_proctoring_signal_batch_hot
 from backend.app.models.auth_rbac import Admin
 from backend.app.api.v1.endpoints.auth import get_current_admin
 from backend.app.services.proctoring_service import AIProctoringService
@@ -67,16 +69,16 @@ def initialize_proctoring_session(
 
 
 @router.post("/sessions/{session_id}/signals", response_model=ProctoringSessionResponse)
-def submit_proctoring_signals(
+async def submit_proctoring_signals(
     session_id: uuid.UUID = Path(...),
     req: ProctoringSignalBatchRequest = ...,
-    db: Session = Depends(get_db),
+    db: AsyncSession | Session = Depends(get_hot_db),
 ):
     """
-    Candidate client endpoint for periodically dispatching on-device computer vision & audio telemetry.
-    Updates the session state and triggers explainable algorithmic risk evaluation.
+    Non-blocking async candidate endpoint for dispatching on-device vision & audio telemetry.
+    Uses asyncpg in production and falls back cleanly on test session overrides.
     """
-    return AIProctoringService.record_signal_batch(db, session_id, req)
+    return await record_proctoring_signal_batch_hot(db, session_id, req)
 
 
 @router.get("/sessions/{session_id}/risk-assessment", response_model=ProctoringRiskAssessmentResponse)

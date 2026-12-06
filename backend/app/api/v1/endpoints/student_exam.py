@@ -2,10 +2,16 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List
 from fastapi import APIRouter, Depends, Header, Request, Path, Query, status, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from backend.app.core.database import get_db
+from backend.app.core.database import get_db, get_hot_db
 from backend.app.models.examination import ExaminationAttempt
+from backend.app.services.async_hot_path_service import (
+    batch_save_attempt_answers_hot,
+    heartbeat_hot,
+    save_attempt_answer_hot,
+)
 from backend.app.services.student_exam_service import StudentExamService
 from backend.app.schemas.student_exam import (
     StudentExamLandingResponse,
@@ -51,7 +57,7 @@ from backend.app.services.security_service import SecurityService
 router = APIRouter()
 
 
-def get_current_student_session(
+async def get_current_student_session(
     authorization: Optional[str] = Header(None),
     x_exam_session_token: Optional[str] = Header(None),
 ) -> Dict[str, Any]:
@@ -194,18 +200,18 @@ def get_attempt_answers(
 
 
 @router.post("/attempts/{attempt_id}/answers", response_model=StudentSaveAnswerResponse)
-def save_attempt_answer(
+async def save_attempt_answer(
     attempt_id: uuid.UUID = Path(..., description="Active Examination Attempt ID"),
     req: StudentSaveAnswerRequest = ...,
     session: Dict[str, Any] = Depends(get_current_student_session),
-    db: Session = Depends(get_db),
+    db: AsyncSession | Session = Depends(get_hot_db),
 ):
     """
-    Persists or updates candidate's response for a specific question.
+    Non-blocking async candidate answer persistence (uses asyncpg on PostgreSQL).
     Enforces active timer deadline, option validation, and optimistic concurrency version checking.
     """
     student_id = uuid.UUID(session["sub"])
-    return StudentExamService.save_attempt_answer(
+    return await save_attempt_answer_hot(
         db=db,
         attempt_id=attempt_id,
         session_student_id=student_id,
@@ -254,17 +260,17 @@ def delete_answer_by_id(
 
 
 @router.post("/attempts/{attempt_id}/answers/batch", response_model=BatchAnswerSaveResponse)
-def batch_save_attempt_answers(
+async def batch_save_attempt_answers(
     attempt_id: uuid.UUID = Path(..., description="Active Examination Attempt ID"),
     req: BatchAnswerSaveRequest = ...,
     session: Dict[str, Any] = Depends(get_current_student_session),
-    db: Session = Depends(get_db),
+    db: AsyncSession | Session = Depends(get_hot_db),
 ):
     """
-    Synchronizes a batch of pending answer modifications in a single atomic transaction.
+    Non-blocking async batch answer synchronization in a single atomic transaction (uses asyncpg).
     """
     student_id = uuid.UUID(session["sub"])
-    return StudentExamService.batch_save_attempt_answers(
+    return await batch_save_attempt_answers_hot(
         db=db,
         attempt_id=attempt_id,
         session_student_id=student_id,
@@ -311,17 +317,17 @@ def get_attempt_progress(
 
 
 @router.post("/attempts/{attempt_id}/heartbeat", response_model=StudentHeartbeatResponse)
-def session_heartbeat(
+async def session_heartbeat(
     attempt_id: uuid.UUID = Path(..., description="Active Examination Attempt ID"),
     req: StudentHeartbeatRequest = StudentHeartbeatRequest(),
     session: Dict[str, Any] = Depends(get_current_student_session),
-    db: Session = Depends(get_db),
+    db: AsyncSession | Session = Depends(get_hot_db),
 ):
     """
-    Heartbeat ping to sync server timer, verify active session token, and report time remaining.
+    Non-blocking async heartbeat ping to sync server timer and report time remaining.
     """
     student_id = uuid.UUID(session["sub"])
-    return StudentExamService.heartbeat(
+    return await heartbeat_hot(
         db=db,
         attempt_id=attempt_id,
         session_student_id=student_id,

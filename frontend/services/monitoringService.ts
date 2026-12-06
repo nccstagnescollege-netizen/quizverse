@@ -792,6 +792,7 @@ export interface MediaSessionInitResponse {
   peer_id: string;
   recording_enabled: boolean;
   audio_broadcast_allowed: boolean;
+  ice_servers?: RTCIceServer[];
 }
 
 export interface WebRTCSignalMessage {

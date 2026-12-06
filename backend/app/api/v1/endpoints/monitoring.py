@@ -1,9 +1,12 @@
 import uuid
 from typing import Optional, List, Dict, Any
 from fastapi import APIRouter, Depends, Query, Path, status, Header, Request, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from backend.app.core.database import get_db
+from backend.app.core.database import get_db, get_hot_db
+from backend.app.services.async_hot_path_service import exchange_webrtc_signals_hot
+from backend.app.services.webrtc_ice_service import get_webrtc_ice_servers
 from backend.app.services.rbac_service import get_current_admin
 from backend.app.models.auth_rbac import Admin
 from backend.app.services.monitoring_service import LiveMonitoringService
@@ -407,8 +410,14 @@ def get_live_media_feed(
     return LiveMediaMonitoringService.get_live_media_feed(db=db, quiz_id=quiz_id, admin=admin)
 
 
+@router.get("/webrtc/ice-servers")
+async def get_ice_servers_config():
+    """Returns WebRTC STUN + configured Metered TURN ICE servers for browser peers."""
+    return {"ice_servers": await get_webrtc_ice_servers()}
+
+
 @router.post("/examinations/{quiz_id}/media-session", response_model=MediaSessionInitResponse)
-def initialize_media_session(
+async def initialize_media_session(
     quiz_id: uuid.UUID = Path(...),
     req: MediaSessionInitRequest = ...,
     db: Session = Depends(get_db),
@@ -525,19 +534,20 @@ def initialize_media_session(
         camera_status=req.camera_status,
         microphone_status=req.microphone_status,
     )
+    res["ice_servers"] = await get_webrtc_ice_servers()
     return res
 
 
 @router.post("/webrtc/signal", response_model=WebRTCSignalResponse)
-def exchange_webrtc_signals(
+async def exchange_webrtc_signals(
     req: WebRTCSignalExchangeRequest = ...,
-    db: Session = Depends(get_db),
+    db: AsyncSession | Session = Depends(get_hot_db),
 ):
     """
-    Lightweight, high-speed WebRTC signaling bridge:
+    Non-blocking async + asyncpg / Redis WebRTC signaling bridge:
     Transfers SDP offers, answers, and ICE candidates between candidate and invigilator peers.
     """
-    return LiveMediaMonitoringService.exchange_webrtc_signals(
+    return await exchange_webrtc_signals_hot(
         db=db,
         session_token=req.session_token,
         incoming_signals=req.signals,

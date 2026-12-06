@@ -1,5 +1,8 @@
-from typing import Generator
+from typing import Any, AsyncGenerator, Generator, Union
+import re
+from fastapi import Request
 from sqlalchemy import create_engine, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from backend.app.core.config import settings
 from backend.app.core.logging import logger
@@ -64,9 +67,25 @@ def sanitize_database_url(url: str) -> str:
     return url
 
 
+def sanitize_async_database_url(url: str) -> str:
+    """Builds an asyncpg-compatible SQLAlchemy connection URL without libpq-only query params."""
+    clean = sanitize_database_url(url)
+    if clean.startswith("postgresql+psycopg2://"):
+        clean = clean.replace("postgresql+psycopg2://", "postgresql+asyncpg://", 1)
+    elif clean.startswith("postgresql://"):
+        clean = clean.replace("postgresql://", "postgresql+asyncpg://", 1)
+    elif clean.startswith("postgres://"):
+        clean = clean.replace("postgres://", "postgresql+asyncpg://", 1)
+    # Remove libpq sslmode query param; asyncpg passes SSL via connect_args
+    clean = re.sub(r"([?&])sslmode=[^&]+&?", r"\1", clean).rstrip("?&")
+    return clean
+
+
 # Connection pooling optimized for serverless / free-tier host (Render / Supabase pooler)
 engine = None
 SessionLocal = None
+async_engine = None
+AsyncSessionLocal = None
 
 if settings.DATABASE_URL:
     try:
@@ -85,16 +104,80 @@ if settings.DATABASE_URL:
         )
         SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
         logger.info("SQLAlchemy database engine initialized successfully.")
+
+        async_url = sanitize_async_database_url(settings.DATABASE_URL)
+        if async_url.startswith("postgresql+asyncpg://"):
+            async_connect_args: dict[str, Any] = {"timeout": 10}
+            if "supabase.co" in async_url or "pooler.supabase.com" in async_url:
+                async_connect_args["ssl"] = "require"
+            if is_transaction_pooler:
+                # Required for PgBouncer / Supabase Transaction Pooler (:6543)
+                async_connect_args["statement_cache_size"] = 0
+                async_connect_args["prepared_statement_cache_size"] = 0
+
+            async_engine = create_async_engine(
+                async_url,
+                pool_pre_ping=True,
+                pool_recycle=300,
+                pool_size=10 if is_transaction_pooler else 5,
+                max_overflow=20 if is_transaction_pooler else 10,
+                pool_timeout=15,
+                connect_args=async_connect_args,
+                echo=False,
+            )
+            AsyncSessionLocal = async_sessionmaker(
+                bind=async_engine,
+                expire_on_commit=False,
+                class_=AsyncSession,
+            )
+            logger.info("SQLAlchemy asyncpg engine initialized successfully.")
     except Exception as e:
         logger.error(f"Failed to initialize SQLAlchemy database engine: {e}")
         engine = None
         SessionLocal = None
+        async_engine = None
+        AsyncSessionLocal = None
 
 
 def get_db() -> Generator[Session, None, None]:
     """
     Dependency that yields a database session and safely closes it upon request completion.
     """
+    if SessionLocal is None:
+        raise RuntimeError("Database connection is not configured. Set DATABASE_URL.")
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+async def get_hot_db(request: Request) -> AsyncGenerator[Union[AsyncSession, Session], None]:
+    """
+    Yields a non-blocking asyncpg AsyncSession on hot endpoints in production, while
+    respecting sync `get_db` dependency overrides in automated test suites cleanly.
+    """
+    override_fn = request.app.dependency_overrides.get(get_db)
+    if override_fn is not None:
+        res = override_fn()
+        if hasattr(res, "__next__"):
+            db = next(res)
+            try:
+                yield db
+            finally:
+                try:
+                    next(res)
+                except StopIteration:
+                    pass
+        else:
+            yield res
+        return
+
+    if AsyncSessionLocal is not None:
+        async with AsyncSessionLocal() as async_session:
+            yield async_session
+        return
+
     if SessionLocal is None:
         raise RuntimeError("Database connection is not configured. Set DATABASE_URL.")
     db = SessionLocal()

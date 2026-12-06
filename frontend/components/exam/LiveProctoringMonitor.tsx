@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { resolveIceServers } from '@/lib/webrtcIce';
 import { withJitter } from '@/hooks/useVisibilityPolling';
 import {
   Camera,
@@ -178,6 +179,7 @@ export function LiveProctoringMonitor({
   const mediaSessionTokenRef = useRef<string | null>(null);
   const studentPeerIdRef = useRef<string>(`student-peer-${attemptId.slice(0, 8)}-${Math.random().toString(36).substring(2, 7)}`);
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const iceServersRef = useRef<RTCIceServer[] | null>(null);
   const outgoingWebRTCSignalsRef = useRef<WebRTCSignalMessage[]>([]);
 
   // 1. Session Initialization if not provided via props
@@ -558,29 +560,6 @@ export function LiveProctoringMonitor({
     let lastRelayFrameSentAt = 0;
     let lastHandshakeActivityAt = Date.now();
 
-    const getIceServers = (): RTCIceServer[] => {
-      try {
-        if (process.env.NEXT_PUBLIC_WEBRTC_ICE_SERVERS) {
-          const parsed = JSON.parse(process.env.NEXT_PUBLIC_WEBRTC_ICE_SERVERS);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      } catch {}
-      const servers: RTCIceServer[] = [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' },
-        { urls: 'stun:stun.cloudflare.com:3478' },
-      ];
-      if (process.env.NEXT_PUBLIC_TURN_URL) {
-        servers.push({
-          urls: process.env.NEXT_PUBLIC_TURN_URL,
-          username: process.env.NEXT_PUBLIC_TURN_USERNAME || undefined,
-          credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || undefined,
-        });
-      }
-      return servers;
-    };
-
     const captureLightweightFrame = (): string | null => {
       try {
         const vid = captureVideoRef.current || videoRef.current;
@@ -629,7 +608,7 @@ export function LiveProctoringMonitor({
         }
         pendingIceMap.delete(targetPeerId);
 
-        const pc = new RTCPeerConnection({ iceServers: getIceServers() });
+        const pc = new RTCPeerConnection({ iceServers: resolveIceServers(iceServersRef.current) });
         peerConnectionsRef.current.set(targetPeerId, pc);
 
         if (stream) {
@@ -710,6 +689,9 @@ export function LiveProctoringMonitor({
         });
         if (!isMounted) return;
         mediaSessionTokenRef.current = sess.session_token;
+        if (Array.isArray(sess.ice_servers) && sess.ice_servers.length > 0) {
+          iceServersRef.current = sess.ice_servers;
+        }
       } catch (e) {
         console.warn('Student live media session init deferred:', e);
         return;

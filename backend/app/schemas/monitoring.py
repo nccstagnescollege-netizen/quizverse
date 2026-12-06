@@ -491,6 +491,7 @@ class MediaSessionInitResponse(BaseModel):
     peer_id: str
     recording_enabled: bool
     audio_broadcast_allowed: bool
+    ice_servers: List[Dict[str, Any]] = []
 
 
 class WebRTCSignalMessage(BaseModel):

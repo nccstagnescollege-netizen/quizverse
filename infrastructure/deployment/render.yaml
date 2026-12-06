@@ -22,6 +22,10 @@ services:
         sync: false
       - key: REDIS_URL
         sync: false
+      - key: METERED_APP_NAME
+        sync: false
+      - key: METERED_SECRET_KEY
+        sync: false
       - key: FRONTEND_URL
         value: "https://quizverse-iota.vercel.app"
       - key: BACKEND_CORS_ORIGINS

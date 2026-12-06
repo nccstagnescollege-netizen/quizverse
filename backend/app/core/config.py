@@ -50,6 +50,9 @@ class Settings(BaseSettings):
 
     # Optional Future Integrations
     REDIS_URL: Optional[str] = None
+    METERED_APP_NAME: Optional[str] = None
+    METERED_SECRET_KEY: Optional[str] = None
+    WEBRTC_ICE_SERVERS_JSON: Optional[str] = None
 
     # Server Runtime Settings
     HOST: str = "0.0.0.0"

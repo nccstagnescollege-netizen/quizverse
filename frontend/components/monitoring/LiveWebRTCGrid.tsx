@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { resolveIceServers } from '@/lib/webrtcIce';
 import { withJitter } from '@/hooks/useVisibilityPolling';
 import {
   Camera,
@@ -85,6 +86,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   const [streamVersion, setStreamVersion] = useState(0);
   const localPeerIdRef = useRef<string>(`admin-peer-${Math.random().toString(36).substring(2, 9)}`);
   const sessionTokenRef = useRef<string | null>(null);
+  const iceServersRef = useRef<RTCIceServer[] | null>(null);
   const audioOutputRef = useRef<HTMLAudioElement | null>(null);
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const signalIntervalRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -98,6 +100,9 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
         role: 'invigilator',
       });
       sessionTokenRef.current = sess.session_token;
+      if (Array.isArray(sess.ice_servers) && sess.ice_servers.length > 0) {
+        iceServersRef.current = sess.ice_servers;
+      }
     } catch (err: any) {
       console.warn('Invigilator WebRTC session init deferred:', err);
     }
@@ -113,29 +118,6 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
     }
     isExchangingSignalsRef.current = true;
     try {
-      const getIceServers = (): RTCIceServer[] => {
-        try {
-          if (process.env.NEXT_PUBLIC_WEBRTC_ICE_SERVERS) {
-            const parsed = JSON.parse(process.env.NEXT_PUBLIC_WEBRTC_ICE_SERVERS);
-            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-          }
-        } catch {}
-        const servers: RTCIceServer[] = [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' },
-          { urls: 'stun:stun2.l.google.com:19302' },
-          { urls: 'stun:stun.cloudflare.com:3478' },
-        ];
-        if (process.env.NEXT_PUBLIC_TURN_URL) {
-          servers.push({
-            urls: process.env.NEXT_PUBLIC_TURN_URL,
-            username: process.env.NEXT_PUBLIC_TURN_USERNAME || undefined,
-            credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || undefined,
-          });
-        }
-        return servers;
-      };
-
       const scheduleFlush = (delayMs = 150) => {
         if (flushSignalTimerRef.current) return;
         flushSignalTimerRef.current = setTimeout(() => {
@@ -169,7 +151,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
           if (existing) existing.close();
           videoReadyPeersRef.current.delete(sender);
 
-          const pc = new RTCPeerConnection({ iceServers: getIceServers() });
+          const pc = new RTCPeerConnection({ iceServers: resolveIceServers(iceServersRef.current) });
           peerConnectionsRef.current.set(sender, pc);
           iceStatesRef.current.set(sender, pc.iceConnectionState);
 
