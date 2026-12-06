@@ -667,6 +667,43 @@ export const studentExamService = {
     return res.json();
   },
 
+  async downloadScorecardPdf(params: {
+    token: string;
+    attemptId?: string | null;
+    sessionToken?: string | null;
+    registrationCode?: string | null;
+    email?: string | null;
+    studentIdentifier?: string | null;
+  }): Promise<{ blob: Blob; filename: string }> {
+    const parseFilename = (res: Response): string => {
+      const cd = res.headers.get('content-disposition') || '';
+      const match = cd.match(/filename="?([^";]+)"?/i);
+      return match?.[1] || 'quizverse-scorecard.pdf';
+    };
+
+    if (params.sessionToken && params.attemptId) {
+      const authRes = await fetch(`${API_BASE_URL}/student/attempts/${params.attemptId}/scorecard.pdf`, {
+        headers: { Authorization: `Bearer ${params.sessionToken}` },
+        cache: 'no-store',
+      });
+      if (authRes.ok) {
+        return { blob: await authRes.blob(), filename: parseFilename(authRes) };
+      }
+    }
+
+    const url = new URL(`${API_BASE_URL}/student/exams/${params.token}/scorecard.pdf`);
+    if (params.registrationCode) url.searchParams.set('registration_code', params.registrationCode);
+    if (params.email) url.searchParams.set('email', params.email);
+    if (params.studentIdentifier) url.searchParams.set('student_identifier', params.studentIdentifier);
+
+    const pubRes = await fetch(url.toString(), { cache: 'no-store' });
+    if (!pubRes.ok) {
+      const err = await pubRes.json().catch(() => ({}));
+      throw new Error(err.error?.message || err.detail || 'Scorecard PDF is not yet available');
+    }
+    return { blob: await pubRes.blob(), filename: parseFilename(pubRes) };
+  },
+
   async submitCompatibilityCheck(
     token: string,
     payload: CompatibilityPayload,

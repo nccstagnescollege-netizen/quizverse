@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Printer,
+  Download,
   ShieldCheck,
   BarChart2,
   Lock,
@@ -34,6 +35,8 @@ function ExamResultContent() {
   const [error, setError] = useState<string | null>(null);
   const [manualCode, setManualCode] = useState('');
   const [promptCode, setPromptCode] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
 
   useEffect(() => {
     // Mark this attempt/candidate concluded without blocking new registrations on the same browser
@@ -102,6 +105,39 @@ function ExamResultContent() {
   useEffect(() => {
     retrieveResult();
   }, [token, searchParams]);
+
+  const handleDownloadScorecardPdf = async () => {
+    if (!token || !result?.is_released) return;
+    try {
+      setDownloadingPdf(true);
+      setPdfError(null);
+      const sess = studentExamService.getSession(token);
+      const urlCode = searchParams?.get('reg_code') || searchParams?.get('registration_code');
+      const storedCode = typeof window !== 'undefined' ? localStorage.getItem(`exam_reg_code_${token}`) : null;
+      const targetCode = manualCode.trim() || urlCode || sess.registrationCode || storedCode || undefined;
+
+      const { blob, filename } = await studentExamService.downloadScorecardPdf({
+        token,
+        attemptId: sess.attemptId,
+        sessionToken: sess.sessionToken,
+        registrationCode: targetCode,
+        studentIdentifier: result.student_identifier || undefined,
+      });
+
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objectUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch (err: any) {
+      setPdfError(err?.message || 'Unable to download scorecard PDF.');
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -355,23 +391,41 @@ function ExamResultContent() {
             </div>
           )}
 
+          {pdfError && (
+            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-500 text-center">
+              {pdfError}
+            </div>
+          )}
+
           {/* Action Controls */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
+          <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
             {result.is_released && (
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="w-full sm:w-1/2 min-h-[42px] flex items-center justify-center gap-2 py-2.5 rounded-xl bg-surface-elevated hover:bg-surface-panel border border-surface-border text-xs text-foreground font-medium transition-colors cursor-pointer"
-              >
-                <Printer className="w-4 h-4 shrink-0" />
-                <span>Print Slip</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleDownloadScorecardPdf}
+                  disabled={downloadingPdf}
+                  className="w-full sm:flex-1 min-h-[42px] flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-xs text-white font-semibold shadow-md shadow-emerald-500/20 transition-all cursor-pointer"
+                >
+                  <Download className={`w-4 h-4 shrink-0 ${downloadingPdf ? 'animate-bounce' : ''}`} />
+                  <span>{downloadingPdf ? 'Generating PDF...' : 'Download Scorecard PDF'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="w-full sm:w-auto min-h-[42px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-surface-elevated hover:bg-surface-panel border border-surface-border text-xs text-foreground font-medium transition-colors cursor-pointer"
+                >
+                  <Printer className="w-4 h-4 shrink-0" />
+                  <span>Print Slip</span>
+                </button>
+              </>
             )}
 
             <Link
               href="/exam"
-              className={`${result.is_released ? 'w-full sm:w-1/2' : 'w-full'
-                } min-h-[42px] flex items-center justify-center gap-2 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold shadow-md shadow-primary-500/20 transition-all text-center cursor-pointer`}
+              className={`${result.is_released ? 'w-full sm:flex-1' : 'w-full'
+                } min-h-[42px] flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold shadow-md shadow-primary-500/20 transition-all text-center cursor-pointer`}
             >
               <span>Finish &amp; Exit</span>
             </Link>

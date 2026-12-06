@@ -104,11 +104,18 @@ export const CaptureSignalMonitor: React.FC<CaptureSignalMonitorProps> = ({
     };
 
     // 3. Monitor getDisplayMedia screen capture API activity if invoked by client/extension
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) {
-      const originalGetDisplayMedia = navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
-      navigator.mediaDevices.getDisplayMedia = async function (options?: DisplayMediaStreamOptions) {
-        reportSignal('DISPLAY_MEDIA_INVOKED', 'media_devices_api', 'high');
+    let restoredGetDisplayMedia: (() => void) | null = null;
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
+      const mediaDevices = navigator.mediaDevices;
+      const originalGetDisplayMedia = mediaDevices.getDisplayMedia.bind(mediaDevices);
+      mediaDevices.getDisplayMedia = async function (options?: DisplayMediaStreamOptions) {
+        if (!(window as any).__qvAuthorizedProctorScreenShare) {
+          reportSignal('DISPLAY_MEDIA_INVOKED', 'media_devices_api', 'high');
+        }
         return originalGetDisplayMedia(options);
+      };
+      restoredGetDisplayMedia = () => {
+        mediaDevices.getDisplayMedia = originalGetDisplayMedia;
       };
     }
 
@@ -118,6 +125,9 @@ export const CaptureSignalMonitor: React.FC<CaptureSignalMonitorProps> = ({
     return () => {
       window.removeEventListener('keydown', handleKeyDown, true);
       window.removeEventListener('blur', handleBlur);
+      if (restoredGetDisplayMedia) {
+        restoredGetDisplayMedia();
+      }
     };
   }, [enabled, reportSignal]);
 

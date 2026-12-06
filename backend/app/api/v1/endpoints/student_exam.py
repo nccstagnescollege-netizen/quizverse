@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from typing import Optional, Dict, Any, List
-from fastapi import APIRouter, Depends, Header, Request, Path, Query, status, HTTPException
+from fastapi import APIRouter, Depends, Header, Request, Path, Query, Response, status, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -132,6 +132,35 @@ def get_public_exam_result(
         registration_code=registration_code,
         email=email,
         student_identifier=student_identifier,
+    )
+
+
+@router.get("/exams/{token}/scorecard.pdf")
+def download_public_exam_scorecard_pdf(
+    token: str = Path(..., description="Cryptographic invitation token"),
+    registration_code: Optional[str] = Query(None, description="Candidate registration code"),
+    email: Optional[str] = Query(None, description="Candidate email address"),
+    student_identifier: Optional[str] = Query(None, description="Candidate roll or register number"),
+    db: Session = Depends(get_db),
+):
+    """
+    Generates and downloads the candidate's published scorecard & completion certificate PDF
+    using public registration code / roll number verification.
+    """
+    pdf_bytes, filename = StudentExamService.generate_public_scorecard_pdf(
+        db=db,
+        token=token,
+        registration_code=registration_code,
+        email=email,
+        student_identifier=student_identifier,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
     )
 
 
@@ -420,6 +449,31 @@ def get_attempt_result(
         db=db,
         attempt_id=attempt_id,
         session_student_id=student_id,
+    )
+
+
+@router.get("/attempts/{attempt_id}/scorecard.pdf")
+def download_attempt_scorecard_pdf(
+    attempt_id: uuid.UUID = Path(..., description="Examination Attempt ID"),
+    session: Dict[str, Any] = Depends(get_current_student_session),
+    db: Session = Depends(get_db),
+):
+    """
+    Generates and downloads the authenticated candidate's published scorecard & completion certificate PDF.
+    """
+    student_id = uuid.UUID(session["sub"])
+    pdf_bytes, filename = StudentExamService.generate_attempt_scorecard_pdf(
+        db=db,
+        attempt_id=attempt_id,
+        session_student_id=student_id,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

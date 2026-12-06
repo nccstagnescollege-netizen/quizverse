@@ -29,6 +29,9 @@ import {
   Wifi,
   Users,
   CheckCircle2,
+  Monitor,
+  MonitorOff,
+  Smartphone,
 } from 'lucide-react';
 import {
   monitoringService,
@@ -77,6 +80,15 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   const iceStatesRef = useRef<Map<string, string>>(new Map());
   const videoReadyPeersRef = useRef<Set<string>>(new Set());
   const relayFramesRef = useRef<Map<string, string>>(new Map());
+
+  // Dedicated Desktop Screen Share Peer Connections & Streams
+  const screenPeerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const remoteScreenStreamsRef = useRef<Map<string, MediaStream>>(new Map());
+  const screenReadyPeersRef = useRef<Set<string>>(new Set());
+  const screenRelayFramesRef = useRef<Map<string, string>>(new Map());
+  const screenPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const [screenStatusByPeer, setScreenStatusByPeer] = useState<Record<string, 'idle' | 'requested' | 'sharing' | 'declined'>>({});
+  const [viewModeByPeer, setViewModeByPeer] = useState<Record<string, 'camera' | 'screen'>>({});
   const outgoingSignalsRef = useRef<WebRTCSignalMessage[]>([]);
   const lastJoinProbeRef = useRef<Map<string, number>>(new Map());
   const pendingIceCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
@@ -131,9 +143,36 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       for (const sig of resp.signals || []) {
         const sender = sig.sender_peer_id;
         if (!sender) continue;
+        const isScreenSignal = sig.metadata?.channel === 'screen';
 
         if (sig.type === 'ping' && sig.metadata?.frame_data_url) {
-          relayFramesRef.current.set(sender, String(sig.metadata.frame_data_url));
+          if (isScreenSignal) {
+            screenRelayFramesRef.current.set(sender, String(sig.metadata.frame_data_url));
+            setScreenStatusByPeer((prev) => ({ ...prev, [sender]: 'sharing' }));
+            setViewModeByPeer((prev) => (prev[sender] ? prev : { ...prev, [sender]: 'screen' }));
+          } else {
+            relayFramesRef.current.set(sender, String(sig.metadata.frame_data_url));
+          }
+          setStreamVersion((v) => v + 1);
+        } else if (sig.type === 'screen_status') {
+          if (sig.metadata?.active) {
+            setScreenStatusByPeer((prev) => ({ ...prev, [sender]: 'sharing' }));
+            setViewModeByPeer((prev) => ({ ...prev, [sender]: 'screen' }));
+          } else {
+            try {
+              screenPeerConnectionsRef.current.get(sender)?.close();
+            } catch {}
+            screenPeerConnectionsRef.current.delete(sender);
+            remoteScreenStreamsRef.current.delete(sender);
+            screenReadyPeersRef.current.delete(sender);
+            screenRelayFramesRef.current.delete(sender);
+            screenPendingIceRef.current.delete(sender);
+            setScreenStatusByPeer((prev) => ({
+              ...prev,
+              [sender]: sig.metadata?.declined ? 'declined' : 'idle',
+            }));
+            setViewModeByPeer((prev) => ({ ...prev, [sender]: 'camera' }));
+          }
           setStreamVersion((v) => v + 1);
         } else if (sig.type === 'join' && sig.metadata?.role === 'student') {
           const existingPc = peerConnectionsRef.current.get(sender);
@@ -146,6 +185,68 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             });
             scheduleFlush(100);
           }
+        } else if (sig.type === 'offer' && sig.sdp && isScreenSignal) {
+          const existing = screenPeerConnectionsRef.current.get(sender);
+          if (existing) existing.close();
+          screenReadyPeersRef.current.delete(sender);
+
+          const pc = new RTCPeerConnection({ iceServers: resolveIceServers(iceServersRef.current) });
+          screenPeerConnectionsRef.current.set(sender, pc);
+
+          pc.ontrack = (ev) => {
+            if (!ev.track) return;
+            const prev = remoteScreenStreamsRef.current.get(sender);
+            const tracks = prev ? prev.getTracks().filter((t) => t.id !== ev.track.id) : [];
+            tracks.push(ev.track);
+            const nextStream = new MediaStream(tracks);
+            remoteScreenStreamsRef.current.set(sender, nextStream);
+            ev.track.onunmute = () => {
+              setStreamVersion((v) => v + 1);
+            };
+            setScreenStatusByPeer((prevStatus) => ({ ...prevStatus, [sender]: 'sharing' }));
+            setViewModeByPeer((prevView) => ({ ...prevView, [sender]: 'screen' }));
+            setStreamVersion((v) => v + 1);
+          };
+
+          pc.oniceconnectionstatechange = () => {
+            if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+              screenPeerConnectionsRef.current.delete(sender);
+              remoteScreenStreamsRef.current.delete(sender);
+              screenReadyPeersRef.current.delete(sender);
+              setStreamVersion((v) => v + 1);
+            }
+          };
+
+          pc.onicecandidate = (ev) => {
+            if (ev.candidate) {
+              outgoingSignalsRef.current.push({
+                type: 'candidate',
+                sender_peer_id: localPeerIdRef.current,
+                target_peer_id: sender,
+                candidate: ev.candidate.toJSON() as Record<string, any>,
+                metadata: { channel: 'screen' },
+              });
+              scheduleFlush(150);
+            }
+          };
+
+          await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: sig.sdp }));
+          const queued = screenPendingIceRef.current.get(sender) || [];
+          screenPendingIceRef.current.delete(sender);
+          for (const cand of queued) {
+            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          }
+
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          outgoingSignalsRef.current.push({
+            type: 'answer',
+            sender_peer_id: localPeerIdRef.current,
+            target_peer_id: sender,
+            sdp: answer.sdp,
+            metadata: { channel: 'screen' },
+          });
+          scheduleFlush(100);
         } else if (sig.type === 'offer' && sig.sdp) {
           const existing = peerConnectionsRef.current.get(sender);
           if (existing) existing.close();
@@ -208,13 +309,15 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
           scheduleFlush(100);
         } else if (sig.type === 'candidate' && sig.candidate) {
           const cand = sig.candidate as RTCIceCandidateInit;
-          const pc = peerConnectionsRef.current.get(sender);
+          const pcMap = isScreenSignal ? screenPeerConnectionsRef.current : peerConnectionsRef.current;
+          const iceMap = isScreenSignal ? screenPendingIceRef.current : pendingIceCandidatesRef.current;
+          const pc = pcMap.get(sender);
           if (pc && pc.remoteDescription) {
             await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
           } else {
-            const q = pendingIceCandidatesRef.current.get(sender) || [];
+            const q = iceMap.get(sender) || [];
             q.push(cand);
-            pendingIceCandidatesRef.current.set(sender, q);
+            iceMap.set(sender, q);
           }
         }
       }
@@ -345,6 +448,10 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       peerConnectionsRef.current.clear();
       remoteStreamsRef.current.clear();
       pendingIceCandidatesRef.current.clear();
+      screenPeerConnectionsRef.current.forEach((pc) => pc.close());
+      screenPeerConnectionsRef.current.clear();
+      remoteScreenStreamsRef.current.clear();
+      screenPendingIceRef.current.clear();
     };
   }, [initInvigilatorSession, exchangeInvigilatorSignals, fetchFeed]);
 
@@ -442,6 +549,46 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
     });
   };
 
+  // 4.1 Request / Stop On-Demand Desktop Screen Share (Mobile stays strictly camera-only)
+  const handleToggleScreenShare = (p: MediaParticipantSessionItem) => {
+    if (!p.peer_id || p.peer_id.startsWith('attempt-') || !sessionTokenRef.current) return;
+    const isMobile =
+      p.device_info?.device_platform === 'mobile' || p.device_info?.screen_share_supported === false;
+    if (isMobile) return;
+
+    const currentStatus =
+      screenStatusByPeer[p.peer_id] || (p.device_info?.screen_share_active ? 'sharing' : 'idle');
+
+    if (currentStatus === 'sharing' || currentStatus === 'requested') {
+      outgoingSignalsRef.current.push({
+        type: 'screen_stop',
+        sender_peer_id: localPeerIdRef.current,
+        target_peer_id: p.peer_id,
+        metadata: { channel: 'screen' },
+      });
+      try {
+        screenPeerConnectionsRef.current.get(p.peer_id)?.close();
+      } catch {}
+      screenPeerConnectionsRef.current.delete(p.peer_id);
+      remoteScreenStreamsRef.current.delete(p.peer_id);
+      screenReadyPeersRef.current.delete(p.peer_id);
+      screenRelayFramesRef.current.delete(p.peer_id);
+      screenPendingIceRef.current.delete(p.peer_id);
+      setScreenStatusByPeer((prev) => ({ ...prev, [p.peer_id]: 'idle' }));
+      setViewModeByPeer((prev) => ({ ...prev, [p.peer_id]: 'camera' }));
+      setStreamVersion((v) => v + 1);
+    } else {
+      outgoingSignalsRef.current.push({
+        type: 'screen_request',
+        sender_peer_id: localPeerIdRef.current,
+        target_peer_id: p.peer_id,
+        metadata: { channel: 'screen', max_fps: 5, max_bitrate_kbps: 200 },
+      });
+      setScreenStatusByPeer((prev) => ({ ...prev, [p.peer_id]: 'requested' }));
+    }
+    exchangeInvigilatorSignals();
+  };
+
   // 5. Send Two-Way Communication
   const handleSendCommunication = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -535,6 +682,17 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
         videoReadyPeersRef.current.delete(pid);
         iceStatesRef.current.delete(pid);
         lastJoinProbeRef.current.delete(pid);
+      }
+    });
+    Array.from(screenPeerConnectionsRef.current.keys()).forEach((pid) => {
+      if (!nextVisible.has(pid)) {
+        try {
+          screenPeerConnectionsRef.current.get(pid)?.close();
+        } catch {}
+        screenPeerConnectionsRef.current.delete(pid);
+        remoteScreenStreamsRef.current.delete(pid);
+        screenReadyPeersRef.current.delete(pid);
+        screenPendingIceRef.current.delete(pid);
       }
     });
 
@@ -804,6 +962,14 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             const isListening = activeListeningStudentId === (p.candidate_id || p.id);
             const hasDeviceAlert = p.camera_status !== 'Connected' || p.microphone_status !== 'Connected';
             const remoteStream = remoteStreamsRef.current.get(p.peer_id);
+            const screenStream = remoteScreenStreamsRef.current.get(p.peer_id);
+            const screenRelay = screenRelayFramesRef.current.get(p.peer_id);
+            const isMobileCandidate =
+              p.device_info?.device_platform === 'mobile' || p.device_info?.screen_share_supported === false;
+            const screenStatus =
+              screenStatusByPeer[p.peer_id] || (p.device_info?.screen_share_active ? 'sharing' : 'idle');
+            const hasScreenLive = Boolean(screenStream || screenRelay || screenStatus === 'sharing');
+            const activeView = viewModeByPeer[p.peer_id] === 'screen' && (hasScreenLive || screenStatus === 'requested') ? 'screen' : 'camera';
 
             return (
               <div
@@ -819,6 +985,63 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                 {/* Video Container (Strictly Muted to prevent audio mixing) */}
                 <div className="relative aspect-video w-full bg-black/95 overflow-hidden flex items-center justify-center">
                   {(() => {
+                    if (activeView === 'screen') {
+                      const hasScreenTrack = Boolean(screenStream && screenStream.getVideoTracks().length > 0);
+                      const isScreenPlaying = screenReadyPeersRef.current.has(p.peer_id);
+                      return (
+                        <div className="w-full h-full flex items-center justify-center relative">
+                          {hasScreenTrack && (
+                            <video
+                              ref={(el) => {
+                                if (el && screenStream && el.srcObject !== screenStream) {
+                                  el.srcObject = screenStream;
+                                  el.muted = true;
+                                  el.playsInline = true;
+                                  el.autoplay = true;
+                                  el.play().catch(() => {});
+                                }
+                              }}
+                              onLoadedData={(e) => {
+                                if ((e.currentTarget as HTMLVideoElement).videoWidth > 0) {
+                                  screenReadyPeersRef.current.add(p.peer_id);
+                                  setStreamVersion((v) => v + 1);
+                                }
+                              }}
+                              onPlaying={(e) => {
+                                if ((e.currentTarget as HTMLVideoElement).videoWidth > 0) {
+                                  screenReadyPeersRef.current.add(p.peer_id);
+                                  setStreamVersion((v) => v + 1);
+                                }
+                              }}
+                              autoPlay
+                              playsInline
+                              muted={true}
+                              className={`w-full h-full object-contain ${isScreenPlaying ? 'opacity-100' : 'opacity-0'}`}
+                            />
+                          )}
+                          {!isScreenPlaying && screenRelay && (
+                            <img
+                              src={screenRelay}
+                              alt={`${p.candidate_name} live screen share`}
+                              className="absolute inset-0 w-full h-full object-contain"
+                            />
+                          )}
+                          {!isScreenPlaying && !screenRelay && (
+                            <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-4 space-y-1.5">
+                              <Monitor className="w-8 h-8 text-cyan-400 animate-pulse" />
+                              <span className="text-[11px] font-mono font-bold text-cyan-400">
+                                Screen Share Connected
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                Waiting for desktop frame (~4 FPS)...
+                              </span>
+                            </div>
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+                        </div>
+                      );
+                    }
+
                     const relayFrame = relayFramesRef.current.get(p.peer_id);
                     const hasVideoTrack = Boolean(remoteStream && remoteStream.getVideoTracks().length > 0);
                     const isVideoPlaying = videoReadyPeersRef.current.has(p.peer_id);
@@ -891,15 +1114,40 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
 
                   {/* Top Bar Controls on Video */}
                   <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-auto">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold backdrop-blur-sm ${
-                        p.stream_status === 'LIVE'
-                          ? 'bg-emerald-500/80 text-white'
-                          : 'bg-rose-500/80 text-white'
-                      }`}
-                    >
-                      STREAM: {p.stream_status}
-                    </span>
+                    <div className="flex items-center space-x-1">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold backdrop-blur-sm ${
+                          p.stream_status === 'LIVE'
+                            ? 'bg-emerald-500/80 text-white'
+                            : 'bg-rose-500/80 text-white'
+                        }`}
+                      >
+                        {activeView === 'screen' ? 'SCREEN: LIVE' : `STREAM: ${p.stream_status}`}
+                      </span>
+
+                      {hasScreenLive && (
+                        <div className="flex items-center rounded bg-black/70 border border-white/15 p-0.5 text-[10px] font-mono">
+                          <button
+                            type="button"
+                            onClick={() => setViewModeByPeer((prev) => ({ ...prev, [p.peer_id]: 'camera' }))}
+                            className={`px-1.5 py-0.5 rounded transition-colors ${
+                              activeView === 'camera' ? 'bg-primary text-white font-bold' : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            Cam
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setViewModeByPeer((prev) => ({ ...prev, [p.peer_id]: 'screen' }))}
+                            className={`px-1.5 py-0.5 rounded transition-colors ${
+                              activeView === 'screen' ? 'bg-cyan-600 text-white font-bold' : 'text-slate-300 hover:text-white'
+                            }`}
+                          >
+                            Screen
+                          </button>
+                        </div>
+                      )}
+                    </div>
 
                     <div className="flex items-center space-x-1">
                       <button
@@ -990,41 +1238,88 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                       <span className="text-muted-foreground">EXAMINATION:</span>
                       <span className="text-primary font-semibold">IN PROGRESS</span>
                     </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted-foreground">SCREEN:</span>
+                      {isMobileCandidate ? (
+                        <span className="text-muted-foreground font-semibold">MOBILE (CAM ONLY)</span>
+                      ) : hasScreenLive ? (
+                        <span className="text-cyan-500 font-semibold">SHARING (~4 FPS)</span>
+                      ) : screenStatus === 'requested' ? (
+                        <span className="text-amber-500 font-semibold">REQUESTED</span>
+                      ) : screenStatus === 'declined' ? (
+                        <span className="text-rose-500 font-semibold">DECLINED</span>
+                      ) : (
+                        <span className="text-muted-foreground">OPTIONAL</span>
+                      )}
+                    </div>
                   </div>
 
-                  {/* Actions: Listen Audio & Message Student */}
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border">
-                    <button
-                      type="button"
-                      onClick={() => handleToggleAudio(p.candidate_id || p.id)}
-                      disabled={audioUpdating}
-                      className={`px-2.5 py-1.5 rounded-lg font-semibold text-[11px] transition-colors flex items-center justify-center space-x-1 ${
-                        isListening
-                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                          : 'bg-secondary text-foreground hover:bg-secondary/80 border border-border'
-                      }`}
-                    >
-                      {isListening ? (
-                        <>
-                          <VolumeX className="w-3 h-3" />
-                          <span>Stop Audio</span>
-                        </>
-                      ) : (
-                        <>
-                          <Volume2 className="w-3 h-3" />
-                          <span>Listen Audio</span>
-                        </>
-                      )}
-                    </button>
+                  {/* Actions: Listen Audio, Message & Desktop Screen Request */}
+                  <div className="space-y-1.5 pt-2 border-t border-border">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleAudio(p.candidate_id || p.id)}
+                        disabled={audioUpdating}
+                        className={`px-2.5 py-1.5 rounded-lg font-semibold text-[11px] transition-colors flex items-center justify-center space-x-1 ${
+                          isListening
+                            ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                            : 'bg-secondary text-foreground hover:bg-secondary/80 border border-border'
+                        }`}
+                      >
+                        {isListening ? (
+                          <>
+                            <VolumeX className="w-3 h-3" />
+                            <span>Stop Audio</span>
+                          </>
+                        ) : (
+                          <>
+                            <Volume2 className="w-3 h-3" />
+                            <span>Listen Audio</span>
+                          </>
+                        )}
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setCommTargetStudent(p)}
-                      className="px-2.5 py-1.5 rounded-lg font-semibold text-[11px] bg-secondary text-foreground hover:bg-secondary/80 border border-border transition-colors flex items-center justify-center space-x-1"
-                    >
-                      <MessageSquare className="w-3 h-3 text-primary" />
-                      <span>Message</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setCommTargetStudent(p)}
+                        className="px-2.5 py-1.5 rounded-lg font-semibold text-[11px] bg-secondary text-foreground hover:bg-secondary/80 border border-border transition-colors flex items-center justify-center space-x-1"
+                      >
+                        <MessageSquare className="w-3 h-3 text-primary" />
+                        <span>Message</span>
+                      </button>
+                    </div>
+
+                    {isMobileCandidate ? (
+                      <div className="w-full px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-muted/50 text-muted-foreground border border-border/60 flex items-center justify-center space-x-1.5">
+                        <Smartphone className="w-3 h-3 shrink-0" />
+                        <span>Mobile Candidate (Camera Only)</span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={!p.peer_id || p.peer_id.startsWith('attempt-')}
+                        onClick={() => handleToggleScreenShare(p)}
+                        className={`w-full px-2.5 py-1.5 rounded-lg font-semibold text-[11px] transition-colors flex items-center justify-center space-x-1.5 disabled:opacity-45 disabled:cursor-not-allowed ${
+                          hasScreenLive || screenStatus === 'requested'
+                            ? 'bg-cyan-600 text-white hover:bg-cyan-700'
+                            : 'bg-secondary text-foreground hover:bg-secondary/80 border border-border'
+                        }`}
+                      >
+                        {hasScreenLive || screenStatus === 'requested' ? (
+                          <>
+                            <MonitorOff className="w-3 h-3 shrink-0" />
+                            <span>{screenStatus === 'requested' ? 'Cancel Screen Request' : 'Stop Screen Share'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Monitor className="w-3 h-3 text-cyan-500 shrink-0" />
+                            <span>Request Screen</span>
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1127,6 +1422,61 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                   )}
                 </div>
 
+                {!(enlargedStudent.device_info?.device_platform === 'mobile' || enlargedStudent.device_info?.screen_share_supported === false) && (
+                  <button
+                    type="button"
+                    disabled={!enlargedStudent.peer_id || enlargedStudent.peer_id.startsWith('attempt-')}
+                    onClick={() => handleToggleScreenShare(enlargedStudent)}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors flex items-center space-x-1.5 disabled:opacity-45 ${
+                      (screenStatusByPeer[enlargedStudent.peer_id] === 'sharing' ||
+                        screenStatusByPeer[enlargedStudent.peer_id] === 'requested' ||
+                        Boolean(remoteScreenStreamsRef.current.get(enlargedStudent.peer_id)) ||
+                        Boolean(screenRelayFramesRef.current.get(enlargedStudent.peer_id)))
+                        ? 'bg-cyan-600 text-white border-cyan-600'
+                        : 'bg-secondary text-foreground border-border hover:bg-secondary/80'
+                    }`}
+                  >
+                    <Monitor className="w-4 h-4" />
+                    <span>
+                      {(screenStatusByPeer[enlargedStudent.peer_id] === 'sharing' ||
+                        Boolean(remoteScreenStreamsRef.current.get(enlargedStudent.peer_id)) ||
+                        Boolean(screenRelayFramesRef.current.get(enlargedStudent.peer_id)))
+                        ? 'Stop Screen'
+                        : screenStatusByPeer[enlargedStudent.peer_id] === 'requested'
+                        ? 'Requested...'
+                        : 'Request Screen'}
+                    </span>
+                  </button>
+                )}
+
+                {(Boolean(remoteScreenStreamsRef.current.get(enlargedStudent.peer_id)) ||
+                  Boolean(screenRelayFramesRef.current.get(enlargedStudent.peer_id))) && (
+                  <div className="flex items-center bg-background border border-border rounded-lg p-0.5 text-[11px] font-mono">
+                    <button
+                      type="button"
+                      onClick={() => setViewModeByPeer((prev) => ({ ...prev, [enlargedStudent.peer_id]: 'camera' }))}
+                      className={`px-2 py-1 rounded transition-colors ${
+                        (viewModeByPeer[enlargedStudent.peer_id] || 'camera') === 'camera'
+                          ? 'bg-primary text-white font-bold'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      Camera
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewModeByPeer((prev) => ({ ...prev, [enlargedStudent.peer_id]: 'screen' }))}
+                      className={`px-2 py-1 rounded transition-colors ${
+                        viewModeByPeer[enlargedStudent.peer_id] === 'screen'
+                          ? 'bg-cyan-600 text-white font-bold'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      Screen
+                    </button>
+                  </div>
+                )}
+
                 <button
                   type="button"
                   onClick={() => handleToggleAudio(enlargedStudent.candidate_id || enlargedStudent.id)}
@@ -1157,6 +1507,69 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             {/* Video Viewport (Explicit definite height + Zoom Out/In transform) */}
             <div className={`relative w-full h-[60vh] min-h-[260px] bg-black flex items-center justify-center p-2 ${enlargedZoom > 1 ? 'overflow-auto' : 'overflow-hidden'}`}>
               {(() => {
+                const enlScreenStream = remoteScreenStreamsRef.current.get(enlargedStudent.peer_id);
+                const enlScreenRelay = screenRelayFramesRef.current.get(enlargedStudent.peer_id);
+                const enlHasScreen = Boolean(enlScreenStream || enlScreenRelay);
+                const enlView =
+                  viewModeByPeer[enlargedStudent.peer_id] === 'screen' && enlHasScreen ? 'screen' : 'camera';
+
+                const mediaStyle: React.CSSProperties = {
+                  maxWidth: '100%',
+                  maxHeight: '100%',
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'contain',
+                  transform: `scale(${enlargedZoom})`,
+                  transformOrigin: 'center center',
+                  transition: 'transform 150ms ease-out',
+                };
+
+                if (enlView === 'screen') {
+                  const enlHasScreenTrack = Boolean(enlScreenStream && enlScreenStream.getVideoTracks().length > 0);
+                  const enlScreenPlaying = screenReadyPeersRef.current.has(enlargedStudent.peer_id);
+                  return (
+                    <div className="relative w-full h-full flex items-center justify-center">
+                      {enlHasScreenTrack && (
+                        <video
+                          ref={(el) => {
+                            if (el && enlScreenStream && el.srcObject !== enlScreenStream) {
+                              el.srcObject = enlScreenStream;
+                              el.muted = true;
+                              el.playsInline = true;
+                              el.autoplay = true;
+                              el.play().catch(() => {});
+                            }
+                          }}
+                          onLoadedData={(e) => {
+                            if ((e.currentTarget as HTMLVideoElement).videoWidth > 0) {
+                              screenReadyPeersRef.current.add(enlargedStudent.peer_id);
+                              setStreamVersion((v) => v + 1);
+                            }
+                          }}
+                          onPlaying={(e) => {
+                            if ((e.currentTarget as HTMLVideoElement).videoWidth > 0) {
+                              screenReadyPeersRef.current.add(enlargedStudent.peer_id);
+                              setStreamVersion((v) => v + 1);
+                            }
+                          }}
+                          autoPlay
+                          playsInline
+                          muted={true}
+                          style={mediaStyle}
+                          className={enlScreenPlaying ? 'opacity-100' : 'opacity-0'}
+                        />
+                      )}
+                      {!enlScreenPlaying && enlScreenRelay && (
+                        <img
+                          src={enlScreenRelay}
+                          alt={`${enlargedStudent.candidate_name} desktop screen`}
+                          style={mediaStyle}
+                        />
+                      )}
+                    </div>
+                  );
+                }
+
                 const enlStream = remoteStreamsRef.current.get(enlargedStudent.peer_id);
                 const enlHasVideo = Boolean(enlStream && enlStream.getVideoTracks().length > 0);
                 const enlPlaying = videoReadyPeersRef.current.has(enlargedStudent.peer_id);
@@ -1172,16 +1585,6 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                     </div>
                   );
                 }
-                const mediaStyle: React.CSSProperties = {
-                  maxWidth: '100%',
-                  maxHeight: '100%',
-                  width: '100%',
-                  height: '100%',
-                  objectFit: 'contain',
-                  transform: `scale(${enlargedZoom})`,
-                  transformOrigin: 'center center',
-                  transition: 'transform 150ms ease-out',
-                };
                 return (
                   <div className="relative w-full h-full flex items-center justify-center">
                     {enlHasVideo && (

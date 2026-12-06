@@ -18,6 +18,8 @@ import {
   UserCheck,
   Minimize2,
   Maximize2,
+  Monitor,
+  MonitorOff,
 } from 'lucide-react';
 import {
   aiProctoringService,
@@ -76,6 +78,13 @@ export function LiveProctoringMonitor({
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [micActive, setMicActive] = useState<boolean>(false);
 
+  // Desktop Screen Share States (Mobile remains strictly camera-only)
+  const [isMobileDevice, setIsMobileDevice] = useState<boolean>(false);
+  const [screenShareSupported, setScreenShareSupported] = useState<boolean>(false);
+  const [screenSharingActive, setScreenSharingActive] = useState<boolean>(false);
+  const [screenRequestFromPeer, setScreenRequestFromPeer] = useState<string | null>(null);
+  const [screenShareError, setScreenShareError] = useState<string | null>(null);
+
   // Live Analysis States
   const [faceInView, setFaceInView] = useState<boolean>(true);
   const [multipleFaces, setMultipleFaces] = useState<boolean>(false);
@@ -103,6 +112,12 @@ export function LiveProctoringMonitor({
   const captureVideoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const screenCaptureVideoRef = useRef<HTMLVideoElement | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const screenPeerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const screenPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const activeInvigilatorPeersRef = useRef<Set<string>>(new Set());
+  const scheduleSignalFlushRef = useRef<((delayMs?: number) => void) | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const loopIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -134,6 +149,27 @@ export function LiveProctoringMonitor({
       } catch {}
     });
     peerConnectionsRef.current.clear();
+
+    screenPeerConnectionsRef.current.forEach((pc) => {
+      try {
+        pc.close();
+      } catch {}
+    });
+    screenPeerConnectionsRef.current.clear();
+
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {}
+      });
+      screenStreamRef.current = null;
+    }
+    if (screenCaptureVideoRef.current) {
+      screenCaptureVideoRef.current.srcObject = null;
+    }
+    setScreenSharingActive(false);
+    setScreenRequestFromPeer(null);
 
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => {
@@ -181,6 +217,249 @@ export function LiveProctoringMonitor({
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const iceServersRef = useRef<RTCIceServer[] | null>(null);
   const outgoingWebRTCSignalsRef = useRef<WebRTCSignalMessage[]>([]);
+
+  // Detect Desktop vs Mobile platform for optional screen-share capability (mobile stays camera-only)
+  useEffect(() => {
+    if (typeof navigator === 'undefined') return;
+    const ua = navigator.userAgent || '';
+    const uaDataMobile = (navigator as any).userAgentData?.mobile === true;
+    const isTouchMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+    const mobile = Boolean(uaDataMobile || isTouchMobile);
+    const hasDisplayMedia =
+      typeof navigator.mediaDevices !== 'undefined' &&
+      typeof navigator.mediaDevices.getDisplayMedia === 'function';
+    setIsMobileDevice(mobile);
+    setScreenShareSupported(!mobile && hasDisplayMedia);
+  }, []);
+
+  const stopScreenShare = useCallback((notifyRemote = true) => {
+    screenPeerConnectionsRef.current.forEach((pc) => {
+      try {
+        pc.close();
+      } catch {}
+    });
+    screenPeerConnectionsRef.current.clear();
+    screenPendingIceRef.current.clear();
+
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.onended = null;
+          t.stop();
+        } catch {}
+      });
+      screenStreamRef.current = null;
+    }
+    if (screenCaptureVideoRef.current) {
+      screenCaptureVideoRef.current.srcObject = null;
+    }
+
+    setScreenSharingActive(false);
+    setScreenRequestFromPeer(null);
+
+    if (notifyRemote) {
+      const peerId = studentPeerIdRef.current;
+      activeInvigilatorPeersRef.current.forEach((invPeer) => {
+        outgoingWebRTCSignalsRef.current.push({
+          type: 'screen_status',
+          sender_peer_id: peerId,
+          target_peer_id: invPeer,
+          metadata: { channel: 'screen', active: false },
+        });
+      });
+      scheduleSignalFlushRef.current?.(100);
+      if (mediaSessionTokenRef.current) {
+        monitoringService
+          .reportMediaEvent(mediaSessionTokenRef.current, {
+            event_type: 'SCREEN_SHARE_STOPPED',
+            new_status: 'Stopped',
+            details: { device_platform: isMobileDevice ? 'mobile' : 'desktop', screen_share_supported: screenShareSupported },
+            severity: 'info',
+          })
+          .catch(() => {});
+      }
+    }
+  }, [isMobileDevice, screenShareSupported]);
+
+  const sendScreenOfferToPeer = useCallback(async (targetPeerId: string, activeDisplayStream: MediaStream) => {
+    const peerId = studentPeerIdRef.current;
+    try {
+      const existing = screenPeerConnectionsRef.current.get(targetPeerId);
+      if (existing) {
+        try {
+          existing.close();
+        } catch {}
+        screenPeerConnectionsRef.current.delete(targetPeerId);
+      }
+      screenPendingIceRef.current.delete(targetPeerId);
+
+      const pc = new RTCPeerConnection({ iceServers: resolveIceServers(iceServersRef.current) });
+      screenPeerConnectionsRef.current.set(targetPeerId, pc);
+
+      activeDisplayStream.getVideoTracks().forEach((track) => {
+        if ('contentHint' in track) {
+          try {
+            track.contentHint = 'detail';
+          } catch {}
+        }
+        const sender = pc.addTrack(track, activeDisplayStream);
+        if (typeof sender.getParameters === 'function') {
+          try {
+            const params = sender.getParameters();
+            if (!params.encodings || params.encodings.length === 0) {
+              params.encodings = [{}];
+            }
+            params.encodings[0].maxBitrate = 200_000;
+            params.encodings[0].maxFramerate = 5;
+            params.degradationPreference = 'maintain-framerate';
+            sender.setParameters(params).catch(() => {});
+          } catch {}
+        }
+      });
+
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate) {
+          outgoingWebRTCSignalsRef.current.push({
+            type: 'candidate',
+            sender_peer_id: peerId,
+            target_peer_id: targetPeerId,
+            candidate: ev.candidate.toJSON() as Record<string, any>,
+            metadata: { channel: 'screen' },
+          });
+          scheduleSignalFlushRef.current?.(150);
+        }
+      };
+
+      pc.oniceconnectionstatechange = () => {
+        if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+          screenPeerConnectionsRef.current.delete(targetPeerId);
+        }
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      outgoingWebRTCSignalsRef.current.push({
+        type: 'offer',
+        sender_peer_id: peerId,
+        target_peer_id: targetPeerId,
+        sdp: offer.sdp,
+        metadata: { channel: 'screen' },
+      });
+      scheduleSignalFlushRef.current?.(100);
+    } catch (e) {
+      console.warn('Screen WebRTC offer warning:', e);
+    }
+  }, []);
+
+  const handleStartScreenShare = useCallback(async () => {
+    if (isMobileDevice || !screenShareSupported) return;
+    setScreenShareError(null);
+    try {
+      (window as any).__qvAuthorizedProctorScreenShare = true;
+      let displayStream: MediaStream;
+      try {
+        displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            frameRate: { ideal: 4, max: 5 },
+            width: { max: 1280 },
+            height: { max: 720 },
+          },
+          audio: false,
+        });
+      } finally {
+        (window as any).__qvAuthorizedProctorScreenShare = false;
+      }
+
+      const screenTrack = displayStream.getVideoTracks()[0];
+      if (screenTrack) {
+        await screenTrack.applyConstraints({
+          frameRate: { ideal: 4, max: 5 },
+          width: { max: 1280 },
+          height: { max: 720 },
+        }).catch(() => {});
+        screenTrack.onended = () => {
+          stopScreenShare(true);
+        };
+      }
+
+      screenStreamRef.current = displayStream;
+      if (screenCaptureVideoRef.current) {
+        screenCaptureVideoRef.current.srcObject = displayStream;
+        screenCaptureVideoRef.current.play().catch(() => {});
+      }
+      setScreenSharingActive(true);
+      setScreenRequestFromPeer(null);
+
+      if (mediaSessionTokenRef.current) {
+        monitoringService
+          .reportMediaEvent(mediaSessionTokenRef.current, {
+            event_type: 'SCREEN_SHARE_STARTED',
+            new_status: 'Sharing',
+            details: { device_platform: 'desktop', screen_share_supported: true, max_fps: 5, max_bitrate_kbps: 200 },
+            severity: 'info',
+          })
+          .catch(() => {});
+      }
+
+      const targets = new Set<string>(activeInvigilatorPeersRef.current);
+      if (screenRequestFromPeer) targets.add(screenRequestFromPeer);
+      targets.forEach((invPeer) => {
+        outgoingWebRTCSignalsRef.current.push({
+          type: 'screen_status',
+          sender_peer_id: studentPeerIdRef.current,
+          target_peer_id: invPeer,
+          metadata: { channel: 'screen', active: true },
+        });
+        sendScreenOfferToPeer(invPeer, displayStream);
+      });
+      scheduleSignalFlushRef.current?.(80);
+    } catch (err: any) {
+      setScreenShareError(err?.name === 'NotAllowedError' ? 'Screen share prompt dismissed.' : 'Unable to start screen share.');
+      if (screenRequestFromPeer) {
+        outgoingWebRTCSignalsRef.current.push({
+          type: 'screen_status',
+          sender_peer_id: studentPeerIdRef.current,
+          target_peer_id: screenRequestFromPeer,
+          metadata: { channel: 'screen', active: false, declined: true },
+        });
+        scheduleSignalFlushRef.current?.(80);
+      }
+      setScreenRequestFromPeer(null);
+      if (mediaSessionTokenRef.current) {
+        monitoringService
+          .reportMediaEvent(mediaSessionTokenRef.current, {
+            event_type: 'SCREEN_SHARE_DECLINED',
+            new_status: 'Idle',
+            details: { reason: err?.name || 'declined' },
+            severity: 'info',
+          })
+          .catch(() => {});
+      }
+    }
+  }, [isMobileDevice, screenShareSupported, screenRequestFromPeer, sendScreenOfferToPeer, stopScreenShare]);
+
+  const handleDeclineScreenRequest = useCallback(() => {
+    if (screenRequestFromPeer) {
+      outgoingWebRTCSignalsRef.current.push({
+        type: 'screen_status',
+        sender_peer_id: studentPeerIdRef.current,
+        target_peer_id: screenRequestFromPeer,
+        metadata: { channel: 'screen', active: false, declined: true },
+      });
+      scheduleSignalFlushRef.current?.(80);
+    }
+    setScreenRequestFromPeer(null);
+    if (mediaSessionTokenRef.current) {
+      monitoringService
+        .reportMediaEvent(mediaSessionTokenRef.current, {
+          event_type: 'SCREEN_SHARE_DECLINED',
+          new_status: 'Idle',
+          details: { reason: 'candidate_declined' },
+          severity: 'info',
+        })
+        .catch(() => {});
+    }
+  }, [screenRequestFromPeer]);
 
   // 1. Session Initialization if not provided via props
   useEffect(() => {
@@ -558,23 +837,22 @@ export function LiveProctoringMonitor({
     let isPolling = false;
     let needsRepoll = false;
     let lastRelayFrameSentAt = 0;
+    let lastScreenRelaySentAt = 0;
     let lastHandshakeActivityAt = Date.now();
 
-    const captureLightweightFrame = (): string | null => {
+    const captureVideoFrameDataUrl = (vid: HTMLVideoElement | null, targetWidth = 640, quality = 0.78): string | null => {
       try {
-        const vid = captureVideoRef.current || videoRef.current;
         if (!vid || vid.readyState < 2 || !vid.videoWidth || !vid.videoHeight) return null;
         const c = canvasRef.current || document.createElement('canvas');
-        const targetW = 640;
         const aspect = vid.videoHeight / vid.videoWidth;
-        c.width = targetW;
-        c.height = Math.max(240, Math.round(targetW * aspect));
+        c.width = targetWidth;
+        c.height = Math.max(200, Math.round(targetWidth * aspect));
         const ctx = c.getContext('2d');
         if (!ctx) return null;
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(vid, 0, 0, c.width, c.height);
-        return c.toDataURL('image/jpeg', 0.78);
+        return c.toDataURL('image/jpeg', quality);
       } catch {
         return null;
       }
@@ -589,9 +867,11 @@ export function LiveProctoringMonitor({
         }
       }, delayMs);
     };
+    scheduleSignalFlushRef.current = scheduleSignalFlush;
 
     const createOfferForPeer = async (targetPeerId: string) => {
       activeInvigilatorPeers.add(targetPeerId);
+      activeInvigilatorPeersRef.current.add(targetPeerId);
       try {
         const existing = peerConnectionsRef.current.get(targetPeerId);
         if (
@@ -685,6 +965,9 @@ export function LiveProctoringMonitor({
           device_info: {
             camera_label: videoTrack?.label || undefined,
             microphone_label: audioTrack?.label || undefined,
+            device_platform: isMobileDevice ? 'mobile' : 'desktop',
+            screen_share_supported: screenShareSupported,
+            screen_share_active: Boolean(screenStreamRef.current),
           },
         });
         if (!isMounted) return;
@@ -713,7 +996,7 @@ export function LiveProctoringMonitor({
               (pc) => pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed',
             );
             if (!anyIceConnected) {
-              const frameUrl = captureLightweightFrame();
+              const frameUrl = captureVideoFrameDataUrl(captureVideoRef.current || videoRef.current, 640, 0.78);
               const audioRms = analyserRef.current ? Math.round(aiProctoringService.analyzeAudioLevel(analyserRef.current).rmsLevel) : 0;
               if (frameUrl) {
                 lastRelayFrameSentAt = nowMs;
@@ -729,35 +1012,83 @@ export function LiveProctoringMonitor({
             }
           }
 
+          // Low-FPS (~0.4 FPS) fallback relay for desktop screen share when screen WebRTC ICE has not connected
+          if (screenStreamRef.current && activeInvigilatorPeers.size > 0 && nowMs - lastScreenRelaySentAt >= 2500) {
+            const anyScreenIceConnected = Array.from(screenPeerConnectionsRef.current.values()).some(
+              (pc) => pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed',
+            );
+            if (!anyScreenIceConnected) {
+              const screenFrameUrl = captureVideoFrameDataUrl(screenCaptureVideoRef.current, 640, 0.6);
+              if (screenFrameUrl) {
+                lastScreenRelaySentAt = nowMs;
+                activeInvigilatorPeers.forEach((invPeer) => {
+                  outgoingWebRTCSignalsRef.current.push({
+                    type: 'ping',
+                    sender_peer_id: peerId,
+                    target_peer_id: invPeer,
+                    metadata: { channel: 'screen', frame_data_url: screenFrameUrl },
+                  });
+                });
+              }
+            }
+          }
+
           const outgoing = outgoingWebRTCSignalsRef.current.splice(0);
           const resp = await monitoringService.sendWebRTCSignals(sessTok, outgoing);
           if (!isMounted) return;
           for (const sig of resp.signals || []) {
             const sender = sig.sender_peer_id;
             if (!sender) continue;
-            if (sig.type === 'join' && sig.metadata?.role === 'invigilator') {
+            const isScreenSignal = sig.metadata?.channel === 'screen';
+            if (sig.type === 'screen_request') {
+              activeInvigilatorPeers.add(sender);
+              activeInvigilatorPeersRef.current.add(sender);
+              if (isMobileDevice || !screenShareSupported) {
+                outgoingWebRTCSignalsRef.current.push({
+                  type: 'screen_status',
+                  sender_peer_id: peerId,
+                  target_peer_id: sender,
+                  metadata: { channel: 'screen', active: false, unsupported_mobile: true },
+                });
+                scheduleSignalFlush(100);
+              } else if (screenStreamRef.current) {
+                await sendScreenOfferToPeer(sender, screenStreamRef.current);
+              } else {
+                setScreenRequestFromPeer(sender);
+                setIsMinimized(false);
+              }
+            } else if (sig.type === 'screen_stop') {
+              stopScreenShare(true);
+            } else if (sig.type === 'join' && sig.metadata?.role === 'invigilator') {
               lastHandshakeActivityAt = Date.now();
               await createOfferForPeer(sender);
+              if (screenStreamRef.current) {
+                await sendScreenOfferToPeer(sender, screenStreamRef.current);
+              }
             } else if (sig.type === 'answer' && sig.sdp) {
               lastHandshakeActivityAt = Date.now();
-              const pc = peerConnectionsRef.current.get(sender);
+              const pcMap = isScreenSignal ? screenPeerConnectionsRef.current : peerConnectionsRef.current;
+              const iceMap = isScreenSignal ? screenPendingIceRef.current : pendingIceMap;
+              const pc = pcMap.get(sender);
               if (pc && pc.signalingState !== 'stable') {
                 await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: sig.sdp }));
-                const queued = pendingIceMap.get(sender) || [];
-                pendingIceMap.delete(sender);
+                const queued = iceMap.get(sender) || [];
+                iceMap.delete(sender);
                 for (const cand of queued) {
                   await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
                 }
               }
             } else if (sig.type === 'candidate' && sig.candidate) {
               const cand = sig.candidate as RTCIceCandidateInit;
-              const pc = peerConnectionsRef.current.get(sender);
+              const pcMap = isScreenSignal ? screenPeerConnectionsRef.current : peerConnectionsRef.current;
+              const iceMap = isScreenSignal ? screenPendingIceRef.current : pendingIceMap;
+              const pc = pcMap.get(sender);
               if (pc && pc.remoteDescription) {
                 await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
               } else {
-                const q = pendingIceMap.get(sender) || [];
+                const q = iceMap.get(sender) || [];
                 q.push(cand);
-                pendingIceMap.set(sender, q);
+                iceMap.set(sender, q);
               }
             }
           }
@@ -812,13 +1143,16 @@ export function LiveProctoringMonitor({
 
     return () => {
       isMounted = false;
+      scheduleSignalFlushRef.current = null;
       if (flushTimer) clearTimeout(flushTimer);
       if (pollTimer) clearTimeout(pollTimer);
       if (stopAdaptivePoll) stopAdaptivePoll();
       peerConnectionsRef.current.forEach((pc) => pc.close());
       peerConnectionsRef.current.clear();
+      screenPeerConnectionsRef.current.forEach((pc) => pc.close());
+      screenPeerConnectionsRef.current.clear();
     };
-  }, [quizId, studentToken, attemptId, stream, mediaInitialized]);
+  }, [quizId, studentToken, attemptId, stream, mediaInitialized, isMobileDevice, screenShareSupported, sendScreenOfferToPeer, stopScreenShare]);
 
   // 3. Periodic On-Device Inference & Telemetry Dispatch Loop
   const performCycle = useCallback(async () => {
@@ -966,10 +1300,41 @@ export function LiveProctoringMonitor({
     <>
       {/* Hidden capture video & processing canvas so frame telemetry works even when UI pill is minimized */}
       <video ref={captureVideoRef} autoPlay playsInline muted className="hidden" aria-hidden="true" />
+      <video ref={screenCaptureVideoRef} autoPlay playsInline muted className="hidden" aria-hidden="true" />
       <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
 
       {/* Floating Proctoring Interface (Bottom-Right, lifted above mobile bottom action dock) */}
-      <div className="fixed bottom-[4.5rem] right-3 sm:right-4 lg:bottom-5 lg:right-5 z-40 select-none print:hidden max-w-[calc(100vw-1.5rem)]">
+      <div className="fixed bottom-[4.5rem] right-3 sm:right-4 lg:bottom-5 lg:right-5 z-40 select-none print:hidden max-w-[calc(100vw-1.5rem)] flex flex-col items-end gap-2">
+        {/* Desktop Screen Share Request Banner (never shown on mobile; user-gesture prompt for getDisplayMedia) */}
+        {screenRequestFromPeer && !screenSharingActive && !isMobileDevice && screenShareSupported && (
+          <div className="w-[min(19rem,calc(100vw-1.5rem))] p-3 rounded-2xl bg-slate-900/95 border border-cyan-500/50 text-white shadow-2xl backdrop-blur-md space-y-2">
+            <div className="flex items-start gap-2">
+              <Monitor className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+              <div className="text-[11px] leading-snug">
+                <p className="font-bold text-cyan-300">Screen Share Requested</p>
+                <p className="text-slate-300 mt-0.5">
+                  Your invigilator requested an optional live view of your desktop screen (capped at 4 FPS).
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={handleDeclineScreenRequest}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+              >
+                Not Now
+              </button>
+              <button
+                type="button"
+                onClick={handleStartScreenShare}
+                className="px-3 py-1 rounded-lg text-[11px] font-bold bg-cyan-600 hover:bg-cyan-500 text-white cursor-pointer"
+              >
+                Share Screen
+              </button>
+            </div>
+          </div>
+        )}
         {/* Minimized Pill Mode */}
         {isMinimized ? (
           <button
@@ -1003,6 +1368,9 @@ export function LiveProctoringMonitor({
                 ) : (
                   <MicOff className="w-3 h-3 text-amber-400" />
                 )
+              )}
+              {screenSharingActive && (
+                <Monitor className="w-3 h-3 text-cyan-400" />
               )}
             </div>
 
@@ -1113,6 +1481,36 @@ export function LiveProctoringMonitor({
                 <div className="p-2 rounded-xl bg-slate-800/60 border border-slate-700/60 text-slate-300 text-[11px] flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>Workspace normal • Signals nominal</span>
+                </div>
+              )}
+
+              {/* Optional Desktop Screen Share Control (Hidden on Mobile Devices) */}
+              {!isMobileDevice && screenShareSupported && (
+                <div className="pt-1 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => (screenSharingActive ? stopScreenShare(true) : handleStartScreenShare())}
+                    className={`w-full py-1.5 px-2.5 rounded-xl text-[11px] font-semibold border transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${
+                      screenSharingActive
+                        ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/30'
+                        : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    {screenSharingActive ? (
+                      <>
+                        <MonitorOff className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Stop Desktop Screen Share</span>
+                      </>
+                    ) : (
+                      <>
+                        <Monitor className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Share Screen (Optional)</span>
+                      </>
+                    )}
+                  </button>
+                  {screenShareError && (
+                    <p className="text-[10px] text-amber-300 text-center">{screenShareError}</p>
+                  )}
                 </div>
               )}
 

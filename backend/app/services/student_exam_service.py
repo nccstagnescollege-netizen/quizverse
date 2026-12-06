@@ -2,9 +2,10 @@ import uuid
 import re
 import hashlib
 import secrets
+from io import BytesIO
 from types import SimpleNamespace
 from datetime import datetime, timezone, timedelta
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Tuple
 
 import jwt
 from fastapi import HTTPException, status
@@ -2011,17 +2012,13 @@ class StudentExamService:
         return StudentExamService._build_result_response(attempt.quiz, attempt.quiz.configuration, attempt)
 
     @staticmethod
-    def get_exam_result_by_candidate(
+    def _resolve_candidate_attempt_for_result(
         db: Session,
         token: str,
         registration_code: Optional[str] = None,
         email: Optional[str] = None,
         student_identifier: Optional[str] = None,
-    ) -> StudentResultResponse:
-        """
-        Retrieves the finalized examination result scorecard for a candidate identified
-        by their registration code, roll number, or email without requiring an ephemeral in-exam JWT.
-        """
+    ) -> ExaminationAttempt:
         if not registration_code and token and token.upper().startswith("REG-"):
             registration_code = token.upper()
 
@@ -2072,6 +2069,7 @@ class StudentExamService:
             db.query(ExaminationAttempt)
             .options(
                 joinedload(ExaminationAttempt.quiz).joinedload(Quiz.configuration),
+                joinedload(ExaminationAttempt.quiz).joinedload(Quiz.subject),
                 joinedload(ExaminationAttempt.student).joinedload(Student.profile),
                 joinedload(ExaminationAttempt.result),
             )
@@ -2089,7 +2087,7 @@ class StudentExamService:
                 detail="No examination attempt found for this candidate."
             )
 
-        # Proactively evaluate scoring if attempt is concluded/submitted but has no result record yet!
+        # Proactively evaluate scoring if attempt is concluded/submitted but has no result record yet
         if not attempt.result:
             try:
                 EvaluationService.run_evaluation(db, attempt.id)
@@ -2098,4 +2096,397 @@ class StudentExamService:
             except Exception as eval_err:
                 logger.warning(f"On-demand evaluation warning for attempt {attempt.id}: {eval_err}")
 
-        return StudentExamService._build_result_response(quiz, quiz.configuration, attempt)
+        return attempt
+
+    @staticmethod
+    def get_exam_result_by_candidate(
+        db: Session,
+        token: str,
+        registration_code: Optional[str] = None,
+        email: Optional[str] = None,
+        student_identifier: Optional[str] = None,
+    ) -> StudentResultResponse:
+        """
+        Retrieves the finalized examination result scorecard for a candidate identified
+        by their registration code, roll number, or email without requiring an ephemeral in-exam JWT.
+        """
+        attempt = StudentExamService._resolve_candidate_attempt_for_result(
+            db=db,
+            token=token,
+            registration_code=registration_code,
+            email=email,
+            student_identifier=student_identifier,
+        )
+        return StudentExamService._build_result_response(attempt.quiz, attempt.quiz.configuration, attempt)
+
+    @staticmethod
+    def _render_scorecard_pdf_bytes(
+        quiz: Quiz,
+        attempt: ExaminationAttempt,
+        res_data: StudentResultResponse,
+    ) -> Tuple[bytes, str]:
+        """Generates an institutional A4 PDF Scorecard & Completion Certificate with QR verification."""
+        from xml.sax.saxutils import escape
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib import colors
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
+
+        buf = BytesIO()
+        doc = SimpleDocTemplate(
+            buf,
+            pagesize=A4,
+            rightMargin=36,
+            leftMargin=36,
+            topMargin=32,
+            bottomMargin=32,
+        )
+        styles = getSampleStyleSheet()
+
+        cert_id = f"QV-CERT-{str(attempt.id)[:8].upper()}"
+        issued_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        submitted_dt = _ensure_utc(attempt.submitted_at)
+        submitted_str = submitted_dt.strftime("%Y-%m-%d %H:%M UTC") if submitted_dt else "Recorded"
+        subject_name = quiz.subject.subject_name if getattr(quiz, "subject", None) else "General Assessment"
+        passed = bool(res_data.is_passed)
+        status_label = "PASSED & CERTIFIED" if passed else "COMPLETED"
+        accent_hex = "#059669" if passed else "#0284c7"
+
+        banner_title = ParagraphStyle(
+            "CertBannerTitle",
+            parent=styles["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=16,
+            leading=20,
+            textColor=colors.white,
+        )
+        banner_sub = ParagraphStyle(
+            "CertBannerSub",
+            parent=styles["Normal"],
+            fontName="Helvetica",
+            fontSize=9,
+            leading=12,
+            textColor=colors.HexColor("#cbd5e1"),
+        )
+        badge_style = ParagraphStyle(
+            "CertBadge",
+            parent=styles["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=9,
+            leading=12,
+            alignment=TA_RIGHT,
+            textColor=colors.HexColor("#6ee7b7" if passed else "#7dd3fc"),
+        )
+        label_style = ParagraphStyle(
+            "FieldLabel",
+            parent=styles["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=8.5,
+            leading=11,
+            textColor=colors.HexColor("#64748b"),
+        )
+        value_style = ParagraphStyle(
+            "FieldValue",
+            parent=styles["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=10,
+            leading=13,
+            textColor=colors.HexColor("#0f172a"),
+        )
+        score_big_style = ParagraphStyle(
+            "ScoreBig",
+            parent=styles["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=24,
+            leading=28,
+            alignment=TA_CENTER,
+            textColor=colors.HexColor("#0f172a"),
+        )
+        score_sub_style = ParagraphStyle(
+            "ScoreSub",
+            parent=styles["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=11,
+            leading=15,
+            alignment=TA_CENTER,
+            textColor=colors.HexColor(accent_hex),
+        )
+        sec_hdr_style = ParagraphStyle(
+            "SecHdr",
+            parent=styles["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=10,
+            leading=14,
+            textColor=colors.HexColor("#0f172a"),
+        )
+        tbl_hdr_style = ParagraphStyle(
+            "TblHdr",
+            parent=styles["Normal"],
+            fontName="Helvetica-Bold",
+            fontSize=8.5,
+            leading=11,
+            textColor=colors.white,
+        )
+        tbl_cell_style = ParagraphStyle(
+            "TblCell",
+            parent=styles["Normal"],
+            fontName="Helvetica",
+            fontSize=9,
+            leading=12,
+            textColor=colors.HexColor("#1e293b"),
+        )
+        foot_style = ParagraphStyle(
+            "FootMeta",
+            parent=styles["Normal"],
+            fontName="Helvetica",
+            fontSize=8,
+            leading=11,
+            textColor=colors.HexColor("#475569"),
+        )
+
+        story: List[Any] = []
+
+        # 1. Header Banner
+        banner_tbl = Table(
+            [[
+                [
+                    Paragraph("QUIZVERSE", banner_title),
+                    Paragraph("OFFICIAL EXAMINATION SCORECARD &amp; COMPLETION CERTIFICATE", banner_sub),
+                ],
+                Paragraph(f"{escape(status_label)}<br/>{escape(cert_id)}", badge_style),
+            ]],
+            colWidths=[350, 173],
+        )
+        banner_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#0f172a")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 16),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 16),
+            ("LEFTPADDING", (0, 0), (-1, -1), 16),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 16),
+            ("LINEBELOW", (0, 0), (-1, -1), 3, colors.HexColor(accent_hex)),
+        ]))
+        story.append(banner_tbl)
+        story.append(Spacer(1, 16))
+
+        # 2. Candidate & Examination Metadata
+        meta_tbl = Table(
+            [
+                [
+                    Paragraph("CANDIDATE NAME", label_style),
+                    Paragraph("REGISTER / ID NUMBER", label_style),
+                ],
+                [
+                    Paragraph(escape(res_data.student_name or "Candidate"), value_style),
+                    Paragraph(escape(res_data.student_identifier or "Verified Candidate"), value_style),
+                ],
+                [
+                    Paragraph("EXAMINATION TITLE", label_style),
+                    Paragraph("SUBJECT / PROGRAMME", label_style),
+                ],
+                [
+                    Paragraph(escape(res_data.quiz_title or quiz.title), value_style),
+                    Paragraph(escape(subject_name), value_style),
+                ],
+                [
+                    Paragraph("SUBMITTED TIMESTAMP", label_style),
+                    Paragraph("CERTIFICATE REF &amp; ATTEMPT", label_style),
+                ],
+                [
+                    Paragraph(escape(submitted_str), value_style),
+                    Paragraph(escape(f"{cert_id} (Attempt #{attempt.attempt_number or 1})"), value_style),
+                ],
+            ],
+            colWidths=[261, 262],
+        )
+        meta_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+            ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#cbd5e1")),
+            ("LINEABOVE", (0, 2), (-1, 2), 0.5, colors.HexColor("#e2e8f0")),
+            ("LINEABOVE", (0, 4), (-1, 4), 0.5, colors.HexColor("#e2e8f0")),
+            ("TOPPADDING", (0, 0), (-1, -1), 5),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("LEFTPADDING", (0, 0), (-1, -1), 12),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 12),
+        ]))
+        story.append(meta_tbl)
+        story.append(Spacer(1, 16))
+
+        # 3. Highlighted Score & Accuracy Summary Card
+        score_val = float(res_data.score or 0.0)
+        total_val = float(res_data.total_marks or 100.0)
+        pct_val = float(res_data.percentage or 0.0)
+        outcome_text = "PASSED" if passed else "NEEDS IMPROVEMENT"
+
+        score_box = Table(
+            [
+                [Paragraph("FINAL EVALUATION SCORE &amp; GRADE SUMMARY", ParagraphStyle("ScoreCap", parent=label_style, alignment=TA_CENTER))],
+                [Paragraph(f"{score_val:.2f} / {total_val:.2f}", score_big_style)],
+                [Paragraph(f"{pct_val:.2f}% &nbsp;&bull;&nbsp; {escape(outcome_text)}", score_sub_style)],
+            ],
+            colWidths=[523],
+        )
+        score_box.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f0fdf4" if passed else "#f8fafc")),
+            ("BOX", (0, 0), (-1, -1), 1.25, colors.HexColor(accent_hex)),
+            ("TOPPADDING", (0, 0), (-1, -1), 8),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ]))
+        story.append(score_box)
+        story.append(Spacer(1, 14))
+
+        # 4. Objective Question Summary
+        breakdown_tbl = Table(
+            [
+                [
+                    Paragraph("Correct Answers", ParagraphStyle("BH1", parent=tbl_hdr_style, alignment=TA_CENTER)),
+                    Paragraph("Incorrect Answers", ParagraphStyle("BH2", parent=tbl_hdr_style, alignment=TA_CENTER)),
+                    Paragraph("Unanswered Questions", ParagraphStyle("BH3", parent=tbl_hdr_style, alignment=TA_CENTER)),
+                ],
+                [
+                    Paragraph(str(res_data.total_correct if res_data.total_correct is not None else "-"), ParagraphStyle("BV1", parent=value_style, alignment=TA_CENTER, textColor=colors.HexColor("#059669"))),
+                    Paragraph(str(res_data.total_incorrect if res_data.total_incorrect is not None else "-"), ParagraphStyle("BV2", parent=value_style, alignment=TA_CENTER, textColor=colors.HexColor("#e11d48"))),
+                    Paragraph(str(res_data.total_unanswered if res_data.total_unanswered is not None else "-"), ParagraphStyle("BV3", parent=value_style, alignment=TA_CENTER, textColor=colors.HexColor("#475569"))),
+                ],
+            ],
+            colWidths=[174, 174, 175],
+        )
+        breakdown_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e293b")),
+            ("BACKGROUND", (0, 1), (-1, 1), colors.white),
+            ("GRID", (0, 0), (-1, -1), 0.6, colors.HexColor("#cbd5e1")),
+            ("TOPPADDING", (0, 0), (-1, -1), 7),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ]))
+        story.append(breakdown_tbl)
+
+        # 5. Section-Wise Performance (if present)
+        if res_data.sections_breakdown and isinstance(res_data.sections_breakdown, list):
+            story.append(Spacer(1, 16))
+            story.append(Paragraph("SECTION-WISE PERFORMANCE BREAKDOWN", sec_hdr_style))
+            story.append(Spacer(1, 6))
+            sec_rows = [[
+                Paragraph("Section", tbl_hdr_style),
+                Paragraph("Attempted", ParagraphStyle("SH2", parent=tbl_hdr_style, alignment=TA_CENTER)),
+                Paragraph("Obtained Marks", ParagraphStyle("SH3", parent=tbl_hdr_style, alignment=TA_RIGHT)),
+                Paragraph("Max Marks", ParagraphStyle("SH4", parent=tbl_hdr_style, alignment=TA_RIGHT)),
+            ]]
+            for sec in res_data.sections_breakdown:
+                if not isinstance(sec, dict):
+                    continue
+                s_title = str(sec.get("title") or sec.get("section_title") or "Section")
+                s_att = f"{sec.get('attempted_count', '-')}/{sec.get('questions_count', '-')}"
+                s_obt = str(sec.get("obtained_marks", "0"))
+                s_max = str(sec.get("max_marks", "0"))
+                sec_rows.append([
+                    Paragraph(escape(s_title), tbl_cell_style),
+                    Paragraph(escape(s_att), ParagraphStyle("SC2", parent=tbl_cell_style, alignment=TA_CENTER)),
+                    Paragraph(escape(s_obt), ParagraphStyle("SC3", parent=tbl_cell_style, alignment=TA_RIGHT)),
+                    Paragraph(escape(s_max), ParagraphStyle("SC4", parent=tbl_cell_style, alignment=TA_RIGHT)),
+                ])
+            if len(sec_rows) > 1:
+                sec_tbl = Table(sec_rows, colWidths=[253, 90, 90, 90], repeatRows=1)
+                sec_tbl.setStyle(TableStyle([
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334155")),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                    ("TOPPADDING", (0, 0), (-1, -1), 5),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ]))
+                story.append(sec_tbl)
+
+        # 6. Cryptographic Attestation & QR Code Verification Footer
+        story.append(Spacer(1, 22))
+        digest = hashlib.sha256(
+            f"{attempt.id}|{quiz.id}|{res_data.student_name}|{score_val:.2f}|{total_val:.2f}".encode("utf-8")
+        ).hexdigest()[:16].upper()
+
+        qr_flowable: Any = Paragraph("", foot_style)
+        try:
+            import qrcode
+            qr_payload = (
+                f"QUIZVERSE|{cert_id}|SIG:{digest}|CAND:{res_data.student_name or ''}|"
+                f"EXAM:{res_data.quiz_title or quiz.title}|SCORE:{score_val:.2f}/{total_val:.2f} ({pct_val:.2f}%)"
+            )
+            qr_img = qrcode.make(qr_payload)
+            qr_buf = BytesIO()
+            qr_img.save(qr_buf, format="PNG")
+            qr_buf.seek(0)
+            qr_flowable = RLImage(qr_buf, width=64, height=64)
+        except Exception:
+            pass
+
+        attest_text = (
+            f"<b>Official Verification &amp; Completion Attestation</b><br/>"
+            f"This scorecard and certificate was generated from published server evaluation records on "
+            f"<b>{escape(issued_at)}</b>.<br/>"
+            f"Certificate Ref: <b>{escape(cert_id)}</b> &nbsp;|&nbsp; Checksum: <b>{escape(digest)}</b>"
+        )
+        foot_tbl = Table(
+            [[Paragraph(attest_text, foot_style), qr_flowable]],
+            colWidths=[445, 78],
+        )
+        foot_tbl.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+            ("BOX", (0, 0), (-1, -1), 0.75, colors.HexColor("#cbd5e1")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("ALIGN", (1, 0), (1, 0), "CENTER"),
+            ("TOPPADDING", (0, 0), (-1, -1), 8),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+            ("LEFTPADDING", (0, 0), (-1, -1), 10),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+        ]))
+        story.append(foot_tbl)
+
+        doc.build(story)
+        safe_slug = re.sub(r"[^A-Za-z0-9._-]+", "-", (res_data.quiz_title or quiz.title or "examination")).strip("-").lower() or "examination"
+        filename = f"quizverse-scorecard-{safe_slug[:40]}-{str(attempt.id)[:8].lower()}.pdf"
+        return buf.getvalue(), filename
+
+    @staticmethod
+    def generate_attempt_scorecard_pdf(
+        db: Session,
+        attempt_id: uuid.UUID,
+        session_student_id: uuid.UUID,
+    ) -> Tuple[bytes, str]:
+        attempt = db.query(ExaminationAttempt).options(
+            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.configuration),
+            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.subject),
+            joinedload(ExaminationAttempt.student).joinedload(Student.profile),
+            joinedload(ExaminationAttempt.result),
+        ).filter(ExaminationAttempt.id == attempt_id).first()
+
+        if not attempt:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Attempt not found")
+        if attempt.student_id != session_student_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+        res_data = StudentExamService._build_result_response(attempt.quiz, attempt.quiz.configuration, attempt)
+        if not res_data.is_released:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=res_data.message)
+
+        return StudentExamService._render_scorecard_pdf_bytes(attempt.quiz, attempt, res_data)
+
+    @staticmethod
+    def generate_public_scorecard_pdf(
+        db: Session,
+        token: str,
+        registration_code: Optional[str] = None,
+        email: Optional[str] = None,
+        student_identifier: Optional[str] = None,
+    ) -> Tuple[bytes, str]:
+        attempt = StudentExamService._resolve_candidate_attempt_for_result(
+            db=db,
+            token=token,
+            registration_code=registration_code,
+            email=email,
+            student_identifier=student_identifier,
+        )
+        res_data = StudentExamService._build_result_response(attempt.quiz, attempt.quiz.configuration, attempt)
+        if not res_data.is_released:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=res_data.message)
+
+        return StudentExamService._render_scorecard_pdf_bytes(attempt.quiz, attempt, res_data)

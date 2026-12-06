@@ -395,6 +395,19 @@ class LiveMediaMonitoringService:
             severity = "info"
         elif event_type == "AUDIO_LEVEL_CHANGE":
             session.audio_level = new_status
+        elif event_type in ("SCREEN_SHARE_STARTED", "SCREEN_SHARE_STOPPED", "SCREEN_SHARE_DECLINED"):
+            current_info = dict(session.device_info) if isinstance(session.device_info, dict) else {}
+            prev_stat = prev_stat or ("Sharing" if current_info.get("screen_share_active") else "Idle")
+            current_info["screen_share_active"] = event_type == "SCREEN_SHARE_STARTED"
+            current_info["screen_share_status"] = new_status
+            if details and isinstance(details, dict):
+                if "device_platform" in details:
+                    current_info["device_platform"] = details["device_platform"]
+                if "screen_share_supported" in details:
+                    current_info["screen_share_supported"] = bool(details["screen_share_supported"])
+            session.device_info = current_info
+            if event_type == "SCREEN_SHARE_DECLINED":
+                severity = "info"
 
         session.last_heartbeat_at = datetime.now(timezone.utc)
 

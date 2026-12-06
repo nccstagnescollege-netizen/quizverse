@@ -974,6 +974,88 @@ export default function ExamAttemptPage() {
     }
   };
 
+  // Keep latest handlers in a ref so the desktop keyboard shortcut listener never goes stale
+  const shortcutHandlersRef = useRef({
+    handleOptionSelect,
+    handleNextQuestion,
+    handlePrevQuestion,
+    handleToggleReview,
+    currentQuestion,
+    attemptDetail,
+    examConcluded,
+    isExamPaused,
+    interruptionModalOpen,
+    isMobilePaletteOpen,
+    securityWarning,
+  });
+  shortcutHandlersRef.current = {
+    handleOptionSelect,
+    handleNextQuestion,
+    handlePrevQuestion,
+    handleToggleReview,
+    currentQuestion,
+    attemptDetail,
+    examConcluded,
+    isExamPaused,
+    interruptionModalOpen,
+    isMobilePaletteOpen,
+    securityWarning,
+  };
+
+  // Desktop Keyboard Shortcuts: 1-4 pick option, N Next, P Previous, F Flag for Review
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+          return;
+        }
+      }
+
+      const state = shortcutHandlersRef.current;
+      if (
+        !state.currentQuestion ||
+        !state.attemptDetail ||
+        state.examConcluded ||
+        state.isExamPaused ||
+        state.interruptionModalOpen ||
+        state.isMobilePaletteOpen ||
+        Boolean(state.securityWarning)
+      ) {
+        return;
+      }
+
+      const key = e.key;
+      if (key >= '1' && key <= '4' && state.currentQuestion.question_type !== 'short_answer') {
+        const idx = Number(key) - 1;
+        const opt = state.currentQuestion.options?.[idx];
+        if (opt) {
+          e.preventDefault();
+          state.handleOptionSelect(opt.id);
+        }
+        return;
+      }
+
+      const lower = key.toLowerCase();
+      if (lower === 'n') {
+        e.preventDefault();
+        state.handleNextQuestion();
+      } else if (lower === 'p' && state.attemptDetail.allow_previous_nav) {
+        e.preventDefault();
+        state.handlePrevQuestion();
+      } else if (lower === 'f' && state.attemptDetail.allow_mark_for_review) {
+        e.preventDefault();
+        state.handleToggleReview();
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   // Palette Status Counts Derivation
   let answeredCount = 0;
   let flaggedCount = 0;
@@ -1322,7 +1404,7 @@ export default function ExamAttemptPage() {
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {currentQuestion.options?.map((opt) => {
+                  {currentQuestion.options?.map((opt, optIdx) => {
                     const isSelected = currentAnswer.selected_option_ids.includes(opt.id);
                     return (
                       <button
@@ -1349,6 +1431,15 @@ export default function ExamAttemptPage() {
                         <div className="flex-1 text-xs sm:text-sm leading-relaxed min-w-0 break-words">
                           <span>{opt.text}</span>
                         </div>
+
+                        {optIdx < 4 && (
+                          <kbd
+                            className="hidden sm:inline-flex items-center justify-center w-5 h-5 rounded border border-surface-border bg-surface-panel text-[10px] font-mono text-muted-foreground shrink-0 mt-0.5"
+                            title={`Press ${optIdx + 1} to select`}
+                          >
+                            {optIdx + 1}
+                          </kbd>
+                        )}
                       </button>
                     );
                   })}
@@ -1383,6 +1474,9 @@ export default function ExamAttemptPage() {
                   >
                     <Flag className={`w-3.5 h-3.5 ${currentAnswer.is_flagged_for_review ? 'fill-current' : ''}`} />
                     <span>{currentAnswer.is_flagged_for_review ? 'Marked for Review' : 'Mark for Review'}</span>
+                    <kbd className="hidden sm:inline-flex px-1 py-0.2 rounded border border-surface-border bg-surface-panel text-[10px] font-mono text-muted-foreground">
+                      F
+                    </kbd>
                   </button>
                 )}
               </div>
@@ -1398,6 +1492,9 @@ export default function ExamAttemptPage() {
                   >
                     <ChevronLeft className="w-4 h-4 shrink-0" />
                     <span>Previous</span>
+                    <kbd className="hidden sm:inline-flex px-1 rounded border border-surface-border bg-surface-panel text-[10px] font-mono text-muted-foreground">
+                      P
+                    </kbd>
                   </button>
                 )}
 
@@ -1408,6 +1505,9 @@ export default function ExamAttemptPage() {
                     className="min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-xs font-semibold text-white shadow-md shadow-primary-500/20 transition-all cursor-pointer"
                   >
                     <span>Next Question</span>
+                    <kbd className="hidden sm:inline-flex px-1 rounded bg-white/15 border border-white/25 text-[10px] font-mono text-white">
+                      N
+                    </kbd>
                     <ChevronRight className="w-4 h-4 shrink-0" />
                   </button>
                 ) : (
@@ -1524,7 +1624,14 @@ export default function ExamAttemptPage() {
             </div>
 
             {/* Finish & Review Action Link */}
-            <div className="pt-3 border-t border-surface-border/60 shrink-0">
+            <div className="pt-3 border-t border-surface-border/60 shrink-0 space-y-2.5">
+              <div className="text-[10px] text-muted-foreground flex flex-wrap items-center justify-center gap-x-2 gap-y-1 font-mono">
+                <span><kbd className="px-1 rounded border border-surface-border bg-surface-panel">1-4</kbd> Select</span>
+                <span>&bull;</span>
+                <span><kbd className="px-1 rounded border border-surface-border bg-surface-panel">N</kbd>/<kbd className="px-1 rounded border border-surface-border bg-surface-panel">P</kbd> Nav</span>
+                <span>&bull;</span>
+                <span><kbd className="px-1 rounded border border-surface-border bg-surface-panel">F</kbd> Flag</span>
+              </div>
               <button
                 type="button"
                 onClick={handleGoToReview}
