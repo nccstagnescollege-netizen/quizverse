@@ -124,7 +124,7 @@ class QuizConfigurationBase(BaseModel):
     proctoring_mandatory: bool = False
     webcam_permission_required: bool = False
     microphone_permission_required: bool = False
-    monitoring_interval_seconds: int = 10
+    monitoring_interval_seconds: int = 15
     risk_warning_threshold: int = 50
     risk_critical_threshold: int = 80
     human_review_required: bool = True
@@ -395,7 +395,7 @@ class QuizSecurityUpdateRequest(BaseModel):
     proctoring_mandatory: bool = False
     webcam_permission_required: bool = False
     microphone_permission_required: bool = False
-    monitoring_interval_seconds: int = 10
+    monitoring_interval_seconds: int = 15
     risk_warning_threshold: int = 50
     risk_critical_threshold: int = 80
     human_review_required: bool = True

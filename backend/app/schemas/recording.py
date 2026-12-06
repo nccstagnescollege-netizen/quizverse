@@ -126,3 +126,17 @@ class RecordingCleanupResponse(BaseModel):
     freed_bytes: int
     freed_mb: float
     recordings_cleared: List[uuid.UUID]
+
+
+class SignedUploadUrlRequest(BaseModel):
+    file_name: str = "recording.webm"
+    mime_type: str = "video/webm"
+
+
+class ConfirmDirectUploadRequest(BaseModel):
+    storage_object_path: str
+    file_name: str
+    mime_type: str = "video/webm"
+    file_size_bytes: int = 0
+    duration_seconds: int = 0
+    checksum: Optional[str] = None

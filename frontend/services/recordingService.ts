@@ -224,7 +224,20 @@ class RecordingService {
     return res.json();
   }
 
-  // 6. Candidate: Upload Recording Chunk/File
+  // 6. Candidate: Direct-to-Supabase Signed Upload (bypasses Render RAM & bandwidth), with proxy fallback
+  private async computeSha256Hex(blob: Blob): Promise<string | null> {
+    try {
+      if (typeof window === 'undefined' || !window.crypto?.subtle) return null;
+      const buf = await blob.arrayBuffer();
+      const digest = await window.crypto.subtle.digest('SHA-256', buf);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    } catch {
+      return null;
+    }
+  }
+
   async uploadRecording(
     attemptToken: string,
     recordingId: string,
@@ -233,8 +246,63 @@ class RecordingService {
     segmentIndex: number = 0,
     isFinal: boolean = true
   ): Promise<ExamRecordingItem> {
+    const fileName = `recording_${recordingId}.webm`;
+    const mimeType = fileBlob.type || 'video/webm';
+
+    // Try direct browser-to-Supabase Storage signed upload first
+    try {
+      const urlRes = await fetch(`${API_BASE_URL}/recordings/${recordingId}/signed-upload-url`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Exam-Token': attemptToken,
+        },
+        body: JSON.stringify({ file_name: fileName, mime_type: mimeType }),
+      });
+
+      if (urlRes.ok) {
+        const signedInfo = await urlRes.json();
+        if (signedInfo?.direct_upload && signedInfo?.signed_url) {
+          const directForm = new FormData();
+          directForm.append('cacheControl', '3600');
+          directForm.append('file', fileBlob, signedInfo.file_name || fileName);
+
+          const putRes = await fetch(signedInfo.signed_url, {
+            method: 'PUT',
+            body: directForm,
+          });
+
+          if (putRes.ok) {
+            const checksum = await this.computeSha256Hex(fileBlob);
+            const confirmRes = await fetch(`${API_BASE_URL}/recordings/${recordingId}/confirm-upload`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Exam-Token': attemptToken,
+              },
+              body: JSON.stringify({
+                storage_object_path: signedInfo.storage_object_path,
+                file_name: signedInfo.file_name || fileName,
+                mime_type: mimeType,
+                file_size_bytes: fileBlob.size,
+                duration_seconds: durationSeconds,
+                checksum,
+              }),
+            });
+
+            if (confirmRes.ok) {
+              return confirmRes.json();
+            }
+          }
+        }
+      }
+    } catch {
+      // Fall through cleanly to proxy upload if direct upload is blocked or unconfigured
+    }
+
+    // Fallback: proxy upload through backend API
     const formData = new FormData();
-    formData.append('file', fileBlob, `recording_${recordingId}.webm`);
+    formData.append('file', fileBlob, fileName);
     formData.append('duration_seconds', durationSeconds.toString());
     formData.append('segment_index', segmentIndex.toString());
     formData.append('is_final', isFinal.toString());

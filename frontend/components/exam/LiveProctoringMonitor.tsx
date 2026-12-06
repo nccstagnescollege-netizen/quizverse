@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { withJitter } from '@/hooks/useVisibilityPolling';
 import {
   Camera,
   CameraOff,
@@ -801,7 +802,7 @@ export function LiveProctoringMonitor({
         if (anyChecking || (!anyConnected && activeInvigilatorPeers.size > 0 && Date.now() - lastHandshakeActivityAt < 12000)) {
           return 1500;
         }
-        return 10000;
+        return withJitter(10000);
       };
 
       const scheduleNextAdaptivePoll = () => {
@@ -950,20 +951,32 @@ export function LiveProctoringMonitor({
     }
   }, [policy, sessionId]);
 
-  // Start polling timer
+  // Start polling timer (15s default with ±20% jitter so candidates spread API traffic)
   useEffect(() => {
-    const intervalSec = Math.max(4, policy.monitoring_interval_seconds || 8);
-    const ms = intervalSec * 1000;
+    const intervalSec = Math.max(8, policy.monitoring_interval_seconds || 15);
+    const baseMs = intervalSec * 1000;
+    let active = true;
 
-    // Initial check after 3 seconds
-    const initialTimer = setTimeout(() => {
-      performCycle();
-      loopIntervalRef.current = setInterval(performCycle, ms);
-    }, 3000);
+    const scheduleNextCycle = () => {
+      if (!active) return;
+      loopIntervalRef.current = setTimeout(async () => {
+        if (!active) return;
+        await performCycle();
+        scheduleNextCycle();
+      }, withJitter(baseMs));
+    };
+
+    // Initial jittered check between 2.4s and 3.6s
+    const initialTimer = setTimeout(async () => {
+      if (!active) return;
+      await performCycle();
+      scheduleNextCycle();
+    }, withJitter(3000));
 
     return () => {
+      active = false;
       clearTimeout(initialTimer);
-      if (loopIntervalRef.current) clearInterval(loopIntervalRef.current);
+      if (loopIntervalRef.current) clearTimeout(loopIntervalRef.current);
     };
   }, [performCycle, policy.monitoring_interval_seconds]);
 

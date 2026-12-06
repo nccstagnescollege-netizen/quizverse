@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import {
   ArrowLeft,
   Clock,
@@ -99,13 +100,11 @@ export function IndividualParticipantMonitoringView({
     }
   };
 
-  useEffect(() => {
-    loadData();
-    const interval = setInterval(() => {
-      loadData(true);
-    }, 10000); // Poll every 10s
-    return () => clearInterval(interval);
-  }, [token, quizId, participantId]);
+  useVisibilityPolling(
+    (isInitial) => loadData(!isInitial),
+    10000,
+    [token, quizId, participantId]
+  );
 
   const handleExtendTime = async (e: React.FormEvent) => {
     e.preventDefault();

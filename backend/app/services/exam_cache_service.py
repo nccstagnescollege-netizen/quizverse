@@ -104,7 +104,7 @@ def _serialize_cfg(cfg: Any) -> Optional[Dict[str, Any]]:
         "proctoring_mandatory": bool(getattr(cfg, "proctoring_mandatory", False)),
         "webcam_permission_required": bool(getattr(cfg, "webcam_permission_required", False)),
         "microphone_permission_required": bool(getattr(cfg, "microphone_permission_required", False)),
-        "monitoring_interval_seconds": int(getattr(cfg, "monitoring_interval_seconds", 10)),
+        "monitoring_interval_seconds": int(getattr(cfg, "monitoring_interval_seconds", 15)),
         "risk_warning_threshold": int(getattr(cfg, "risk_warning_threshold", 50)),
         "risk_critical_threshold": int(getattr(cfg, "risk_critical_threshold", 80)),
         "human_review_required": bool(getattr(cfg, "human_review_required", True)),

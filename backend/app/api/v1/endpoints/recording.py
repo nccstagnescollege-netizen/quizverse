@@ -27,6 +27,8 @@ from backend.app.schemas.recording import (
     StorageEstimateResponse,
     StartRecordingRequest,
     StopRecordingRequest,
+    SignedUploadUrlRequest,
+    ConfirmDirectUploadRequest,
     ExamRecordingItem,
     ExamRecordingListResponse,
     SignedPlaybackUrlResponse,
@@ -149,6 +151,90 @@ def start_exam_recording(
     }
 
 
+def _extract_raw_exam_token(
+    authorization: Optional[str],
+    x_exam_session_token: Optional[str],
+    x_exam_token: Optional[str],
+) -> Optional[str]:
+    if authorization and authorization.startswith("Bearer "):
+        return authorization.split("Bearer ", 1)[1].strip()
+    if x_exam_session_token:
+        return x_exam_session_token.strip()
+    if x_exam_token:
+        return x_exam_token.strip()
+    return None
+
+
+def _resolve_candidate_id(raw_token: Optional[str]) -> Optional[uuid.UUID]:
+    if not raw_token:
+        return None
+    cand_sess = StudentExamService.verify_session_token(raw_token)
+    raw_cand_id = cand_sess.get("student_id") or cand_sess.get("sub")
+    if not raw_cand_id:
+        return None
+    try:
+        return uuid.UUID(str(raw_cand_id))
+    except Exception:
+        return None
+
+
+@router.post("/recordings/{recording_id}/signed-upload-url")
+def request_direct_upload_url(
+    recording_id: uuid.UUID = Path(...),
+    req: SignedUploadUrlRequest = SignedUploadUrlRequest(),
+    authorization: Optional[str] = Header(None),
+    x_exam_session_token: Optional[str] = Header(None),
+    x_exam_token: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+):
+    """Issues a short-lived signed upload URL for direct browser-to-Supabase recording upload."""
+    raw_token = _extract_raw_exam_token(authorization, x_exam_session_token, x_exam_token)
+    candidate_id = _resolve_candidate_id(raw_token)
+    return RecordingService.create_direct_upload_url(
+        db=db,
+        recording_id=recording_id,
+        file_name=req.file_name,
+        mime_type=req.mime_type,
+        candidate_id=candidate_id,
+    )
+
+
+@router.post("/recordings/{recording_id}/confirm-upload")
+def confirm_direct_recording_upload(
+    recording_id: uuid.UUID = Path(...),
+    req: ConfirmDirectUploadRequest = ...,
+    request: Request = None,
+    authorization: Optional[str] = Header(None),
+    x_exam_session_token: Optional[str] = Header(None),
+    x_exam_token: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+):
+    """Finalizes recording metadata & checksum after direct browser-to-Supabase Storage upload."""
+    raw_token = _extract_raw_exam_token(authorization, x_exam_session_token, x_exam_token)
+    candidate_id = _resolve_candidate_id(raw_token)
+    client_ip = request.client.host if request and request.client else None
+    rec = RecordingService.confirm_direct_upload(
+        db=db,
+        recording_id=recording_id,
+        storage_object_path=req.storage_object_path,
+        file_name=req.file_name,
+        mime_type=req.mime_type,
+        file_size_bytes=req.file_size_bytes,
+        duration_seconds=req.duration_seconds,
+        checksum=req.checksum,
+        candidate_id=candidate_id,
+        client_ip=client_ip,
+    )
+    return {
+        "success": True,
+        "recording_id": str(rec.id),
+        "status": rec.recording_status,
+        "storage_object_path": rec.storage_object_path,
+        "file_size_bytes": rec.file_size_bytes,
+        "checksum": rec.checksum,
+    }
+
+
 @router.post("/recordings/{recording_id}/upload")
 async def upload_recording_media_file(
     recording_id: uuid.UUID = Path(...),
@@ -164,23 +250,8 @@ async def upload_recording_media_file(
     Uploads finalized candidate recording to the private Supabase Storage bucket.
     Verifies candidate authentication and computes SHA-256 integrity hash.
     """
-    raw_token = None
-    if authorization and authorization.startswith("Bearer "):
-        raw_token = authorization.split("Bearer ", 1)[1].strip()
-    elif x_exam_session_token:
-        raw_token = x_exam_session_token.strip()
-    elif x_exam_token:
-        raw_token = x_exam_token.strip()
-
-    candidate_id = None
-    if raw_token:
-        cand_sess = StudentExamService.verify_session_token(raw_token)
-        raw_cand_id = cand_sess.get("student_id") or cand_sess.get("sub")
-        if raw_cand_id:
-            try:
-                candidate_id = uuid.UUID(str(raw_cand_id))
-            except Exception:
-                pass
+    raw_token = _extract_raw_exam_token(authorization, x_exam_session_token, x_exam_token)
+    candidate_id = _resolve_candidate_id(raw_token)
 
     content = await file.read()
     if not content:

@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import {
   Radio,
   Clock,
@@ -134,13 +135,11 @@ export function ExaminationMonitoringRoom({ token, quizId, basePath }: Examinati
     }
   };
 
-  useEffect(() => {
-    loadAllData();
-    const interval = setInterval(() => {
-      loadAllData(true);
-    }, 10000);
-    return () => clearInterval(interval);
-  }, [token, quizId, search, statusFilter, connectionFilter]);
+  useVisibilityPolling(
+    (isInitial) => loadAllData(!isInitial),
+    10000,
+    [token, quizId, search, statusFilter, connectionFilter]
+  );
 
   // Submit announcement
   const handleSendAnnouncement = async (e: React.FormEvent) => {

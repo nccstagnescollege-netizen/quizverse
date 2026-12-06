@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import {
   Activity,
   Users,
@@ -52,14 +53,11 @@ export function LiveMonitoringOverview({ token, basePath }: LiveMonitoringOvervi
     }
   };
 
-  useEffect(() => {
-    loadData();
-    // Auto polling every 10 seconds for real-time monitoring
-    const interval = setInterval(() => {
-      loadData(true);
-    }, 10000);
-    return () => clearInterval(interval);
-  }, [token]);
+  useVisibilityPolling(
+    (isInitial) => loadData(!isInitial),
+    10000,
+    [token]
+  );
 
   const handleAcknowledgeAlert = async (alertId: string) => {
     try {

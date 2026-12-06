@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
+import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
 import {
   Search,
   Filter,
@@ -50,13 +51,11 @@ export function ActiveExaminationsDashboard({ token, basePath }: ActiveExaminati
     }
   };
 
-  useEffect(() => {
-    loadExaminations();
-    const interval = setInterval(() => {
-      loadExaminations(true);
-    }, 10000);
-    return () => clearInterval(interval);
-  }, [token, statusFilter, search]);
+  useVisibilityPolling(
+    (isInitial) => loadExaminations(!isInitial),
+    10000,
+    [token, statusFilter, search]
+  );
 
   return (
     <div className="space-y-6">

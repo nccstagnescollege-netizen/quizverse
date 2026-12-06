@@ -372,6 +372,145 @@ class RecordingService:
         return recording
 
     @staticmethod
+    def _verify_candidate_recording(
+        db: Session,
+        recording_id: uuid.UUID,
+        candidate_id: Optional[uuid.UUID] = None,
+    ) -> ExamRecording:
+        recording = db.query(ExamRecording).filter(ExamRecording.id == recording_id).first()
+        if not recording:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Exam recording record not found."
+            )
+        if candidate_id and recording.student_id != candidate_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Candidate token does not match recording ownership."
+            )
+        return recording
+
+    @staticmethod
+    def _build_recording_storage_path(recording: ExamRecording, file_name: str) -> Tuple[str, str]:
+        inst_str = str(recording.institution_id) if recording.institution_id else "global"
+        safe_name = (file_name or "recording.webm").replace("/", "_").replace("\\", "_")
+        clean_file_name = f"rec_{recording.id.hex[:8]}_{safe_name}"
+        storage_path = (
+            f"{inst_str}/{recording.quiz_id}/{recording.attempt_id}/"
+            f"{recording.student_id}/{recording.id}/{clean_file_name}"
+        )
+        return storage_path, clean_file_name
+
+    @staticmethod
+    def create_direct_upload_url(
+        db: Session,
+        recording_id: uuid.UUID,
+        file_name: str = "recording.webm",
+        mime_type: str = "video/webm",
+        candidate_id: Optional[uuid.UUID] = None,
+    ) -> Dict[str, Any]:
+        """
+        Issues a short-lived signed upload URL so the candidate's browser uploads media
+        directly to Supabase Storage without passing video bytes through Render RAM.
+        """
+        recording = RecordingService._verify_candidate_recording(db, recording_id, candidate_id)
+        bucket_name = recording.bucket_name or "quiz-recordings"
+        storage_path, clean_file_name = RecordingService._build_recording_storage_path(recording, file_name)
+
+        supabase = _get_supabase_client()
+        if not supabase:
+            return {
+                "direct_upload": False,
+                "signed_url": None,
+                "token": None,
+                "bucket_name": bucket_name,
+                "storage_object_path": storage_path,
+                "file_name": clean_file_name,
+            }
+
+        try:
+            _ensure_recordings_bucket(supabase, bucket_name)
+            signed = supabase.storage.from_(bucket_name).create_signed_upload_url(storage_path)
+            signed_url = signed.get("signed_url") or signed.get("signedUrl")
+            return {
+                "direct_upload": bool(signed_url),
+                "signed_url": signed_url,
+                "token": signed.get("token"),
+                "bucket_name": bucket_name,
+                "storage_object_path": storage_path,
+                "file_name": clean_file_name,
+                "mime_type": mime_type,
+            }
+        except Exception as e:
+            logger.warning(f"Direct signed upload URL creation failed, falling back to proxy upload: {e}")
+            return {
+                "direct_upload": False,
+                "signed_url": None,
+                "token": None,
+                "bucket_name": bucket_name,
+                "storage_object_path": storage_path,
+                "file_name": clean_file_name,
+            }
+
+    @staticmethod
+    def confirm_direct_upload(
+        db: Session,
+        recording_id: uuid.UUID,
+        storage_object_path: str,
+        file_name: str,
+        mime_type: str = "video/webm",
+        file_size_bytes: int = 0,
+        duration_seconds: int = 0,
+        checksum: Optional[str] = None,
+        candidate_id: Optional[uuid.UUID] = None,
+        client_ip: Optional[str] = None,
+    ) -> ExamRecording:
+        """Marks an ExamRecording COMPLETED after direct browser-to-Supabase upload."""
+        recording = RecordingService._verify_candidate_recording(db, recording_id, candidate_id)
+        inst_str = str(recording.institution_id) if recording.institution_id else "global"
+        expected_prefix = (
+            f"{inst_str}/{recording.quiz_id}/{recording.attempt_id}/"
+            f"{recording.student_id}/{recording.id}/"
+        )
+        if not storage_object_path or not storage_object_path.startswith(expected_prefix):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid storage object path for recording.",
+            )
+
+        now = datetime.now(timezone.utc)
+        recording.storage_object_path = storage_object_path
+        recording.file_name = file_name
+        recording.mime_type = mime_type
+        recording.file_size_bytes = max(0, int(file_size_bytes or 0))
+        recording.duration_seconds = max(0, int(duration_seconds or 0))
+        recording.checksum = checksum
+        recording.recording_status = "COMPLETED"
+        recording.completed_at = now
+        recording.uploaded_at = now
+
+        db.add(
+            ExamRecordingAuditLog(
+                recording_id=recording.id,
+                quiz_id=recording.quiz_id,
+                actor_id=candidate_id,
+                actor_type="student",
+                action="RECORDING_UPLOADED",
+                details={
+                    "storage_object_path": storage_object_path,
+                    "file_size_bytes": recording.file_size_bytes,
+                    "duration_seconds": recording.duration_seconds,
+                    "checksum": checksum,
+                    "direct_upload": True,
+                },
+                ip_address=client_ip,
+            )
+        )
+        db.commit()
+        db.refresh(recording)
+        return recording
+
+    @staticmethod
     def upload_recording_file(
         db: Session,
         recording_id: uuid.UUID,
@@ -386,29 +525,13 @@ class RecordingService:
         Stores recorded media bytes into private Supabase Storage bucket 'quiz-recordings'.
         Computes SHA-256 hash and updates database metadata.
         """
-        recording = db.query(ExamRecording).filter(ExamRecording.id == recording_id).first()
-        if not recording:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Exam recording record not found."
-            )
-
-        if candidate_id and recording.student_id != candidate_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Candidate token does not match recording ownership."
-            )
+        recording = RecordingService._verify_candidate_recording(db, recording_id, candidate_id)
 
         # Calculate SHA-256 Checksum
         sha256 = hashlib.sha256(file_bytes).hexdigest()
 
         # Build isolated storage path
-        inst_str = str(recording.institution_id) if recording.institution_id else "global"
-        clean_file_name = f"rec_{recording_id.hex[:8]}_{file_name}"
-        storage_path = (
-            f"{inst_str}/{recording.quiz_id}/{recording.attempt_id}/"
-            f"{recording.student_id}/{recording.id}/{clean_file_name}"
-        )
+        storage_path, clean_file_name = RecordingService._build_recording_storage_path(recording, file_name)
 
         supabase = _get_supabase_client()
         if supabase:

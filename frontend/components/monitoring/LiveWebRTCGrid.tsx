@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { withJitter } from '@/hooks/useVisibilityPolling';
 import {
   Camera,
   CameraOff,
@@ -303,12 +304,20 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
     });
     fetchFeed();
 
-    // Poll telemetry feed every 5 seconds
-    pollIntervalRef.current = setInterval(() => {
-      fetchFeed();
-    }, 5000);
+    // Poll telemetry feed with ±20% jitter, pausing when tab is hidden
+    const scheduleFeedPoll = () => {
+      if (!active) return;
+      pollIntervalRef.current = setTimeout(async () => {
+        if (!active) return;
+        if (typeof document === 'undefined' || !document.hidden) {
+          await fetchFeed();
+        }
+        scheduleFeedPoll();
+      }, withJitter(5000));
+    };
+    scheduleFeedPoll();
 
-    // Adaptive WebRTC signaling: fast 1.5s while visible peers are connecting, 10s steady state
+    // Adaptive WebRTC signaling: fast 1.5s while connecting, 10s ±20% jitter steady state
     const getMonitorSignalDelayMs = (): number => {
       if (outgoingSignalsRef.current.length > 0) return 1500;
       const visiblePeers = Array.from(visiblePeerIdsRef.current);
@@ -316,21 +325,37 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
         const pc = peerConnectionsRef.current.get(pid);
         return !pc || pc.iceConnectionState === 'new' || pc.iceConnectionState === 'checking';
       });
-      return anyHandshaking ? 1500 : 10000;
+      return anyHandshaking ? 1500 : withJitter(10000);
     };
 
     const scheduleSignalTick = () => {
       if (!active) return;
       signalIntervalRef.current = setTimeout(async () => {
-        await exchangeInvigilatorSignals();
+        if (!active) return;
+        if (typeof document === 'undefined' || !document.hidden) {
+          await exchangeInvigilatorSignals();
+        }
         scheduleSignalTick();
       }, getMonitorSignalDelayMs());
     };
     scheduleSignalTick();
 
+    const handleVisibilityChange = () => {
+      if (active && typeof document !== 'undefined' && !document.hidden) {
+        fetchFeed();
+        exchangeInvigilatorSignals();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
     return () => {
       active = false;
-      if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      if (pollIntervalRef.current) clearTimeout(pollIntervalRef.current);
       if (signalIntervalRef.current) clearTimeout(signalIntervalRef.current);
       if (flushSignalTimerRef.current) clearTimeout(flushSignalTimerRef.current);
       // Clean up peer connections
