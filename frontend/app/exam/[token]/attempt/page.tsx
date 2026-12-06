@@ -103,13 +103,13 @@ export default function ExamAttemptPage() {
   const [interruptionMessage, setInterruptionMessage] = useState<string | undefined>(undefined);
   const [queuedAnswersCount, setQueuedAnswersCount] = useState<number>(0);
 
-  // 0. Guard against accessing concluded examinations
+  // 0. Guard against accessing concluded examinations (scoped by attempt/candidate)
   useEffect(() => {
     if (typeof window !== 'undefined' && token) {
-      if (
-        sessionStorage.getItem(`exam_concluded_${token}`) === 'true' ||
-        localStorage.getItem(`exam_concluded_${token}`) === 'true'
-      ) {
+      studentExamService.clearLegacyConcluded(token);
+      const sess = studentExamService.getSession(token);
+      const keyId = sess.attemptId || sess.registrationCode;
+      if (keyId && studentExamService.isConcluded(token, keyId)) {
         router.replace(`/exam/${token}/result`);
       }
     }
@@ -169,10 +169,8 @@ export default function ExamAttemptPage() {
       } catch (err: any) {
         const msg = (err.message || '').toLowerCase();
         if (msg.includes('submitted') || msg.includes('concluded') || msg.includes('finalized') || msg.includes('403')) {
-          if (typeof window !== 'undefined') {
-            sessionStorage.setItem(`exam_concluded_${token}`, 'true');
-            localStorage.setItem(`exam_concluded_${token}`, 'true');
-          }
+          const sess = studentExamService.getSession(token);
+          studentExamService.markConcluded(token, sess.attemptId || sess.registrationCode);
           router.replace(`/exam/${token}/result`);
           return;
         }
@@ -657,10 +655,8 @@ export default function ExamAttemptPage() {
     } catch {
       // Ignored if already auto-submitted on server
     } finally {
-      if (typeof window !== 'undefined') {
-        sessionStorage.setItem(`exam_concluded_${token}`, 'true');
-        localStorage.setItem(`exam_concluded_${token}`, 'true');
-      }
+      const sess = studentExamService.getSession(token);
+      studentExamService.markConcluded(token, attemptDetail?.attempt_id || sess.registrationCode);
       router.replace(`/exam/${token}/result`);
     }
   };

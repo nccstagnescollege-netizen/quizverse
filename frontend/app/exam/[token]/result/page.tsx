@@ -36,12 +36,16 @@ function ExamResultContent() {
   const [promptCode, setPromptCode] = useState(false);
 
   useEffect(() => {
-    // Mark examination as concluded in session and local storage
+    // Mark this attempt/candidate concluded without blocking new registrations on the same browser
     if (typeof window !== 'undefined' && token) {
-      sessionStorage.setItem(`exam_concluded_${token}`, 'true');
-      localStorage.setItem(`exam_concluded_${token}`, 'true');
+      studentExamService.clearLegacyConcluded(token);
+      const sess = studentExamService.getSession(token);
+      const keyId = sess.attemptId || searchParams?.get('reg_code') || sess.registrationCode;
+      if (keyId) {
+        studentExamService.markConcluded(token, keyId);
+      }
     }
-  }, [token]);
+  }, [token, searchParams]);
 
   const retrieveResult = async (explicitCode?: string) => {
     if (!token) return;
@@ -227,144 +231,144 @@ function ExamResultContent() {
         className="max-w-xl w-full"
       >
         <div className="w-full glass-card rounded-3xl border border-surface-border p-6 sm:p-8 space-y-6 shadow-2xl relative overflow-hidden">
-        {/* Accent top gradient strip */}
-        <div
-          className={`absolute top-0 left-0 right-0 h-2 bg-gradient-to-r ${result.is_released
-            ? result.is_passed
-              ? 'from-emerald-500 via-teal-500 to-cyan-500'
-              : 'from-rose-500 via-amber-500 to-orange-500'
-            : 'from-primary-500 via-purple-500 to-blue-500'
-            }`}
-        />
-
-        {/* Status Icon */}
-        <div className="flex items-center justify-center pt-2">
+          {/* Accent top gradient strip */}
           <div
-            className={`w-16 h-16 rounded-2xl flex items-center justify-center border ${result.is_released
+            className={`absolute top-0 left-0 right-0 h-2 bg-gradient-to-r ${result.is_released
               ? result.is_passed
-                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                : 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400'
-              : 'bg-primary-500/15 border-primary-500/30 text-primary-600 dark:text-primary-400'
+                ? 'from-emerald-500 via-teal-500 to-cyan-500'
+                : 'from-rose-500 via-amber-500 to-orange-500'
+              : 'from-primary-500 via-purple-500 to-blue-500'
               }`}
-          >
-            {result.is_released ? (
-              result.is_passed ? (
-                <CheckCircle2 className="w-8 h-8" />
+          />
+
+          {/* Status Icon */}
+          <div className="flex items-center justify-center pt-2">
+            <div
+              className={`w-16 h-16 rounded-2xl flex items-center justify-center border ${result.is_released
+                ? result.is_passed
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400'
+                : 'bg-primary-500/15 border-primary-500/30 text-primary-600 dark:text-primary-400'
+                }`}
+            >
+              {result.is_released ? (
+                result.is_passed ? (
+                  <CheckCircle2 className="w-8 h-8" />
+                ) : (
+                  <XCircle className="w-8 h-8" />
+                )
               ) : (
-                <XCircle className="w-8 h-8" />
-              )
-            ) : (
-              <Clock className="w-8 h-8" />
-            )}
-          </div>
-        </div>
-
-        {/* Title and Message */}
-        <div className="text-center space-y-1.5">
-          <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
-            Official Examination Outcome
-          </span>
-          <h1 className="text-xl sm:text-2xl font-bold text-foreground">
-            {result.quiz_title || 'Examination Session'}
-          </h1>
-          <p className="text-xs text-muted-foreground leading-relaxed max-w-sm mx-auto">
-            {result.message}
-          </p>
-        </div>
-
-        {/* If Results Are Released -> Show Score Card */}
-        {result.is_released && (
-          <div className="space-y-4">
-            {/* Score Highlight Box */}
-            <div className="p-5 rounded-2xl bg-surface-elevated border border-surface-border text-center space-y-2 shadow-sm">
-              <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block">
-                Final Grade &amp; Evaluation
-              </span>
-              <div className="text-3xl sm:text-4xl font-extrabold font-mono text-foreground">
-                {scoreFormatted} <span className="text-base font-normal text-muted-foreground">/ {result.total_marks ?? 100}</span>
-              </div>
-              <div className="flex items-center justify-center gap-2 pt-1">
-                <span className="text-xs font-mono font-bold text-foreground">
-                  {pctFormatted}%
-                </span>
-                <span className="text-muted-foreground">•</span>
-                <span
-                  className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${result.is_passed
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-                    : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                    }`}
-                >
-                  {result.is_passed ? 'Passed' : 'Needs Improvement'}
-                </span>
-              </div>
-            </div>
-
-            {/* Candidate & Objective Breakdown Details */}
-            <div className="space-y-2 text-xs divide-y divide-surface-border/60">
-              <div className="flex items-center justify-between py-2 text-foreground">
-                <span className="text-muted-foreground">Candidate Name</span>
-                <span className="font-semibold">{result.student_name}</span>
-              </div>
-              {result.student_identifier && (
-                <div className="flex items-center justify-between py-2 text-foreground">
-                  <span className="text-muted-foreground">Register Number</span>
-                  <span className="font-mono">{result.student_identifier}</span>
-                </div>
-              )}
-              {result.total_correct !== undefined && result.total_correct !== null && (
-                <div className="flex items-center justify-between py-2 text-foreground">
-                  <span className="text-muted-foreground">Correct Answers</span>
-                  <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">{result.total_correct}</span>
-                </div>
-              )}
-              {result.total_incorrect !== undefined && result.total_incorrect !== null && (
-                <div className="flex items-center justify-between py-2 text-foreground">
-                  <span className="text-muted-foreground">Incorrect Answers</span>
-                  <span className="font-mono text-rose-600 dark:text-rose-400 font-bold">{result.total_incorrect}</span>
-                </div>
-              )}
-              {result.total_unanswered !== undefined && result.total_unanswered !== null && (
-                <div className="flex items-center justify-between py-2 text-foreground">
-                  <span className="text-muted-foreground">Unanswered Questions</span>
-                  <span className="font-mono text-muted-foreground font-bold">{result.total_unanswered}</span>
-                </div>
+                <Clock className="w-8 h-8" />
               )}
             </div>
           </div>
-        )}
 
-        {/* If Results Are Restricted -> Friendly Notice */}
-        {!result.is_released && (
-          <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border text-center space-y-1 text-xs text-muted-foreground">
-            <Lock className="w-4 h-4 mx-auto text-primary-500 mb-1" />
-            <p className="font-semibold text-foreground">Result Release Policy Active</p>
-            <p className="text-[11px] leading-relaxed">
-              Your submission has been safely recorded in the database. Evaluation grades and answer keys will be published once authorized by the exam administrators.
+          {/* Title and Message */}
+          <div className="text-center space-y-1.5">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
+              Official Examination Outcome
+            </span>
+            <h1 className="text-xl sm:text-2xl font-bold text-foreground">
+              {result.quiz_title || 'Examination Session'}
+            </h1>
+            <p className="text-xs text-muted-foreground leading-relaxed max-w-sm mx-auto">
+              {result.message}
             </p>
           </div>
-        )}
 
-        {/* Action Controls */}
-        <div className="flex items-center gap-3 pt-2">
+          {/* If Results Are Released -> Show Score Card */}
           {result.is_released && (
-            <button
-              onClick={() => window.print()}
-              className="w-1/2 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-surface-elevated hover:bg-surface-border border border-surface-border text-xs text-foreground font-medium transition-colors cursor-pointer"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Print Slip</span>
-            </button>
+            <div className="space-y-4">
+              {/* Score Highlight Box */}
+              <div className="p-5 rounded-2xl bg-surface-elevated border border-surface-border text-center space-y-2 shadow-sm">
+                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block">
+                  Final Grade &amp; Evaluation
+                </span>
+                <div className="text-3xl sm:text-4xl font-extrabold font-mono text-foreground">
+                  {scoreFormatted} <span className="text-base font-normal text-muted-foreground">/ {result.total_marks ?? 100}</span>
+                </div>
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <span className="text-xs font-mono font-bold text-foreground">
+                    {pctFormatted}%
+                  </span>
+                  <span className="text-muted-foreground">•</span>
+                  <span
+                    className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${result.is_passed
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                      : 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                      }`}
+                  >
+                    {result.is_passed ? 'Passed' : 'Needs Improvement'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Candidate & Objective Breakdown Details */}
+              <div className="space-y-2 text-xs divide-y divide-surface-border/60">
+                <div className="flex items-center justify-between py-2 text-foreground">
+                  <span className="text-muted-foreground">Candidate Name</span>
+                  <span className="font-semibold">{result.student_name}</span>
+                </div>
+                {result.student_identifier && (
+                  <div className="flex items-center justify-between py-2 text-foreground">
+                    <span className="text-muted-foreground">Register Number</span>
+                    <span className="font-mono">{result.student_identifier}</span>
+                  </div>
+                )}
+                {result.total_correct !== undefined && result.total_correct !== null && (
+                  <div className="flex items-center justify-between py-2 text-foreground">
+                    <span className="text-muted-foreground">Correct Answers</span>
+                    <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">{result.total_correct}</span>
+                  </div>
+                )}
+                {result.total_incorrect !== undefined && result.total_incorrect !== null && (
+                  <div className="flex items-center justify-between py-2 text-foreground">
+                    <span className="text-muted-foreground">Incorrect Answers</span>
+                    <span className="font-mono text-rose-600 dark:text-rose-400 font-bold">{result.total_incorrect}</span>
+                  </div>
+                )}
+                {result.total_unanswered !== undefined && result.total_unanswered !== null && (
+                  <div className="flex items-center justify-between py-2 text-foreground">
+                    <span className="text-muted-foreground">Unanswered Questions</span>
+                    <span className="font-mono text-muted-foreground font-bold">{result.total_unanswered}</span>
+                  </div>
+                )}
+              </div>
+            </div>
           )}
 
-          <Link
-            href="/exam"
-            className={`${result.is_released ? 'w-1/2' : 'w-full'
-              } flex items-center justify-center gap-2 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold shadow-md shadow-primary-500/20 transition-all text-center cursor-pointer`}
-          >
-            <span>Finish &amp; Exit</span>
-          </Link>
+          {/* If Results Are Restricted -> Friendly Notice */}
+          {!result.is_released && (
+            <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border text-center space-y-1 text-xs text-muted-foreground">
+              <Lock className="w-4 h-4 mx-auto text-primary-500 mb-1" />
+              <p className="font-semibold text-foreground">Result Release Policy Active</p>
+              <p className="text-[11px] leading-relaxed">
+                Your submission has been safely recorded in the database. Evaluation grades and answer keys will be published once authorized by the exam administrators.
+              </p>
+            </div>
+          )}
+
+          {/* Action Controls */}
+          <div className="flex items-center gap-3 pt-2">
+            {result.is_released && (
+              <button
+                onClick={() => window.print()}
+                className="w-1/2 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-surface-elevated hover:bg-surface-border border border-surface-border text-xs text-foreground font-medium transition-colors cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Print Slip</span>
+              </button>
+            )}
+
+            <Link
+              href="/exam"
+              className={`${result.is_released ? 'w-1/2' : 'w-full'
+                } flex items-center justify-center gap-2 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold shadow-md shadow-primary-500/20 transition-all text-center cursor-pointer`}
+            >
+              <span>Finish &amp; Exit</span>
+            </Link>
+          </div>
         </div>
-      </div>
       </WatermarkOverlay>
     </div>
   );

@@ -371,6 +371,28 @@ export const studentExamService = {
     if (candidateCode) {
       localStorage.setItem(`exam_reg_code_${token}`, candidateCode);
     }
+    this.clearLegacyConcluded(token);
+  },
+
+  markConcluded(token: string, attemptOrRegId?: string | null) {
+    if (typeof window === 'undefined' || !token) return;
+    if (attemptOrRegId) {
+      const key = `exam_concluded_${token}_${attemptOrRegId}`;
+      sessionStorage.setItem(key, 'true');
+      localStorage.setItem(key, 'true');
+    }
+  },
+
+  isConcluded(token: string, attemptOrRegId?: string | null): boolean {
+    if (typeof window === 'undefined' || !token || !attemptOrRegId) return false;
+    const key = `exam_concluded_${token}_${attemptOrRegId}`;
+    return sessionStorage.getItem(key) === 'true' || localStorage.getItem(key) === 'true';
+  },
+
+  clearLegacyConcluded(token: string) {
+    if (typeof window === 'undefined' || !token) return;
+    sessionStorage.removeItem(`exam_concluded_${token}`);
+    localStorage.removeItem(`exam_concluded_${token}`);
   },
 
   getSession(token: string): { sessionToken: string | null; attemptId: string | null; registrationCode: string | null } {

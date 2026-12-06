@@ -126,8 +126,14 @@ export default function PublicRegistrationPage() {
     try {
       const res = await invitationService.registerCandidate(token, formData);
       setReceipt(res);
-      if (typeof window !== 'undefined' && res.registration_code) {
-        localStorage.setItem(`exam_reg_code_${token}`, res.registration_code);
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem(`exam_concluded_${token}`);
+        localStorage.removeItem(`exam_concluded_${token}`);
+        sessionStorage.removeItem(`exam_sess_${token}`);
+        sessionStorage.removeItem(`exam_att_${token}`);
+        if (res.registration_code) {
+          localStorage.setItem(`exam_reg_code_${token}`, res.registration_code);
+        }
       }
     } catch (err: any) {
       setSubmitError(err.message || 'Failed to complete registration. Please check your information.');

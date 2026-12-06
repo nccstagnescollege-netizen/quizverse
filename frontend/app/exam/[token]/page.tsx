@@ -52,16 +52,20 @@ export default function ExamLandingPage() {
   const [proctoringCaps, setProctoringCaps] = useState<any>(null);
   const [devicePrepPassed, setDevicePrepPassed] = useState(false);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined' && token) {
-      if (
-        sessionStorage.getItem(`exam_concluded_${token}`) === 'true' ||
-        localStorage.getItem(`exam_concluded_${token}`) === 'true'
-      ) {
-        setIsConcluded(true);
-      }
+  const syncConcludedState = (data: StudentExamLandingDetails | null) => {
+    if (!data) {
+      setIsConcluded(false);
+      return;
     }
-  }, [token]);
+    studentExamService.clearLegacyConcluded(token);
+    if (data.can_start || data.can_resume) {
+      setIsConcluded(false);
+      return;
+    }
+    const candidateKey = data.active_attempt_id || data.candidate?.registration_code;
+    const localDone = candidateKey ? studentExamService.isConcluded(token, candidateKey) : false;
+    setIsConcluded(data.availability_status === 'completed' || localDone);
+  };
 
   useEffect(() => {
     async function loadDetails() {
@@ -80,6 +84,7 @@ export default function ExamLandingPage() {
 
         const data = await studentExamService.getExamLandingDetails(token, savedCode);
         setDetails(data);
+        syncConcludedState(data);
         if (data?.candidate?.registration_code && typeof window !== 'undefined') {
           localStorage.setItem(`exam_reg_code_${token}`, data.candidate.registration_code);
           if (data.quiz_id) {
@@ -103,6 +108,7 @@ export default function ExamLandingPage() {
       setError(null);
       const data = await studentExamService.getExamLandingDetails(token, regCodeInput.trim());
       setDetails(data);
+      syncConcludedState(data);
       if (typeof window !== 'undefined') {
         localStorage.setItem(`exam_reg_code_${token}`, regCodeInput.trim());
         if (data.quiz_id) {
@@ -491,8 +497,8 @@ export default function ExamLandingPage() {
                   </Link>
                 )}
 
-                {/* Concluded Examination Notice & View Result Link */}
-                {(isConcluded || details.availability_status === 'completed' || (!details.can_start && !details.can_resume)) && (
+                {/* Concluded Examination Notice & View Result Link (Only when attempt completed) */}
+                {(isConcluded || details.availability_status === 'completed') ? (
                   <div className="p-4 rounded-xl bg-purple-500/10 border border-purple-500/20 text-center space-y-2.5">
                     <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-purple-600 dark:text-purple-300">
                       <Lock className="w-3.5 h-3.5" />
@@ -515,7 +521,31 @@ export default function ExamLandingPage() {
                       <span>View Examination Result</span>
                     </Link>
                   </div>
-                )}
+                ) : (!details.can_start && !details.can_resume && !details.allowed_actions.includes('register') && (
+                  <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-center space-y-1.5">
+                    <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-300">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>
+                        {details.participant_status === 'pending_approval'
+                          ? 'Enrollment Pending Approval'
+                          : details.availability_status === 'scheduled'
+                          ? 'Examination Not Yet Open'
+                          : details.availability_status === 'expired'
+                          ? 'Examination Window Closed'
+                          : 'Verification Required'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-foreground/80 leading-relaxed">
+                      {details.participant_status === 'pending_approval'
+                        ? 'Your registration is awaiting administrator approval before you can enter.'
+                        : details.availability_status === 'scheduled'
+                        ? 'Please return when the scheduled examination window opens.'
+                        : details.availability_status === 'expired'
+                        ? 'The examination window has ended.'
+                        : 'Verify your Candidate Registration Code above to unlock examination entry.'}
+                    </p>
+                  </div>
+                ))}
 
                 {/* 2. Resume Active Attempt (Only when NOT concluded) */}
                 {!isConcluded && details.allowed_actions.includes('resume') && (
