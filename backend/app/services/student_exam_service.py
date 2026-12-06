@@ -1900,25 +1900,53 @@ class StudentExamService:
     def _build_result_response(quiz: Quiz, cfg: Optional[QuizConfiguration], attempt: ExaminationAttempt) -> StudentResultResponse:
         now = datetime.now(timezone.utc)
         policy = cfg.result_release_policy if cfg else "immediate"
+        show_score_cfg = bool(cfg.show_score_immediately) if cfg else True
+        res = attempt.result
 
         is_released = False
         message = "Results are not yet available for this examination."
 
-        if policy == "immediate":
+        eval_ready = bool(res and res.evaluation_status in ["RESULT_READY", "APPROVED", "RESULT_PUBLISHED"])
+
+        if not res:
+            is_released = False
+            message = "Your examination has been submitted. Evaluation is currently in progress."
+        elif policy == "never":
+            is_released = False
+            message = "Examination submitted. Result viewing is not enabled for this session."
+        elif res.is_published or res.evaluation_status == "RESULT_PUBLISHED":
             is_released = True
-            message = "Examination evaluation completed."
+            message = "Official examination results have been published."
+        elif not show_score_cfg:
+            is_released = False
+            message = "Examination submitted. Your score will be available once published by the administrator."
+        elif policy == "immediate":
+            if eval_ready:
+                is_released = True
+                message = "Examination evaluation completed."
+            else:
+                is_released = False
+                message = "Your examination has been submitted. Some answers require manual grading; your final result will be available after evaluation."
         elif policy == "after_close":
-            if cfg and cfg.end_time and now > _ensure_utc(cfg.end_time):
+            if cfg and cfg.end_time and now > _ensure_utc(cfg.end_time) and eval_ready:
                 is_released = True
                 message = "Examination window has closed. Results are now available."
             else:
                 message = "Results will be published after the examination window closes."
-        elif policy in ["after_admin_approval", "after_manual_eval"]:
-            message = "Results will be released after administrator verification and manual scoring."
-        elif policy == "never":
-            message = "Examination submitted. Result viewing is not enabled for this session."
+        elif policy == "after_manual_eval":
+            if eval_ready:
+                is_released = True
+                message = "Manual evaluation completed. Results are now available."
+            else:
+                message = "Results will be released after manual evaluation is completed."
+        elif policy in ["after_admin_approval", "after_approval"]:
+            if res.is_approved or res.evaluation_status in ["APPROVED", "RESULT_PUBLISHED"]:
+                is_released = True
+                message = "Results approved and released by the administrator."
+            else:
+                message = "Results will be released after administrator verification and approval."
 
-        if not is_released or not attempt.result:
+        if not is_released or not res:
             return StudentResultResponse(
                 is_released=False,
                 message=message,
@@ -1928,7 +1956,6 @@ class StudentExamService:
                 submission_status=attempt.status,
             )
 
-        res = attempt.result
         return StudentResultResponse(
             is_released=True,
             message=message,

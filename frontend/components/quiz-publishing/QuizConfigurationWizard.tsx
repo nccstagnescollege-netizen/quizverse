@@ -623,7 +623,7 @@ export function QuizConfigurationWizard({ quizId, basePath, token }: QuizConfigu
                 <option value="immediate">Immediate (Right after student submission)</option>
                 <option value="after_close">After Examination Window Closes</option>
                 <option value="after_manual_eval">After Manual Evaluation Complete</option>
-                <option value="after_approval">After Explicit Admin Approval</option>
+                <option value="after_admin_approval">After Explicit Admin Approval</option>
                 <option value="never">Never (Scores recorded for institution records only)</option>
               </select>
             </div>

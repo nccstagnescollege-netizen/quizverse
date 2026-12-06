@@ -1671,7 +1671,7 @@ class EvaluationService:
             else:
                 is_released = False
                 status_msg = "Your responses are currently undergoing manual evaluation by the examiner."
-        elif release_policy == "after_admin_approval":
+        elif release_policy in ["after_admin_approval", "after_approval"]:
             if res.is_approved:
                 is_released = True
                 status_msg = "Results approved and released by the examination administrator."
