@@ -111,6 +111,7 @@ export function LiveProctoringMonitor({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const captureVideoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const screenCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const screenCaptureVideoRef = useRef<HTMLVideoElement | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
@@ -283,11 +284,19 @@ export function LiveProctoringMonitor({
 
   const sendScreenOfferToPeer = useCallback(async (targetPeerId: string, activeDisplayStream: MediaStream) => {
     const peerId = studentPeerIdRef.current;
+    const existingPc = screenPeerConnectionsRef.current.get(targetPeerId);
+    if (
+      existingPc &&
+      existingPc.iceConnectionState !== 'failed' &&
+      existingPc.iceConnectionState !== 'closed' &&
+      existingPc.iceConnectionState !== 'disconnected'
+    ) {
+      return;
+    }
     try {
-      const existing = screenPeerConnectionsRef.current.get(targetPeerId);
-      if (existing) {
+      if (existingPc) {
         try {
-          existing.close();
+          existingPc.close();
         } catch {}
         screenPeerConnectionsRef.current.delete(targetPeerId);
       }
@@ -309,9 +318,9 @@ export function LiveProctoringMonitor({
             if (!params.encodings || params.encodings.length === 0) {
               params.encodings = [{}];
             }
-            params.encodings[0].maxBitrate = 200_000;
-            params.encodings[0].maxFramerate = 5;
-            params.degradationPreference = 'maintain-framerate';
+            params.encodings[0].maxBitrate = 750_000;
+            params.encodings[0].maxFramerate = 8;
+            params.degradationPreference = 'maintain-resolution';
             sender.setParameters(params).catch(() => {});
           } catch {}
         }
@@ -358,25 +367,20 @@ export function LiveProctoringMonitor({
       (window as any).__qvAuthorizedProctorScreenShare = true;
       let displayStream: MediaStream;
       try {
-        displayStream = await navigator.mediaDevices.getDisplayMedia({
-          video: {
-            frameRate: { ideal: 4, max: 5 },
-            width: { max: 1280 },
-            height: { max: 720 },
-          },
-          audio: false,
-        });
+      displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: {
+          frameRate: { ideal: 5, max: 10 },
+          width: { ideal: 1280, max: 1920 },
+          height: { ideal: 720, max: 1080 },
+        },
+        audio: false,
+      });
       } finally {
         (window as any).__qvAuthorizedProctorScreenShare = false;
       }
 
       const screenTrack = displayStream.getVideoTracks()[0];
       if (screenTrack) {
-        await screenTrack.applyConstraints({
-          frameRate: { ideal: 4, max: 5 },
-          width: { max: 1280 },
-          height: { max: 720 },
-        }).catch(() => {});
         screenTrack.onended = () => {
           stopScreenShare(true);
         };
@@ -846,10 +850,18 @@ export function LiveProctoringMonitor({
     let lastScreenRelaySentAt = 0;
     let lastHandshakeActivityAt = Date.now();
 
-    const captureVideoFrameDataUrl = (vid: HTMLVideoElement | null, targetWidth = 640, quality = 0.78): string | null => {
+    const captureVideoFrameDataUrl = (
+      vid: HTMLVideoElement | null,
+      targetWidth = 640,
+      quality = 0.78,
+      targetCanvas?: HTMLCanvasElement | null,
+    ): string | null => {
       try {
         if (!vid || vid.readyState < 2 || !vid.videoWidth || !vid.videoHeight) return null;
-        const c = canvasRef.current || document.createElement('canvas');
+        if (vid.paused) {
+          vid.play().catch(() => {});
+        }
+        const c = targetCanvas || canvasRef.current || document.createElement('canvas');
         const aspect = vid.videoHeight / vid.videoWidth;
         c.width = targetWidth;
         c.height = Math.max(200, Math.round(targetWidth * aspect));
@@ -1024,13 +1036,22 @@ export function LiveProctoringMonitor({
             }
           }
 
-          // Low-FPS (~0.4 FPS) fallback relay for desktop screen share when screen WebRTC ICE has not connected
+          // Low-FPS fallback relay for desktop screen share when screen WebRTC ICE has not connected
           if (screenStreamRef.current && activeInvigilatorPeers.size > 0 && nowMs - lastScreenRelaySentAt >= 2500) {
+            if (screenCaptureVideoRef.current && screenCaptureVideoRef.current.srcObject !== screenStreamRef.current) {
+              screenCaptureVideoRef.current.srcObject = screenStreamRef.current;
+              screenCaptureVideoRef.current.play().catch(() => {});
+            }
             const anyScreenIceConnected = Array.from(screenPeerConnectionsRef.current.values()).some(
               (pc) => pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed',
             );
             if (!anyScreenIceConnected) {
-              const screenFrameUrl = captureVideoFrameDataUrl(screenCaptureVideoRef.current, 640, 0.6);
+              const screenFrameUrl = captureVideoFrameDataUrl(
+                screenCaptureVideoRef.current,
+                800,
+                0.72,
+                screenCanvasRef.current,
+              );
               if (screenFrameUrl) {
                 lastScreenRelaySentAt = nowMs;
                 activeInvigilatorPeers.forEach((invPeer) => {
@@ -1314,10 +1335,25 @@ export function LiveProctoringMonitor({
 
   return (
     <>
-      {/* Hidden capture video & processing canvas so frame telemetry works even when UI pill is minimized */}
-      <video ref={captureVideoRef} autoPlay playsInline muted className="hidden" aria-hidden="true" />
-      <video ref={screenCaptureVideoRef} autoPlay playsInline muted className="hidden" aria-hidden="true" />
+      {/* Off-screen video & processing canvases (avoid display:none so Chrome continuously decodes live frames) */}
+      <video
+        ref={captureVideoRef}
+        autoPlay
+        playsInline
+        muted
+        className="fixed -left-[9999px] top-0 w-[320px] h-[180px] opacity-0 pointer-events-none"
+        aria-hidden="true"
+      />
+      <video
+        ref={screenCaptureVideoRef}
+        autoPlay
+        playsInline
+        muted
+        className="fixed -left-[9999px] top-0 w-[320px] h-[180px] opacity-0 pointer-events-none"
+        aria-hidden="true"
+      />
       <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
+      <canvas ref={screenCanvasRef} className="hidden" aria-hidden="true" />
 
       {/* Floating Proctoring Interface (Bottom-Right, lifted above mobile bottom action dock) */}
       <div className="fixed bottom-[4.5rem] right-3 sm:right-4 lg:bottom-5 lg:right-5 z-40 select-none print:hidden max-w-[calc(100vw-1.5rem)] flex flex-col items-end gap-2">

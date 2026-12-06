@@ -204,7 +204,15 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             tracks.push(ev.track);
             const nextStream = new MediaStream(tracks);
             remoteScreenStreamsRef.current.set(sender, nextStream);
+            ev.track.onmute = () => {
+              screenReadyPeersRef.current.delete(sender);
+              setStreamVersion((v) => v + 1);
+            };
             ev.track.onunmute = () => {
+              setStreamVersion((v) => v + 1);
+            };
+            ev.track.onended = () => {
+              screenReadyPeersRef.current.delete(sender);
               setStreamVersion((v) => v + 1);
             };
             setScreenStatusByPeer((prevStatus) => ({ ...prevStatus, [sender]: 'sharing' }));
@@ -213,7 +221,10 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
           };
 
           pc.oniceconnectionstatechange = () => {
-            if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+            if (pc.iceConnectionState === 'disconnected') {
+              screenReadyPeersRef.current.delete(sender);
+              setStreamVersion((v) => v + 1);
+            } else if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
               screenPeerConnectionsRef.current.delete(sender);
               remoteScreenStreamsRef.current.delete(sender);
               screenReadyPeersRef.current.delete(sender);
@@ -711,7 +722,13 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       const nowMs = Date.now();
       let queued = false;
       nextVisible.forEach((pid) => {
-        if (!remoteStreamsRef.current.has(pid) && !peerConnectionsRef.current.has(pid)) {
+        const pObj = participants.find((item) => item.peer_id === pid);
+        const wantsCam = Boolean(pObj && (pObj.camera_status === 'Connected' || pObj.microphone_status === 'Connected'));
+        const wantsScreen = Boolean(pObj?.device_info?.screen_share_active);
+        const hasCamConn = remoteStreamsRef.current.has(pid) || peerConnectionsRef.current.has(pid);
+        const hasScreenConn = remoteScreenStreamsRef.current.has(pid) || screenPeerConnectionsRef.current.has(pid);
+        const needsProbe = (wantsCam && !hasCamConn) || (wantsScreen && !hasScreenConn);
+        if (needsProbe) {
           const lastProbe = lastJoinProbeRef.current.get(pid) || 0;
           if (nowMs - lastProbe > 8000) {
             lastJoinProbeRef.current.set(pid, nowMs);
@@ -996,11 +1013,21 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                 <div className="relative aspect-video w-full bg-black/95 overflow-hidden flex items-center justify-center">
                   {(() => {
                     if (activeView === 'screen') {
-                      const hasScreenTrack = Boolean(screenStream && screenStream.getVideoTracks().length > 0);
-                      const isScreenPlaying = screenReadyPeersRef.current.has(p.peer_id);
+                      const screenVideoTrack = screenStream?.getVideoTracks()[0];
+                      const hasScreenTrack = Boolean(
+                        screenVideoTrack && screenVideoTrack.readyState === 'live' && !screenVideoTrack.muted,
+                      );
+                      const isScreenPlaying = hasScreenTrack && screenReadyPeersRef.current.has(p.peer_id);
                       return (
                         <div className="w-full h-full flex items-center justify-center relative">
-                          {hasScreenTrack && (
+                          {screenRelay && (
+                            <img
+                              src={screenRelay}
+                              alt={`${p.candidate_name} live screen share`}
+                              className="absolute inset-0 w-full h-full object-contain"
+                            />
+                          )}
+                          {screenStream && screenStream.getVideoTracks().length > 0 && (
                             <video
                               ref={(el) => {
                                 if (el && screenStream && el.srcObject !== screenStream) {
@@ -1026,14 +1053,9 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                               autoPlay
                               playsInline
                               muted={true}
-                              className={`w-full h-full object-contain ${isScreenPlaying ? 'opacity-100' : 'opacity-0'}`}
-                            />
-                          )}
-                          {!isScreenPlaying && screenRelay && (
-                            <img
-                              src={screenRelay}
-                              alt={`${p.candidate_name} live screen share`}
-                              className="absolute inset-0 w-full h-full object-contain"
+                              className={`relative z-10 w-full h-full object-contain transition-opacity ${
+                                isScreenPlaying ? 'opacity-100' : 'opacity-0'
+                              }`}
                             />
                           )}
                           {!isScreenPlaying && !screenRelay && (
@@ -1535,11 +1557,22 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                 };
 
                 if (enlView === 'screen') {
-                  const enlHasScreenTrack = Boolean(enlScreenStream && enlScreenStream.getVideoTracks().length > 0);
-                  const enlScreenPlaying = screenReadyPeersRef.current.has(enlargedStudent.peer_id);
+                  const enlScreenTrack = enlScreenStream?.getVideoTracks()[0];
+                  const enlTrackLive = Boolean(
+                    enlScreenTrack && enlScreenTrack.readyState === 'live' && !enlScreenTrack.muted,
+                  );
+                  const enlScreenPlaying = enlTrackLive && screenReadyPeersRef.current.has(enlargedStudent.peer_id);
                   return (
                     <div className="relative w-full h-full flex items-center justify-center">
-                      {enlHasScreenTrack && (
+                      {enlScreenRelay && (
+                        <img
+                          src={enlScreenRelay}
+                          alt={`${enlargedStudent.candidate_name} desktop screen`}
+                          style={mediaStyle}
+                          className="absolute inset-0"
+                        />
+                      )}
+                      {enlScreenStream && enlScreenStream.getVideoTracks().length > 0 && (
                         <video
                           ref={(el) => {
                             if (el && enlScreenStream && el.srcObject !== enlScreenStream) {
@@ -1566,14 +1599,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                           playsInline
                           muted={true}
                           style={mediaStyle}
-                          className={enlScreenPlaying ? 'opacity-100' : 'opacity-0'}
-                        />
-                      )}
-                      {!enlScreenPlaying && enlScreenRelay && (
-                        <img
-                          src={enlScreenRelay}
-                          alt={`${enlargedStudent.candidate_name} desktop screen`}
-                          style={mediaStyle}
+                          className={`relative z-10 ${enlScreenPlaying ? 'opacity-100' : 'opacity-0'}`}
                         />
                       )}
                     </div>
