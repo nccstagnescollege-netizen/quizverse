@@ -2,7 +2,7 @@ import uuid
 from decimal import Decimal
 from typing import List, Optional, Dict, Any, Union
 from datetime import datetime
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 # --- Question Options ---
@@ -33,8 +33,7 @@ class QuestionOptionResponse(BaseModel):
     option_order: int
     is_correct: Optional[bool] = None  # None for student/unauthorized views
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class QuestionOptionAdminResponse(BaseModel):
@@ -45,8 +44,7 @@ class QuestionOptionAdminResponse(BaseModel):
     option_order: int
     is_correct: bool  # Revealed to authorized administrators
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # --- Short Answer Configuration ---
@@ -79,8 +77,7 @@ class QuestionTagResponse(QuestionTagBase):
     created_at: datetime
     questions_count: Optional[int] = 0
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # --- Question Attachments ---
@@ -96,8 +93,7 @@ class QuestionAttachmentResponse(BaseModel):
     uploaded_by: Optional[uuid.UUID] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # --- Question Reviews ---
@@ -125,8 +121,7 @@ class QuestionReviewResponse(BaseModel):
     comments: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # --- Question Versions ---
@@ -141,8 +136,7 @@ class QuestionVersionResponse(BaseModel):
     changed_by_name: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # --- Question Create / Update ---
@@ -291,8 +285,7 @@ class QuestionListItemResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class QuestionDetailResponse(BaseModel):
@@ -332,8 +325,7 @@ class QuestionDetailResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class QuestionAdminDetailResponse(BaseModel):
@@ -385,8 +377,7 @@ class QuestionAdminDetailResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class QuestionSummaryStats(BaseModel):

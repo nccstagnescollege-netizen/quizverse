@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from typing import Optional, List, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 # ---------------------------------------------------------------------------
@@ -22,8 +22,7 @@ class MonitoringAlertItem(BaseModel):
     is_resolved: bool = False
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class LiveExaminationItem(BaseModel):
@@ -46,8 +45,7 @@ class LiveExaminationItem(BaseModel):
     invigilators_count: int = 0
     created_at: Optional[datetime] = None
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class LiveMonitoringOverviewResponse(BaseModel):
@@ -104,8 +102,7 @@ class InvigilatorAssignmentResponse(BaseModel):
     assigned_by_name: Optional[str] = None
     assigned_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class InvigilatorListResponse(BaseModel):
@@ -288,8 +285,7 @@ class ExaminationAnnouncementResponse(BaseModel):
     acknowledgement_count: int = 0
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AnnouncementListResponse(BaseModel):
@@ -331,8 +327,7 @@ class IncidentNoteResponse(BaseModel):
     note: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ExaminationIncidentUpdateRequest(BaseModel):
@@ -363,8 +358,7 @@ class ExaminationIncidentResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class IncidentListResponse(BaseModel):
@@ -411,8 +405,7 @@ class MonitoringInterventionResponse(BaseModel):
     new_state: Optional[Dict[str, Any]] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class InterventionListResponse(BaseModel):
@@ -433,8 +426,7 @@ class MediaExaminationRoomResponse(BaseModel):
     max_participants: int
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class MediaParticipantSessionItem(BaseModel):
@@ -460,8 +452,7 @@ class MediaParticipantSessionItem(BaseModel):
     last_heartbeat_at: datetime
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class MediaFeedResponse(BaseModel):
@@ -532,8 +523,7 @@ class MediaDeviceEventResponse(BaseModel):
     severity: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class StudentMonitoringConsentRequest(BaseModel):
@@ -557,8 +547,7 @@ class StudentMonitoringConsentResponse(BaseModel):
     recording_acknowledged: bool
     consented_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class ListenAudioRequest(BaseModel):

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from typing import Optional, List, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AuditFindingItem(BaseModel):
@@ -21,8 +21,7 @@ class AuditFindingItem(BaseModel):
     retested_at: Optional[datetime] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class FindingCreateRequest(BaseModel):
@@ -65,8 +64,7 @@ class LoadTestBenchmarkItem(BaseModel):
     environment: str
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AccessibilityCheckpointItem(BaseModel):
@@ -81,8 +79,7 @@ class AccessibilityCheckpointItem(BaseModel):
     tested_components: Optional[List[str]] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DiagnosticsCheckItem(BaseModel):
