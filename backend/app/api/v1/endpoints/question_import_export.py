@@ -26,6 +26,7 @@ from backend.app.schemas.question_import_export import (
     ImportConfirmRequest,
     ExportQuestionsRequest,
 )
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 
 router = APIRouter()
 
@@ -65,6 +66,7 @@ async def download_xlsx_template(
 # ==============================================================================
 
 @router.post("/import/upload", response_model=ImportJobSummaryResponse, summary="Upload question file for validation")
+@redis_invalidate_after("question_import_history")
 async def upload_question_import_file(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -223,6 +225,7 @@ async def download_error_report(
 # ==============================================================================
 
 @router.post("/import/{job_id}/confirm", response_model=ImportJobSummaryResponse, summary="Confirm and commit import job")
+@redis_invalidate_after("question_import_history", "questions", "dashboard", "analytics")
 async def confirm_import_job(
     job_id: uuid.UUID,
     payload: ImportConfirmRequest,
@@ -250,6 +253,7 @@ async def confirm_import_job(
 
 
 @router.post("/import/{job_id}/cancel", response_model=ImportJobSummaryResponse, summary="Cancel an import job")
+@redis_invalidate_after("question_import_history")
 async def cancel_import_job(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -277,6 +281,7 @@ async def cancel_import_job(
 # ==============================================================================
 
 @router.get("/import/history", response_model=List[ImportJobSummaryResponse], summary="List import job history")
+@redis_cached_route("question_import_history", ttl_seconds=60, scope="auto")
 async def get_import_history(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
@@ -296,6 +301,7 @@ async def get_import_history(
 
 
 @router.get("/import/history/{job_id}", response_model=ImportJobSummaryResponse, summary="Get historical import job detail")
+@redis_cached_route("question_import_history", ttl_seconds=60, scope="auto")
 async def get_import_history_detail(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),

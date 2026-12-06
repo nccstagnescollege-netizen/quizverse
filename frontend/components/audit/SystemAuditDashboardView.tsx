@@ -48,12 +48,12 @@ export function SystemAuditDashboardView() {
     }
   }, [token]);
 
-  const loadSummary = async () => {
+  const loadSummary = async (forceRefresh = false) => {
     if (!token) return;
     setLoading(true);
     setError(null);
     try {
-      const data = await systemAuditService.getSummary(token);
+      const data = await systemAuditService.getSummary(token, forceRefresh);
       setSummary(data);
       setDiagnosticsResult(data.diagnostics);
     } catch (err: any) {
@@ -98,7 +98,7 @@ export function SystemAuditDashboardView() {
         <h3 className="text-base font-bold text-white">System Audit Unavailable</h3>
         <p className="text-xs text-red-300 max-w-md mx-auto">{error || 'Unable to retrieve audit metrics.'}</p>
         <button
-          onClick={loadSummary}
+          onClick={() => loadSummary(true)}
           className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-semibold"
         >
           Retry

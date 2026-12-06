@@ -2,6 +2,8 @@
  * Phase 19: Complete Security Audit, Performance, Load Testing & Accessibility Service
  */
 
+import { cachedAdminFetchJson, invalidateAdminCache } from '../lib/adminFetchCache';
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 export interface AuditFindingItem {
@@ -104,15 +106,13 @@ export interface AuditDashboardSummary {
 }
 
 export const systemAuditService = {
-  async getSummary(token: string): Promise<AuditDashboardSummary> {
-    const res = await fetch(`${API_BASE_URL}/system/audit/summary`, {
+  async getSummary(token: string, forceRefresh = false): Promise<AuditDashboardSummary> {
+    return cachedAdminFetchJson<AuditDashboardSummary>(`${API_BASE_URL}/system/audit/summary`, {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 120_000,
+      forceRefresh,
+      errorMessage: 'Failed to fetch audit summary',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to fetch audit summary');
-    }
-    return res.json();
   },
 
   async runDiagnostics(token: string): Promise<DiagnosticsCheckItem[]> {
@@ -143,14 +143,11 @@ export const systemAuditService = {
     if (params?.severity) url.searchParams.set('severity', params.severity);
     if (params?.status) url.searchParams.set('status', params.status);
 
-    const res = await fetch(url.toString(), {
+    return cachedAdminFetchJson<AuditFindingItem[]>(url.toString(), {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 120_000,
+      errorMessage: 'Failed to load findings',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load findings');
-    }
-    return res.json();
   },
 
   async updateFinding(
@@ -170,6 +167,8 @@ export const systemAuditService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error?.message || err.detail || 'Failed to update finding');
     }
-    return res.json();
+    const data = await res.json();
+    invalidateAdminCache('/system/audit');
+    return data;
   },
 };

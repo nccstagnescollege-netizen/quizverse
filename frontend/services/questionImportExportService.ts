@@ -1,3 +1,5 @@
+import { cachedAdminFetchJson, invalidateAdminCache } from '../lib/adminFetchCache';
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 export interface ImportJobSummary {
@@ -84,7 +86,9 @@ export const questionImportExportService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || err.error?.message || 'Failed to upload question file');
     }
-    return await res.json();
+    const data = await res.json();
+    invalidateAdminCache('/questions/import/history');
+    return data;
   },
 
   async getImportStatus(jobId: string, token: string): Promise<ImportJobSummary> {
@@ -164,7 +168,11 @@ export const questionImportExportService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || err.error?.message || 'Failed to confirm import');
     }
-    return await res.json();
+    const data = await res.json();
+    invalidateAdminCache('/questions');
+    invalidateAdminCache('/dashboard');
+    invalidateAdminCache('/analytics');
+    return data;
   },
 
   async cancelImport(jobId: string, token: string): Promise<ImportJobSummary> {
@@ -177,19 +185,20 @@ export const questionImportExportService = {
     if (!res.ok) {
       throw new Error('Failed to cancel import job');
     }
-    return await res.json();
+    const data = await res.json();
+    invalidateAdminCache('/questions/import/history');
+    return data;
   },
 
   async getImportHistory(token: string, limit: number = 50, offset: number = 0): Promise<ImportJobSummary[]> {
-    const res = await fetch(`${API_BASE}/questions/import/history?limit=${limit}&offset=${offset}`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-    if (!res.ok) {
-      throw new Error('Failed to fetch import history');
-    }
-    return await res.json();
+    return cachedAdminFetchJson<ImportJobSummary[]>(
+      `${API_BASE}/questions/import/history?limit=${limit}&offset=${offset}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        ttlMs: 60_000,
+        errorMessage: 'Failed to fetch import history',
+      }
+    );
   },
 
   async exportQuestions(filters: ExportFilters, token: string): Promise<{ blob: Blob; filename: string }> {

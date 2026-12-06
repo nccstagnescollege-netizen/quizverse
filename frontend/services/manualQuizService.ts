@@ -1,3 +1,5 @@
+import { cachedAdminFetchJson, invalidateAdminCache } from '../lib/adminFetchCache';
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 export interface QuizSectionItem {
@@ -181,7 +183,16 @@ class ManualQuizService {
       headers['Authorization'] = `Bearer ${token}`;
     }
 
-    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+    const method = (options.method || 'GET').toUpperCase();
+    const fullUrl = `${API_BASE_URL}${endpoint}`;
+
+    if (method === 'GET' && !options.signal) {
+      if (endpoint.endsWith('/editor') || endpoint.includes('/preview')) {
+        return cachedAdminFetchJson<T>(fullUrl, { headers, ttlMs: 60_000 });
+      }
+    }
+
+    const res = await fetch(fullUrl, {
       ...options,
       headers,
     });
@@ -197,7 +208,13 @@ class ManualQuizService {
       throw new Error(errorMsg);
     }
 
-    return res.json();
+    const data: T = await res.json();
+    if (method !== 'GET') {
+      invalidateAdminCache('/quizzes');
+      invalidateAdminCache('/dashboard');
+      invalidateAdminCache('/analytics');
+    }
+    return data;
   }
 
   // 1. Create a blank manual quiz
@@ -419,7 +436,9 @@ class ManualQuizService {
       throw new Error(errorMsg);
     }
 
-    return res.json();
+    const data = await res.json();
+    invalidateAdminCache(`/quizzes/${quizId}`);
+    return data;
   }
 }
 

@@ -1,3 +1,5 @@
+import { cachedAdminFetchJson, invalidateAdminCache } from '../lib/adminFetchCache';
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 export interface AcademicOptionItem {
@@ -268,7 +270,27 @@ async function fetchWithAuth<T>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${endpoint}`, {
+  const method = (options.method || 'GET').toUpperCase();
+  const fullUrl = `${API_BASE}${endpoint}`;
+
+  if (method === 'GET' && !options.signal) {
+    const isAcademicLookup =
+      endpoint.startsWith('/quiz-generator/academic-options') ||
+      endpoint.startsWith('/quiz-generator/syllabus-hierarchy/');
+    const isGeneratorSession =
+      endpoint === '/quiz-generator/sessions' ||
+      endpoint.startsWith('/quiz-generator/sessions?') ||
+      (endpoint.startsWith('/quiz-generator/sessions/') && !endpoint.includes('/candidates/'));
+
+    if (isAcademicLookup || isGeneratorSession) {
+      return cachedAdminFetchJson<T>(fullUrl, {
+        headers,
+        ttlMs: isAcademicLookup ? 300_000 : 60_000,
+      });
+    }
+  }
+
+  const res = await fetch(fullUrl, {
     ...options,
     headers,
   });
@@ -287,7 +309,16 @@ async function fetchWithAuth<T>(
     throw error;
   }
 
-  return res.json();
+  const data: T = await res.json();
+  if (method !== 'GET' && !endpoint.startsWith('/quiz-generator/check-availability')) {
+    invalidateAdminCache('/quiz-generator');
+    if (endpoint.endsWith('/save-draft')) {
+      invalidateAdminCache('/quizzes');
+      invalidateAdminCache('/dashboard');
+      invalidateAdminCache('/analytics');
+    }
+  }
+  return data;
 }
 
 export const quizGeneratorService = {

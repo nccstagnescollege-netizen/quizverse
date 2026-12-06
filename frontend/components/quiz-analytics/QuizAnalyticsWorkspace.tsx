@@ -47,6 +47,7 @@ import {
   StudentComparisonResponse,
   ReportItem,
 } from '@/services/quizAnalyticsService';
+import { invalidateAdminCache } from '@/lib/adminFetchCache';
 
 interface QuizAnalyticsWorkspaceProps {
   quizId: string;
@@ -89,11 +90,14 @@ export function QuizAnalyticsWorkspace({
   const [loadingOverview, setLoadingOverview] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadOverview = async () => {
+  const loadOverview = async (forceRefresh = false) => {
     try {
       setLoadingOverview(true);
       setError(null);
-      const data = await quizAnalyticsService.getOverview(token, quizId);
+      if (forceRefresh) {
+        invalidateAdminCache(`/analytics/quizzes/${quizId}`);
+      }
+      const data = await quizAnalyticsService.getOverview(token, quizId, forceRefresh);
       setOverview(data);
     } catch (err: any) {
       setError(err.message || 'Failed to load quiz analytics');
@@ -170,7 +174,7 @@ export function QuizAnalyticsWorkspace({
 
           <div className="flex items-center gap-2">
             <button
-              onClick={loadOverview}
+              onClick={() => loadOverview(true)}
               disabled={loadingOverview}
               className="px-3 py-2 rounded-xl text-xs font-medium border border-surface-border hover:bg-surface-elevated text-slate-300 hover:text-white flex items-center gap-1.5 transition-colors"
             >

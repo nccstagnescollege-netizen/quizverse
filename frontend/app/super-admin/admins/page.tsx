@@ -29,6 +29,7 @@ import { FormField } from '@/components/ui/FormField';
 import { ResponsiveTable, TableColumn } from '@/components/ui/ResponsiveTable';
 import { useAuth } from '@/contexts/AuthContext';
 import { academicService, Institution, Programme, Subject } from '@/services/academicService';
+import { cachedAdminFetchJson, invalidateAdminCache } from '@/lib/adminFetchCache';
 
 interface AdminUser {
   id: string;
@@ -138,18 +139,21 @@ export default function SuperAdminAdminsPage() {
   }, [toastMessage]);
 
   // Fetch live admins from backend asynchronously
-  const fetchAdmins = useCallback(async () => {
+  const fetchAdmins = useCallback(async (forceRefresh = false) => {
     if (!token) return;
     setIsSyncing(true);
     try {
-      const res = await fetch(`${API_BASE}/admin-management/admins`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.admins && data.admins.length > 0) {
-          setAdmins(data.admins);
+      const data = await cachedAdminFetchJson<{ admins?: AdminUser[]; total?: number }>(
+        `${API_BASE}/admin-management/admins`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          ttlMs: 60_000,
+          forceRefresh,
+          errorMessage: 'Failed to load administrators',
         }
+      );
+      if (data && data.admins && data.admins.length > 0) {
+        setAdmins(data.admins);
       }
     } catch {
       // Non-blocking fallback to local state
@@ -188,6 +192,7 @@ export default function SuperAdminAdminsPage() {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
         });
+        invalidateAdminCache('/admin-management');
       } catch (err: any) {
         // Rollback
         setAdmins((prev) =>
@@ -205,6 +210,7 @@ export default function SuperAdminAdminsPage() {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}` },
         });
+        invalidateAdminCache('/admin-management');
         setToastMessage({
           type: 'success',
           text: `All active sessions for ${admin.email} have been revoked immediately.`,
@@ -242,6 +248,7 @@ export default function SuperAdminAdminsPage() {
           return;
         }
         setAdmins((prev) => [data, ...prev]);
+        invalidateAdminCache('/admin-management');
         setFormSuccess(`User Admin ${newEmail} provisioned successfully.`);
         setTimeout(() => {
           setIsCreateModalOpen(false);
@@ -380,20 +387,15 @@ export default function SuperAdminAdminsPage() {
     setIsLoadingPerms(true);
 
     try {
-      const res = await fetch(`${API_BASE}/admin-management/permissions`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPlatformPermissions(data);
-      } else {
-        const fallback = (admin.permissions || []).map((p) => ({
-          id: p,
-          permission_name: p,
-          description: `Platform permission: ${p}`,
-        }));
-        setPlatformPermissions(fallback);
-      }
+      const data = await cachedAdminFetchJson<any[]>(
+        `${API_BASE}/admin-management/permissions`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          ttlMs: 300_000,
+          errorMessage: 'Failed to load permissions',
+        }
+      );
+      setPlatformPermissions(Array.isArray(data) ? data : []);
     } catch {
       const fallback = (admin.permissions || []).map((p) => ({
         id: p,
@@ -457,6 +459,7 @@ export default function SuperAdminAdminsPage() {
       }
 
       const updatedAdmin = await res.json();
+      invalidateAdminCache('/admin-management');
       setAdmins((prev) =>
         prev.map((a) => (a.id === selectedAdmin.id ? { ...a, permissions: updatedAdmin.permissions } : a))
       );
@@ -659,7 +662,7 @@ export default function SuperAdminAdminsPage() {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={fetchAdmins}
+              onClick={() => fetchAdmins(true)}
               disabled={isSyncing}
               className="p-2.5 rounded-xl bg-surface-elevated border border-surface-border text-slate-400 hover:text-white transition-colors disabled:opacity-60"
               title="Refresh Administrators Asynchronously"

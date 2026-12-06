@@ -2,7 +2,24 @@
  * Phase 17: Individual Quiz Analytics & Detailed Student Performance Service
  */
 
+import { cachedAdminFetchJson, invalidateAdminCache } from '../lib/adminFetchCache';
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+
+function cachedQuizAnalyticsGet<T>(
+  url: string,
+  token: string,
+  errorMessage: string,
+  ttlMs = 60_000,
+  forceRefresh = false
+): Promise<T> {
+  return cachedAdminFetchJson<T>(url, {
+    headers: { Authorization: `Bearer ${token}` },
+    ttlMs,
+    forceRefresh,
+    errorMessage,
+  });
+}
 
 export interface ScoreBandItem {
   band: string;
@@ -347,15 +364,14 @@ export interface ReportItem {
 }
 
 export const quizAnalyticsService = {
-  async getOverview(token: string, quizId: string): Promise<QuizOverviewAnalytics> {
-    const res = await fetch(`${API_BASE_URL}/analytics/quizzes/${quizId}/overview`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load quiz overview analytics');
-    }
-    return res.json();
+  async getOverview(token: string, quizId: string, forceRefresh = false): Promise<QuizOverviewAnalytics> {
+    return cachedQuizAnalyticsGet<QuizOverviewAnalytics>(
+      `${API_BASE_URL}/analytics/quizzes/${quizId}/overview`,
+      token,
+      'Failed to load quiz overview analytics',
+      60_000,
+      forceRefresh
+    );
   },
 
   async getParticipants(
@@ -368,14 +384,11 @@ export const quizAnalyticsService = {
     if (params?.page) url.searchParams.set('page', String(params.page));
     if (params?.limit) url.searchParams.set('limit', String(params.limit));
 
-    const res = await fetch(url.toString(), {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load participant analytics');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<QuizParticipantAnalytics>(
+      url.toString(),
+      token,
+      'Failed to load participant analytics'
+    );
   },
 
   async getStudentPerformance(
@@ -400,39 +413,30 @@ export const quizAnalyticsService = {
     if (params?.page) url.searchParams.set('page', String(params.page));
     if (params?.limit) url.searchParams.set('limit', String(params.limit));
 
-    const res = await fetch(url.toString(), {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load student performance');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<StudentPerformanceListResponse>(
+      url.toString(),
+      token,
+      'Failed to load student performance'
+    );
   },
 
   async getStudentProfile(token: string, quizId: string, studentId: string): Promise<StudentProfileAnalytics> {
-    const res = await fetch(`${API_BASE_URL}/analytics/quizzes/${quizId}/students/${studentId}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load student performance profile');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<StudentProfileAnalytics>(
+      `${API_BASE_URL}/analytics/quizzes/${quizId}/students/${studentId}`,
+      token,
+      'Failed to load student performance profile'
+    );
   },
 
   async compareStudents(token: string, quizId: string, studentIds: string[]): Promise<StudentComparisonResponse> {
     const url = new URL(`${API_BASE_URL}/analytics/quizzes/${quizId}/students/compare`);
     studentIds.forEach((id) => url.searchParams.append('student_ids', id));
 
-    const res = await fetch(url.toString(), {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to compare students');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<StudentComparisonResponse>(
+      url.toString(),
+      token,
+      'Failed to compare students'
+    );
   },
 
   async getQuestionAnalysis(
@@ -445,14 +449,11 @@ export const quizAnalyticsService = {
     if (params?.difficulty) url.searchParams.set('difficulty', params.difficulty);
     if (params?.unit) url.searchParams.set('unit', params.unit);
 
-    const res = await fetch(url.toString(), {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load question analysis');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<QuizQuestionAnalysisResponse>(
+      url.toString(),
+      token,
+      'Failed to load question analysis'
+    );
   },
 
   async flagQuestionReview(
@@ -472,95 +473,74 @@ export const quizAnalyticsService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || err.error?.message || 'Failed to save question review flag');
     }
-    return res.json();
+    const data = await res.json();
+    invalidateAdminCache(`/analytics/quizzes/${quizId}`);
+    return data;
   },
 
   async getSectionAnalysis(token: string, quizId: string): Promise<QuizSectionAnalysisResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/quizzes/${quizId}/sections`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load section analysis');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<QuizSectionAnalysisResponse>(
+      `${API_BASE_URL}/analytics/quizzes/${quizId}/sections`,
+      token,
+      'Failed to load section analysis'
+    );
   },
 
   async getAcademicAnalysis(token: string, quizId: string): Promise<QuizAcademicAnalysisResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/quizzes/${quizId}/academic`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load academic topic analysis');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<QuizAcademicAnalysisResponse>(
+      `${API_BASE_URL}/analytics/quizzes/${quizId}/academic`,
+      token,
+      'Failed to load academic topic analysis'
+    );
   },
 
   async getDifficultyAnalysis(token: string, quizId: string): Promise<QuizDifficultyAnalysisResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/quizzes/${quizId}/difficulty`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load difficulty analysis');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<QuizDifficultyAnalysisResponse>(
+      `${API_BASE_URL}/analytics/quizzes/${quizId}/difficulty`,
+      token,
+      'Failed to load difficulty analysis'
+    );
   },
 
   async getQuestionTypeAnalysis(token: string, quizId: string): Promise<QuizQuestionTypeAnalysisResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/quizzes/${quizId}/question-types`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load question type analysis');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<QuizQuestionTypeAnalysisResponse>(
+      `${API_BASE_URL}/analytics/quizzes/${quizId}/question-types`,
+      token,
+      'Failed to load question type analysis'
+    );
   },
 
   async getTimeAnalysis(token: string, quizId: string): Promise<TimeAnalysisResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/quizzes/${quizId}/time`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load time analysis');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<TimeAnalysisResponse>(
+      `${API_BASE_URL}/analytics/quizzes/${quizId}/time`,
+      token,
+      'Failed to load time analysis'
+    );
   },
 
   async getNegativeMarkingAnalysis(token: string, quizId: string): Promise<NegativeMarkingAnalysisResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/quizzes/${quizId}/negative-marking`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load negative marking analysis');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<NegativeMarkingAnalysisResponse>(
+      `${API_BASE_URL}/analytics/quizzes/${quizId}/negative-marking`,
+      token,
+      'Failed to load negative marking analysis'
+    );
   },
 
   async getSecuritySummary(token: string, quizId: string): Promise<SecuritySummaryResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/quizzes/${quizId}/security`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to load security summary');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<SecuritySummaryResponse>(
+      `${API_BASE_URL}/analytics/quizzes/${quizId}/security`,
+      token,
+      'Failed to load security summary'
+    );
   },
 
   async listReports(token: string, quizId: string): Promise<{ items: ReportItem[]; total: number }> {
-    const res = await fetch(`${API_BASE_URL}/analytics/quizzes/${quizId}/reports`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to list reports');
-    }
-    return res.json();
+    return cachedQuizAnalyticsGet<{ items: ReportItem[]; total: number }>(
+      `${API_BASE_URL}/analytics/quizzes/${quizId}/reports`,
+      token,
+      'Failed to list reports',
+      30_000
+    );
   },
 
   async generateReport(
@@ -585,7 +565,9 @@ export const quizAnalyticsService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || err.error?.message || 'Failed to generate report');
     }
-    return res.json();
+    const data = await res.json();
+    invalidateAdminCache(`/analytics/quizzes/${quizId}/reports`);
+    return data;
   },
 
   getDownloadUrl(reportId: string, token: string): string {

@@ -58,15 +58,15 @@ export const ProductionReadinessView: React.FC<Props> = ({ token, isSuperAdmin }
   const [executingDrill, setExecutingDrill] = useState(false);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  const loadData = async () => {
+  const loadData = async (forceRefresh = false) => {
     try {
       setLoading(true);
       setError(null);
       const [rData, aData, rbData, dData] = await Promise.all([
-        deploymentService.getReadiness(token),
-        deploymentService.getAlerts(token),
-        deploymentService.getRunbooks(token),
-        deploymentService.getDrills(token),
+        deploymentService.getReadiness(token, forceRefresh),
+        deploymentService.getAlerts(token, undefined, forceRefresh),
+        deploymentService.getRunbooks(token, forceRefresh),
+        deploymentService.getDrills(token, forceRefresh),
       ]);
       setReadiness(rData);
       setAlerts(aData);
@@ -138,7 +138,7 @@ export const ProductionReadinessView: React.FC<Props> = ({ token, isSuperAdmin }
         <h2 className="text-sm font-bold text-white">Telemetry Disconnected</h2>
         <p className="text-xs text-slate-400 max-w-md mx-auto">{error || 'Unable to retrieve status'}</p>
         <button
-          onClick={loadData}
+          onClick={() => loadData(true)}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-surface-border transition-colors"
         >
           <RefreshCw className="w-3.5 h-3.5" />
@@ -175,7 +175,7 @@ export const ProductionReadinessView: React.FC<Props> = ({ token, isSuperAdmin }
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={loadData}
+            onClick={() => loadData(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-surface-border transition-colors"
           >
             <RefreshCw className="w-3.5 h-3.5" />

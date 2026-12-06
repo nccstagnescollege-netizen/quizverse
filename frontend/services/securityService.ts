@@ -4,6 +4,8 @@
  * Alert Resolution, Investigation Timelines, and Dashboard Analytics.
  */
 
+import { cachedAdminFetchJson, invalidateAdminCache } from '../lib/adminFetchCache';
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 export interface SecurityPolicy {
@@ -156,27 +158,19 @@ export const securityService = {
   // Administrative Policy Management
   // -------------------------------------------------------------
   async getPlatformPolicy(adminToken: string): Promise<SecurityPolicy> {
-    const res = await fetch(`${API_BASE_URL}/security/policies`, {
+    return cachedAdminFetchJson<SecurityPolicy>(`${API_BASE_URL}/security/policies`, {
       headers: { Authorization: `Bearer ${adminToken}` },
-      cache: 'no-store',
+      ttlMs: 300_000,
+      errorMessage: 'Failed to fetch platform security policy',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch platform security policy');
-    }
-    return res.json();
   },
 
   async getQuizPolicy(adminToken: string, quizId: string): Promise<SecurityPolicy> {
-    const res = await fetch(`${API_BASE_URL}/security/policies/${quizId}`, {
+    return cachedAdminFetchJson<SecurityPolicy>(`${API_BASE_URL}/security/policies/${quizId}`, {
       headers: { Authorization: `Bearer ${adminToken}` },
-      cache: 'no-store',
+      ttlMs: 300_000,
+      errorMessage: 'Failed to fetch quiz security policy',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch quiz security policy');
-    }
-    return res.json();
   },
 
   async updateQuizPolicy(
@@ -196,7 +190,10 @@ export const securityService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || 'Failed to update quiz security policy');
     }
-    return res.json();
+    const data = await res.json();
+    invalidateAdminCache('/security/policies');
+    invalidateAdminCache('/quizzes');
+    return data;
   },
 
   async updatePlatformPolicy(
@@ -215,7 +212,10 @@ export const securityService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || 'Failed to update platform default security policy');
     }
-    return res.json();
+    const data = await res.json();
+    invalidateAdminCache('/security/policies');
+    invalidateAdminCache('/quizzes');
+    return data;
   },
 
   // -------------------------------------------------------------

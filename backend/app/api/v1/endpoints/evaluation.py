@@ -47,7 +47,7 @@ results_router = APIRouter()
 # ====================================================================
 
 @evaluations_router.post("/attempts/{attempt_id}/start", response_model=EvaluationJobResponse)
-@redis_invalidate_after("results", "dashboard", "analytics")
+@redis_invalidate_after("results", "dashboard", "analytics", "quiz_analytics")
 def start_attempt_evaluation(
     attempt_id: uuid.UUID = Path(..., description="Examination Attempt ID"),
     db: Session = Depends(get_db),
@@ -101,7 +101,7 @@ def list_moderation_queue(
 
 
 @evaluations_router.post("/moderation/{evaluation_id}/action")
-@redis_invalidate_after("results", "dashboard", "analytics")
+@redis_invalidate_after("results", "dashboard", "analytics", "quiz_analytics")
 def process_moderation_decision(
     evaluation_id: uuid.UUID = Path(..., description="Question Evaluation ID"),
     req: ModerationActionRequest = ...,
@@ -172,7 +172,7 @@ def get_grading_workspace_query(
 
 
 @grading_router.post("/workspace/evaluate")
-@redis_invalidate_after("results", "dashboard", "analytics")
+@redis_invalidate_after("results", "dashboard", "analytics", "quiz_analytics")
 def evaluate_workspace_question(
     req: WorkspaceEvaluateRequest,
     db: Session = Depends(get_db),
@@ -219,7 +219,7 @@ def evaluate_workspace_question(
 
 
 @grading_router.post("/evaluations/{evaluation_id}/save")
-@redis_invalidate_after("results", "dashboard", "analytics")
+@redis_invalidate_after("results", "dashboard", "analytics", "quiz_analytics")
 def save_manual_question_score(
     evaluation_id: uuid.UUID = Path(..., description="Question Evaluation ID"),
     req: SaveManualEvaluationRequest = ...,
@@ -340,7 +340,7 @@ def get_examination_result_detail(
 
 
 @results_router.post("/{result_id}/approve")
-@redis_invalidate_after("results", "dashboard", "analytics")
+@redis_invalidate_after("results", "dashboard", "analytics", "quiz_analytics")
 def approve_result(
     result_id: uuid.UUID = Path(..., description="Examination Result ID"),
     req: Optional[ResultApproveRequest] = None,
@@ -358,7 +358,7 @@ def approve_result(
 
 
 @results_router.post("/batch-approve")
-@redis_invalidate_after("results", "dashboard", "analytics")
+@redis_invalidate_after("results", "dashboard", "analytics", "quiz_analytics")
 def batch_approve_results(
     req: BatchResultApproveRequest,
     db: Session = Depends(get_db),
@@ -374,7 +374,7 @@ def batch_approve_results(
 
 
 @results_router.post("/{result_id}/publish")
-@redis_invalidate_after("results", "dashboard", "analytics")
+@redis_invalidate_after("results", "dashboard", "analytics", "quiz_analytics")
 def publish_result(
     result_id: uuid.UUID = Path(..., description="Examination Result ID"),
     req: Optional[ResultPublishRequest] = None,
@@ -394,7 +394,7 @@ def publish_result(
 
 
 @results_router.post("/batch-publish")
-@redis_invalidate_after("results", "dashboard", "analytics")
+@redis_invalidate_after("results", "dashboard", "analytics", "quiz_analytics")
 def batch_publish_results(
     req: BatchResultPublishRequest,
     db: Session = Depends(get_db),
@@ -410,7 +410,7 @@ def batch_publish_results(
 
 
 @results_router.post("/{result_id}/override")
-@redis_invalidate_after("results", "dashboard", "analytics")
+@redis_invalidate_after("results", "dashboard", "analytics", "quiz_analytics")
 def override_result_score(
     result_id: uuid.UUID = Path(..., description="Examination Result ID"),
     req: ResultOverrideRequest = ...,

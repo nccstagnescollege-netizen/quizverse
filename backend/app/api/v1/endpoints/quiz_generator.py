@@ -78,6 +78,7 @@ def api_check_availability(
 
 
 @router.post("/generate", response_model=GenerationSessionResponse)
+@redis_invalidate_after("quiz_generator")
 def api_generate_question_paper(
     req: GeneratePaperRequest,
     db: Session = Depends(get_db),
@@ -91,6 +92,7 @@ def api_generate_question_paper(
 
 
 @router.get("/sessions", response_model=List[Dict[str, Any]])
+@redis_cached_route("quiz_generator", ttl_seconds=60, scope="admin")
 def api_list_generation_sessions(
     limit: int = Query(50, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -103,6 +105,7 @@ def api_list_generation_sessions(
 
 
 @router.get("/sessions/{generation_id}", response_model=GenerationSessionResponse)
+@redis_cached_route("quiz_generator", ttl_seconds=60, scope="admin")
 def api_get_generation_session(
     generation_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -136,6 +139,7 @@ def api_get_replacement_candidates(
 
 
 @router.post("/sessions/{generation_id}/replace", response_model=GenerationSessionResponse)
+@redis_invalidate_after("quiz_generator")
 def api_replace_question(
     generation_id: uuid.UUID,
     req: ReplaceQuestionRequest,
@@ -149,6 +153,7 @@ def api_replace_question(
 
 
 @router.patch("/sessions/{generation_id}/reorder", response_model=GenerationSessionResponse)
+@redis_invalidate_after("quiz_generator")
 def api_reorder_questions(
     generation_id: uuid.UUID,
     req: ReorderQuestionsRequest,
@@ -162,6 +167,7 @@ def api_reorder_questions(
 
 
 @router.patch("/sessions/{generation_id}/question-settings", response_model=GenerationSessionResponse)
+@redis_invalidate_after("quiz_generator")
 def api_update_question_settings(
     generation_id: uuid.UUID,
     req: UpdateQuestionSettingsRequest,
@@ -180,6 +186,7 @@ def api_update_question_settings(
 
 
 @router.post("/sessions/{generation_id}/regenerate", response_model=GenerationSessionResponse)
+@redis_invalidate_after("quiz_generator")
 def api_regenerate_paper(
     generation_id: uuid.UUID,
     req: RegeneratePaperRequest,
@@ -197,7 +204,7 @@ def api_regenerate_paper(
 
 
 @router.post("/sessions/{generation_id}/save-draft", response_model=SaveAsDraftResponse)
-@redis_invalidate_after("quizzes", "dashboard", "analytics")
+@redis_invalidate_after("quiz_generator", "quizzes", "dashboard", "analytics")
 def api_save_generation_draft(
     generation_id: uuid.UUID,
     req: Optional[SaveAsDraftRequest] = None,

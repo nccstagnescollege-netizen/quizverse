@@ -45,13 +45,13 @@ from backend.app.services.manual_quiz_service import (
     get_quiz_preview,
     verify_quiz_access,
 )
-from backend.app.services.admin_cache_service import redis_invalidate_after
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 
 router = APIRouter()
 
 
 @router.post("/manual", response_model=Dict[str, Any], status_code=status.HTTP_201_CREATED, summary="Create manual quiz")
-@redis_invalidate_after("quizzes", "dashboard", "analytics")
+@redis_invalidate_after("manual_quiz", "quizzes", "dashboard", "analytics")
 def api_create_manual_quiz(
     payload: ManualQuizCreateRequest,
     db: Session = Depends(get_db),
@@ -71,6 +71,7 @@ def api_create_manual_quiz(
 
 
 @router.get("/{quiz_id}/editor", response_model=QuizEditorResponse, summary="Get full quiz editor state")
+@redis_cached_route("manual_quiz", ttl_seconds=60, scope="auto")
 def api_get_quiz_editor(
     quiz_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -83,7 +84,7 @@ def api_get_quiz_editor(
 
 
 @router.patch("/{quiz_id}/details", response_model=Dict[str, Any], summary="Update quiz details")
-@redis_invalidate_after("quizzes", "dashboard")
+@redis_invalidate_after("manual_quiz", "quizzes", "dashboard")
 def api_update_quiz_details(
     quiz_id: uuid.UUID,
     payload: QuizDetailsUpdateRequest,
@@ -104,6 +105,7 @@ def api_update_quiz_details(
 
 
 @router.post("/{quiz_id}/sections", response_model=QuizSectionResponse, status_code=status.HTTP_201_CREATED, summary="Add section to quiz")
+@redis_invalidate_after("manual_quiz", "quizzes")
 def api_create_quiz_section(
     quiz_id: uuid.UUID,
     payload: QuizSectionCreateRequest,
@@ -133,6 +135,7 @@ def api_create_quiz_section(
 
 
 @router.patch("/{quiz_id}/sections/{section_id}", response_model=QuizSectionResponse, summary="Update quiz section")
+@redis_invalidate_after("manual_quiz", "quizzes")
 def api_update_quiz_section(
     quiz_id: uuid.UUID,
     section_id: uuid.UUID,
@@ -163,6 +166,7 @@ def api_update_quiz_section(
 
 
 @router.delete("/{quiz_id}/sections/{section_id}", response_model=Dict[str, Any], summary="Delete quiz section")
+@redis_invalidate_after("manual_quiz", "quizzes")
 def api_delete_quiz_section(
     quiz_id: uuid.UUID,
     section_id: uuid.UUID,
@@ -177,6 +181,7 @@ def api_delete_quiz_section(
 
 
 @router.post("/{quiz_id}/sections/reorder", response_model=Dict[str, Any], summary="Reorder quiz sections")
+@redis_invalidate_after("manual_quiz", "quizzes")
 def api_reorder_quiz_sections(
     quiz_id: uuid.UUID,
     payload: ReorderSectionsRequest,
@@ -191,6 +196,7 @@ def api_reorder_quiz_sections(
 
 
 @router.post("/{quiz_id}/questions/manual", response_model=QuizQuestionItemResponse, status_code=status.HTTP_201_CREATED, summary="Create manual question")
+@redis_invalidate_after("manual_quiz", "quizzes", "dashboard")
 def api_add_manual_question(
     quiz_id: uuid.UUID,
     payload: ManualQuestionCreateRequest,
@@ -220,6 +226,7 @@ def api_add_manual_question(
 
 
 @router.post("/{quiz_id}/questions/from-bank", response_model=List[QuizQuestionItemResponse], status_code=status.HTTP_201_CREATED, summary="Add questions from Question Bank")
+@redis_invalidate_after("manual_quiz", "quizzes", "dashboard")
 def api_add_questions_from_bank(
     quiz_id: uuid.UUID,
     payload: AddQuestionsFromBankRequest,
@@ -252,6 +259,7 @@ def api_add_questions_from_bank(
 
 
 @router.post("/{quiz_id}/questions/{quiz_question_id}/save-to-bank", response_model=Dict[str, Any], summary="Promote manual question to Question Bank")
+@redis_invalidate_after("questions", "manual_quiz")
 def api_save_to_question_bank(
     quiz_id: uuid.UUID,
     quiz_question_id: uuid.UUID,
@@ -272,6 +280,7 @@ def api_save_to_question_bank(
 
 
 @router.patch("/{quiz_id}/questions/{quiz_question_id}", response_model=QuizQuestionItemResponse, summary="Update quiz question")
+@redis_invalidate_after("manual_quiz", "quizzes")
 def api_update_quiz_question(
     quiz_id: uuid.UUID,
     quiz_question_id: uuid.UUID,
@@ -302,6 +311,7 @@ def api_update_quiz_question(
 
 
 @router.delete("/{quiz_id}/questions/{quiz_question_id}", response_model=Dict[str, Any], summary="Delete question from quiz")
+@redis_invalidate_after("manual_quiz", "quizzes", "dashboard")
 def api_delete_quiz_question(
     quiz_id: uuid.UUID,
     quiz_question_id: uuid.UUID,
@@ -316,6 +326,7 @@ def api_delete_quiz_question(
 
 
 @router.post("/{quiz_id}/questions/reorder", response_model=Dict[str, Any], summary="Reorder questions in quiz")
+@redis_invalidate_after("manual_quiz", "quizzes")
 def api_reorder_quiz_questions(
     quiz_id: uuid.UUID,
     payload: ReorderQuestionsRequest,
@@ -353,7 +364,7 @@ def api_validate_quiz(
 
 
 @router.post("/{quiz_id}/save-draft", response_model=Dict[str, Any], summary="Save draft snapshot")
-@redis_invalidate_after("quizzes", "dashboard")
+@redis_invalidate_after("manual_quiz", "quizzes", "dashboard")
 def api_save_draft(
     quiz_id: uuid.UUID,
     payload: SaveDraftRequest,
@@ -373,6 +384,7 @@ def api_save_draft(
 
 
 @router.get("/{quiz_id}/preview", response_model=QuizPreviewResponse, summary="Live examination paper preview")
+@redis_cached_route("manual_quiz", ttl_seconds=60, scope="auto")
 def api_get_quiz_preview(
     quiz_id: uuid.UUID,
     mode: str = Query("student"),
@@ -390,6 +402,7 @@ def api_get_quiz_preview(
 
 
 @router.post("/{quiz_id}/attachments", response_model=Dict[str, Any], status_code=status.HTTP_201_CREATED, summary="Upload attachment for quiz")
+@redis_invalidate_after("manual_quiz")
 def api_upload_quiz_attachment(
     quiz_id: uuid.UUID,
     quiz_question_id: Optional[uuid.UUID] = Form(None),

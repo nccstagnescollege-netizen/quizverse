@@ -7,6 +7,7 @@ from backend.app.core.database import get_db
 from backend.app.models.auth_rbac import Admin
 from backend.app.services.rbac_service import require_super_admin
 from backend.app.services.system_audit_service import SystemAuditService
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 from backend.app.schemas.system_audit import (
     AuditDashboardSummaryResponse,
     AuditFindingItem,
@@ -21,6 +22,7 @@ router = APIRouter()
 
 
 @router.get("/summary", response_model=AuditDashboardSummaryResponse)
+@redis_cached_route("system_audit", ttl_seconds=120, scope="global")
 def get_system_audit_summary(
     db: Session = Depends(get_db),
     admin: Admin = Depends(require_super_admin),
@@ -48,6 +50,7 @@ def run_live_diagnostics(
 
 
 @router.get("/findings", response_model=List[AuditFindingItem])
+@redis_cached_route("system_audit", ttl_seconds=120, scope="global")
 def list_audit_findings(
     severity: Optional[str] = Query(None, description="Filter by severity (CRITICAL, HIGH, MEDIUM, LOW)"),
     category: Optional[str] = Query(None, description="Filter by category (SECURITY, PERFORMANCE, etc.)"),
@@ -67,6 +70,7 @@ def list_audit_findings(
 
 
 @router.post("/findings", response_model=AuditFindingItem, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("system_audit")
 def create_audit_finding(
     payload: FindingCreateRequest,
     db: Session = Depends(get_db),
@@ -79,6 +83,7 @@ def create_audit_finding(
 
 
 @router.patch("/findings/{finding_id}", response_model=AuditFindingItem)
+@redis_invalidate_after("system_audit")
 def update_audit_finding(
     finding_id: uuid.UUID,
     payload: FindingUpdateRequest,

@@ -7,6 +7,7 @@ from backend.app.core.database import get_db
 from backend.app.services.rbac_service import get_current_admin, require_super_admin
 from backend.app.models.auth_rbac import Admin
 from backend.app.services.deployment_service import DeploymentService
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 from backend.app.schemas.deployment import (
     DeploymentStatusResponse,
     SystemBackupItem,
@@ -28,6 +29,7 @@ router = APIRouter()
 
 
 @router.get("/status", response_model=DeploymentStatusResponse)
+@redis_cached_route("system_ops", ttl_seconds=45, scope="global")
 def get_deployment_status(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -41,6 +43,7 @@ def get_deployment_status(
 
 
 @router.get("/readiness", response_model=ProductionReadinessResponse)
+@redis_cached_route("system_ops", ttl_seconds=45, scope="global")
 def get_production_readiness(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -54,6 +57,7 @@ def get_production_readiness(
 
 
 @router.post("/backup", response_model=SystemBackupItem, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("system_ops")
 def trigger_system_backup(
     req: TriggerBackupRequest = TriggerBackupRequest(),
     db: Session = Depends(get_db),
@@ -67,6 +71,7 @@ def trigger_system_backup(
 
 
 @router.get("/backups", response_model=List[SystemBackupItem])
+@redis_cached_route("system_ops", ttl_seconds=120, scope="global")
 def list_system_backups(
     limit: int = 50,
     db: Session = Depends(get_db),
@@ -92,6 +97,7 @@ def download_backup_archive(
 
 
 @router.post("/verify-restore", response_model=RestorationTestItem)
+@redis_invalidate_after("system_ops")
 def verify_restoration_sandbox(
     req: VerifyRestorationRequest = VerifyRestorationRequest(),
     db: Session = Depends(get_db),
@@ -106,6 +112,7 @@ def verify_restoration_sandbox(
 
 
 @router.post("/backups/{backup_id}/restore")
+@redis_invalidate_after("system_ops")
 def execute_database_restore(
     backup_id: uuid.UUID,
     req: ExecuteRestoreRequest,
@@ -128,6 +135,7 @@ def execute_database_restore(
 
 
 @router.get("/alerts", response_model=List[ProductionAlertItem])
+@redis_cached_route("system_ops", ttl_seconds=30, scope="global")
 def list_infrastructure_alerts(
     status: Optional[str] = None,
     db: Session = Depends(get_db),
@@ -140,6 +148,7 @@ def list_infrastructure_alerts(
 
 
 @router.post("/alerts/{alert_id}/acknowledge", response_model=ProductionAlertItem)
+@redis_invalidate_after("system_ops")
 def acknowledge_infrastructure_alert(
     alert_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -152,6 +161,7 @@ def acknowledge_infrastructure_alert(
 
 
 @router.post("/alerts/{alert_id}/resolve", response_model=ProductionAlertItem)
+@redis_invalidate_after("system_ops")
 def resolve_infrastructure_alert(
     alert_id: uuid.UUID,
     req: ProductionAlertActionRequest = ProductionAlertActionRequest(),
@@ -165,6 +175,7 @@ def resolve_infrastructure_alert(
 
 
 @router.post("/alerts/simulate", response_model=ProductionAlertItem)
+@redis_invalidate_after("system_ops")
 def simulate_infrastructure_alert(
     req: SimulateAlertRequest,
     db: Session = Depends(get_db),
@@ -186,6 +197,7 @@ def simulate_infrastructure_alert(
 
 
 @router.get("/runbooks", response_model=List[DisasterRecoveryRunbookItem])
+@redis_cached_route("system_ops", ttl_seconds=300, scope="global")
 def get_disaster_recovery_runbooks(
     admin: Admin = Depends(get_current_admin),
 ):
@@ -196,6 +208,7 @@ def get_disaster_recovery_runbooks(
 
 
 @router.get("/dr-drills", response_model=List[DisasterRecoveryDrillItem])
+@redis_cached_route("system_ops", ttl_seconds=120, scope="global")
 def list_dr_drills(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -207,6 +220,7 @@ def list_dr_drills(
 
 
 @router.post("/dr-drills/execute", response_model=DisasterRecoveryDrillItem)
+@redis_invalidate_after("system_ops")
 def execute_dr_drill(
     req: ExecuteDrillRequest,
     db: Session = Depends(get_db),

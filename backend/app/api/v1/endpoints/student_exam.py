@@ -136,7 +136,7 @@ def get_public_exam_result(
 
 
 @router.post("/exams/{token}/start", response_model=StudentExamStartResponse, status_code=status.HTTP_200_OK)
-@redis_invalidate_after("dashboard", "analytics")
+@redis_invalidate_after("dashboard", "analytics", "quiz_analytics")
 def start_or_resume_exam(
     token: str = Path(..., description="Cryptographic invitation token"),
     req: StudentExamStartRequest = ...,
@@ -375,7 +375,7 @@ def get_attempt_review_summary(
 
 
 @router.post("/attempts/{attempt_id}/submit", response_model=StudentSubmitResponse)
-@redis_invalidate_after("dashboard", "analytics")
+@redis_invalidate_after("dashboard", "analytics", "quiz_analytics")
 def submit_attempt(
     attempt_id: uuid.UUID = Path(..., description="Active Examination Attempt ID"),
     req: Optional[StudentSubmitRequest] = None,

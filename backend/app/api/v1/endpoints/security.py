@@ -26,6 +26,7 @@ from backend.app.schemas.security import (
     SecurityRetentionPurgeResponse,
 )
 from backend.app.services.security_service import SecurityService
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 
 router = APIRouter()
 
@@ -35,6 +36,7 @@ router = APIRouter()
 # ---------------------------------------------------------------------------
 
 @router.get("/policies", response_model=SecurityPolicyResponse)
+@redis_cached_route("security_policy", ttl_seconds=300, scope="global")
 def get_platform_default_policy(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -45,6 +47,7 @@ def get_platform_default_policy(
 
 
 @router.get("/policies/{quiz_id}", response_model=SecurityPolicyResponse)
+@redis_cached_route("security_policy", ttl_seconds=300, scope="global")
 def get_effective_quiz_policy(
     quiz_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -56,6 +59,7 @@ def get_effective_quiz_policy(
 
 
 @router.put("/policies/{quiz_id}", response_model=SecurityPolicyResponse)
+@redis_invalidate_after("security_policy", "quizzes")
 def save_quiz_policy(
     quiz_id: uuid.UUID,
     req: SecurityPolicyCreateRequest,
@@ -68,6 +72,7 @@ def save_quiz_policy(
 
 
 @router.put("/policies/platform/default", response_model=SecurityPolicyResponse)
+@redis_invalidate_after("security_policy", "quizzes")
 def save_platform_default_policy(
     req: SecurityPolicyCreateRequest,
     db: Session = Depends(get_db),

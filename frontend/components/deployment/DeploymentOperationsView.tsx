@@ -1,4 +1,3 @@
-'use client';
 
 import React, { useState, useEffect } from 'react';
 import {
@@ -44,11 +43,11 @@ export const DeploymentOperationsView: React.FC<Props> = ({ token, isSuperAdmin 
   const [verifyingRestore, setVerifyingRestore] = useState(false);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  const loadTelemetry = async () => {
+  const loadTelemetry = async (forceRefresh = false) => {
     try {
       setLoading(true);
       setError(null);
-      const res = await deploymentService.getStatus(token);
+      const res = await deploymentService.getStatus(token, forceRefresh);
       setData(res);
     } catch (err: any) {
       setError(err.message || 'Failed to connect to deployment telemetry.');
@@ -107,7 +106,7 @@ export const DeploymentOperationsView: React.FC<Props> = ({ token, isSuperAdmin 
         <h2 className="text-sm font-bold text-white">Telemetry Disconnected</h2>
         <p className="text-xs text-slate-400 max-w-md mx-auto">{error || 'Unable to retrieve status'}</p>
         <button
-          onClick={loadTelemetry}
+          onClick={() => loadTelemetry(true)}
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white border border-surface-border transition-colors"
         >
           <RefreshCw className="w-3.5 h-3.5" />
@@ -166,7 +165,7 @@ export const DeploymentOperationsView: React.FC<Props> = ({ token, isSuperAdmin 
           )}
 
           <button
-            onClick={loadTelemetry}
+            onClick={() => loadTelemetry(true)}
             className="p-2 rounded-xl bg-surface-elevated hover:bg-surface-border text-slate-300 hover:text-white border border-surface-border transition-colors"
             title="Refresh telemetry"
           >

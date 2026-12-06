@@ -51,13 +51,13 @@ export const BackupsRecoveryView: React.FC<Props> = ({ token, isSuperAdmin }) =>
   const [dryRunOnly, setDryRunOnly] = useState(true);
   const [restoring, setRestoring] = useState(false);
 
-  const loadData = async () => {
+  const loadData = async (forceRefresh = false) => {
     try {
       setLoading(true);
       setError(null);
       const [bList, statusRes] = await Promise.all([
-        deploymentService.listBackups(token),
-        deploymentService.getStatus(token),
+        deploymentService.listBackups(token, forceRefresh),
+        deploymentService.getStatus(token, forceRefresh),
       ]);
       setBackups(bList);
       if (statusRes.latest_restoration_test) {
@@ -187,7 +187,7 @@ export const BackupsRecoveryView: React.FC<Props> = ({ token, isSuperAdmin }) =>
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={loadData}
+            onClick={() => loadData(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 border border-surface-border transition-colors"
           >
             <RefreshCw className="w-3.5 h-3.5" />
