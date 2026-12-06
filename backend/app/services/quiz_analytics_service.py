@@ -1452,22 +1452,26 @@ class QuizAnalyticsService:
 
         events = (
             db.query(SecurityEvent)
-            .filter(SecurityEvent.attempt_id.in_(att_ids))
+            .filter(or_(SecurityEvent.attempt_id.in_(att_ids), SecurityEvent.quiz_id == quiz.id))
             .all()
         )
         alerts = (
             db.query(SecurityAlert)
-            .filter(SecurityAlert.attempt_id.in_(att_ids))
+            .filter(or_(SecurityAlert.attempt_id.in_(att_ids), SecurityAlert.quiz_id == quiz.id))
             .all()
         )
 
-        low_ev = sum(1 for e in events if getattr(e, "severity", "low").lower() == "low")
-        med_ev = sum(1 for e in events if getattr(e, "severity", "low").lower() == "medium")
-        high_ev = sum(1 for e in events if getattr(e, "severity", "low").lower() == "high")
+        low_ev = sum(1 for e in events if (getattr(e, "severity", None) or "low").lower() == "low")
+        med_ev = sum(1 for e in events if (getattr(e, "severity", None) or "low").lower() == "medium")
+        high_ev = sum(1 for e in events if (getattr(e, "severity", None) or "low").lower() == "high")
 
-        unreviewed = sum(1 for a in alerts if not a.is_resolved)
-        resolved = sum(1 for a in alerts if a.is_resolved)
-        flagged_attempts = len({e.attempt_id for e in events})
+        resolved_statuses = {"RESOLVED", "DISMISSED"}
+        resolved = sum(1 for a in alerts if (getattr(a, "status", None) or "").upper() in resolved_statuses)
+        unreviewed = sum(1 for a in alerts if (getattr(a, "status", None) or "").upper() not in resolved_statuses)
+        session_conflicts = sum(
+            1 for a in alerts if (getattr(a, "alert_type", None) or "").upper() == "CONCURRENT_SESSION_ATTEMPT"
+        )
+        flagged_attempts = len({e.attempt_id for e in events if e.attempt_id} | {a.attempt_id for a in alerts if a.attempt_id})
 
         status_label = "clean"
         if high_ev > 0:
@@ -1482,7 +1486,7 @@ class QuizAnalyticsService:
             high_severity_events=high_ev,
             unreviewed_alerts=unreviewed,
             resolved_alerts=resolved,
-            session_conflicts=0,
+            session_conflicts=session_conflicts,
             integrity_status=status_label,
             attempts_with_security_flags=flagged_attempts,
         )
