@@ -75,7 +75,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers: {
           Authorization: `Bearer ${authToken}`,
         },
-        ttlMs: 90_000,
+        ttlMs: 30_000,
         forceRefresh,
         signal: controller.signal,
       });
