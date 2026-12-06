@@ -2086,88 +2086,68 @@ def ensure_recording_schema_exists(db: Session) -> None:
 def ensure_supabase_rls_security_policies_exist(db: Session) -> None:
     """
     Phase 29 - Advanced Security Validation & Database Hardening:
-    Enforces PostgreSQL Row Level Security (RLS) on all sensitive examination,
-    proctoring, audit, and credential tables.
-    Guarantees that direct Supabase Anon Data API requests cannot bypass backend authorization.
+    Enforces PostgreSQL Row Level Security (RLS) on ALL tables in the 'public' schema.
+    Blocks unauthenticated/client PostgREST Data API access via Supabase anon or
+    authenticated JWTs while keeping backend service_role and direct DB connections working.
     """
     if db.bind and db.bind.dialect.name != "postgresql":
         return
 
-    protected_tables = [
-        "admins",
-        "admin_sessions",
-        "quizzes",
-        "quiz_configurations",
-        "quiz_questions",
-        "examination_attempts",
-        "attempt_answers",
-        "attempt_events",
-        "examination_incidents",
-        "proctoring_sessions",
-        "proctoring_events",
-        "security_audit_events",
-        "security_policy_templates",
-        "privacy_retention_policies",
-        "seb_configurations",
-        "mobile_exam_sessions",
-        "system_backup_records",
-        "restoration_test_records",
-        "infrastructure_alert_records",
-        "dr_drill_records",
-        "media_examination_rooms",
-        "media_participant_sessions",
-        "media_device_status_events",
-        "student_monitoring_consents",
-        "exam_recordings",
-        "exam_recording_segments",
-        "exam_recording_audit_logs",
-    ]
-
-    # Read existing RLS state & policy presence in 2 lock-free catalog queries
+    # Read existing RLS state & policy configuration across every table in schema 'public'
     try:
         rls_rows = db.execute(text("""
             SELECT c.relname, c.relrowsecurity
             FROM pg_class c
             JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'public' AND c.relkind = 'r'
+            WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+            ORDER BY c.relname
         """)).fetchall()
         rls_enabled_map = {r[0]: bool(r[1]) for r in rls_rows}
 
         policy_rows = db.execute(text("""
-            SELECT DISTINCT tablename
+            SELECT tablename, roles::text[]
             FROM pg_policies
-            WHERE policyname = 'service_role_full_access'
+            WHERE schemaname = 'public' AND policyname = 'service_role_full_access'
         """)).fetchall()
-        policy_exists_set = {r[0] for r in policy_rows}
+        policy_roles_map = {r[0]: list(r[1] or []) for r in policy_rows}
     except Exception as e:
         logger.warning(f"RLS catalog inspection warning: {e}")
         db.rollback()
-        rls_enabled_map = {}
-        policy_exists_set = set()
+        return
 
-    for tbl in protected_tables:
-        if tbl not in rls_enabled_map:
+    updated_count = 0
+    for tbl, rls_enabled in rls_enabled_map.items():
+        current_roles = policy_roles_map.get(tbl)
+        needs_rls = not rls_enabled
+        needs_policy_drop = current_roles is not None and current_roles != ["service_role"]
+        needs_policy_create = current_roles is None or needs_policy_drop
+
+        if not needs_rls and not needs_policy_create:
             continue
-        needs_rls = not rls_enabled_map.get(tbl, False)
-        needs_policy = tbl not in policy_exists_set
-        if not needs_rls and not needs_policy:
-            continue
+
+        quoted_tbl = '"' + tbl.replace('"', '""') + '"'
         try:
             db.execute(text("SET LOCAL lock_timeout = '1500ms';"))
             if needs_rls:
-                db.execute(text(f"ALTER TABLE IF EXISTS {tbl} ENABLE ROW LEVEL SECURITY;"))
-            if needs_policy:
+                db.execute(text(f"ALTER TABLE public.{quoted_tbl} ENABLE ROW LEVEL SECURITY;"))
+            if needs_policy_drop:
+                db.execute(text(f"DROP POLICY IF EXISTS service_role_full_access ON public.{quoted_tbl};"))
+            if needs_policy_create:
                 db.execute(text(f"""
-                    CREATE POLICY service_role_full_access ON {tbl}
-                    FOR ALL TO authenticated, service_role
+                    CREATE POLICY service_role_full_access ON public.{quoted_tbl}
+                    FOR ALL TO service_role
                     USING (true) WITH CHECK (true);
                 """))
             db.commit()
+            updated_count += 1
         except Exception as e:
             logger.warning(f"RLS enablement non-fatal warning on table [{tbl}]: {e}")
             db.rollback()
 
-    logger.info("Phase 29 Supabase Row Level Security (RLS) policies verified on all protected tables.")
+    logger.info(
+        f"Phase 29 Supabase Row Level Security (RLS) verified on {len(rls_enabled_map)} public tables "
+        f"({updated_count} updated)."
+    )
 
 
 def run_all_schema_migrations(db: Session) -> Dict[str, str]:
