@@ -1,5 +1,6 @@
 import uuid
-from typing import Set, List, Optional, Callable
+from datetime import datetime
+from typing import Set, List, Optional, Callable, Dict, Any
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy import select, or_
@@ -17,7 +18,59 @@ from backend.app.models.auth_rbac import (
     AdminPermissionOverride,
 )
 from backend.app.models.quiz import Quiz
+from backend.app.core.redis import cache_get, cache_set, get_redis_client
+from backend.app.services.admin_cache_service import get_namespace_version
 from backend.app.services.auth_service import decode_token, is_session_active, touch_session
+
+_ADMIN_RBAC_CACHE_TTL_SECONDS = 30
+
+
+def _parse_iso_dt(raw: Optional[str]) -> Optional[datetime]:
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw)
+    except Exception:
+        return None
+
+
+def _build_admin_rbac_key(admin_id_key: str) -> Optional[str]:
+    if not get_redis_client():
+        return None
+    ver = get_namespace_version("admin_rbac")
+    return f"qv:admin_rbac:v{ver}:{admin_id_key}"
+
+
+def _serialize_admin_rbac_snapshot(admin: Admin, effective_perms: Set[str]) -> Dict[str, Any]:
+    return {
+        "id": str(admin.id),
+        "email": admin.email,
+        "full_name": admin.full_name,
+        "status": admin.status,
+        "is_super_admin": bool(admin.is_super_admin),
+        "auth_user_id": str(admin.auth_user_id) if admin.auth_user_id else None,
+        "created_at": admin.created_at.isoformat() if admin.created_at else None,
+        "last_login_at": admin.last_login_at.isoformat() if admin.last_login_at else None,
+        "roles": [r.role_name for r in (admin.roles or [])],
+        "permissions": sorted(list(effective_perms)),
+    }
+
+
+def _rehydrate_cached_admin(snapshot: Dict[str, Any]) -> Admin:
+    admin = Admin(
+        id=uuid.UUID(snapshot["id"]),
+        email=snapshot["email"],
+        full_name=snapshot["full_name"],
+        status=snapshot["status"],
+        is_super_admin=bool(snapshot["is_super_admin"]),
+        auth_user_id=uuid.UUID(snapshot["auth_user_id"]) if snapshot.get("auth_user_id") else None,
+        created_at=_parse_iso_dt(snapshot.get("created_at")),
+        last_login_at=_parse_iso_dt(snapshot.get("last_login_at")),
+    )
+    admin._effective_permissions = set(snapshot.get("permissions") or [])
+    admin._cached_role_names = list(snapshot.get("roles") or [])
+    admin._from_rbac_cache = True
+    return admin
 
 security_bearer = HTTPBearer(auto_error=False)
 
@@ -69,7 +122,9 @@ def has_permission(db: Session, admin: Admin, permission_name: str) -> bool:
     """Helper to check if an admin possesses a specific permission or is super admin."""
     if admin.is_super_admin:
         return True
-    perms = get_admin_effective_permissions(db, admin)
+    perms = getattr(admin, "_effective_permissions", None)
+    if perms is None:
+        perms = get_admin_effective_permissions(db, admin)
     return permission_name in perms or "*" in perms
 
 
@@ -372,7 +427,19 @@ async def get_current_admin(
             )
         touch_session(db, token_jti)
 
-    # 2. Retrieve Admin from database (Supports both native and Supabase Auth tokens)
+    # 2. Check short-TTL Redis RBAC/profile snapshot (eliminates DB queries on warm requests)
+    rbac_cache_key = _build_admin_rbac_key(str(admin_id))
+    if rbac_cache_key:
+        cached_snapshot = cache_get(rbac_cache_key)
+        if isinstance(cached_snapshot, dict) and cached_snapshot.get("id"):
+            if cached_snapshot.get("status") != "active":
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Administrator account is {cached_snapshot.get('status')}. Access denied.",
+                )
+            return _rehydrate_cached_admin(cached_snapshot)
+
+    # 3. Retrieve Admin from database (Supports both native and Supabase Auth tokens)
     admin = db.query(Admin).filter(
         or_(Admin.id == admin_id, Admin.auth_user_id == admin_id)
     ).first()
@@ -395,15 +462,31 @@ async def get_current_admin(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    # 3. Enforce Account Status Check (Disabled/Suspended accounts cannot act)
+    # 4. Enforce Account Status Check (Disabled/Suspended accounts cannot act)
     if admin.status != "active":
+        if rbac_cache_key:
+            cache_set(
+                rbac_cache_key,
+                {"id": str(admin.id), "status": admin.status},
+                ttl_seconds=_ADMIN_RBAC_CACHE_TTL_SECONDS,
+            )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Administrator account is {admin.status}. Access denied.",
         )
 
-    # 4. Compute and cache effective permissions on the model instance
-    admin._effective_permissions = get_admin_effective_permissions(db, admin)
+    # 5. Compute and cache effective permissions on the model instance & Redis
+    effective_perms = get_admin_effective_permissions(db, admin)
+    admin._effective_permissions = effective_perms
+
+    if rbac_cache_key:
+        snapshot = _serialize_admin_rbac_snapshot(admin, effective_perms)
+        cache_set(rbac_cache_key, snapshot, ttl_seconds=_ADMIN_RBAC_CACHE_TTL_SECONDS)
+        if str(admin.id) != str(admin_id):
+            native_key = _build_admin_rbac_key(str(admin.id))
+            if native_key:
+                cache_set(native_key, snapshot, ttl_seconds=_ADMIN_RBAC_CACHE_TTL_SECONDS)
+
     return admin
 
 

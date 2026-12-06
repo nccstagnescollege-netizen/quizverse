@@ -48,6 +48,7 @@ import {
   ReportItem,
 } from '@/services/quizAnalyticsService';
 import { invalidateAdminCache } from '@/lib/adminFetchCache';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 
 interface QuizAnalyticsWorkspaceProps {
   quizId: string;
@@ -455,13 +456,14 @@ function ParticipantsTabView({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const debouncedStatusFilter = useDebouncedValue(statusFilter, 350);
 
   useEffect(() => {
     async function load() {
       try {
         setLoading(true);
         const res = await quizAnalyticsService.getParticipants(token, quizId, {
-          status: statusFilter,
+          status: debouncedStatusFilter,
           page,
           limit: 20,
         });
@@ -473,7 +475,7 @@ function ParticipantsTabView({
       }
     }
     load();
-  }, [quizId, token, statusFilter, page]);
+  }, [quizId, token, debouncedStatusFilter, page]);
 
   if (loading && !data) return <div className="p-12 text-center text-slate-400">Loading participants...</div>;
 
@@ -602,15 +604,23 @@ function StudentsTabView({
   const [sortDir, setSortDir] = useState('desc');
   const [resultStatus, setResultStatus] = useState<string>('all');
   const [loading, setLoading] = useState(true);
+  const debouncedStudentFilters = useDebouncedValue(
+    { search, sortBy, sortDir, resultStatus },
+    350
+  );
 
-  const loadStudents = async () => {
+  const loadStudents = async (overrideSearch?: string) => {
+    const activeSearch = overrideSearch !== undefined ? overrideSearch : debouncedStudentFilters.search;
     try {
       setLoading(true);
       const res = await quizAnalyticsService.getStudentPerformance(token, quizId, {
-        search: search.trim() || undefined,
-        sort_by: sortBy,
-        sort_dir: sortDir,
-        result_status: resultStatus !== 'all' ? resultStatus : undefined,
+        search: activeSearch.trim() || undefined,
+        sort_by: debouncedStudentFilters.sortBy,
+        sort_dir: debouncedStudentFilters.sortDir,
+        result_status:
+          debouncedStudentFilters.resultStatus !== 'all'
+            ? debouncedStudentFilters.resultStatus
+            : undefined,
       });
       setData(res);
     } catch (err) {
@@ -622,11 +632,18 @@ function StudentsTabView({
 
   useEffect(() => {
     loadStudents();
-  }, [quizId, token, sortBy, sortDir, resultStatus]);
+  }, [
+    quizId,
+    token,
+    debouncedStudentFilters.search,
+    debouncedStudentFilters.sortBy,
+    debouncedStudentFilters.sortDir,
+    debouncedStudentFilters.resultStatus,
+  ]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    loadStudents();
+    loadStudents(search);
   };
 
   return (

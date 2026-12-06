@@ -9,8 +9,20 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select, update
 from backend.app.core.config import settings
 from backend.app.core.logging import logger
+from backend.app.core.redis import cache_delete, cache_get, cache_set, get_redis_client
 from backend.app.models.auth_rbac import Admin, AdminSession
+from backend.app.services.admin_cache_service import bump_cache_namespaces
 from backend.app.services.audit_service import log_audit_event
+
+_SESSION_CACHE_TTL_SECONDS = 30
+_SESSION_TOUCH_THROTTLE_SECONDS = 60
+
+def invalidate_session_cache(token_jti: Optional[str]) -> None:
+    """Immediately purge cached session status and touch-throttle keys from Redis."""
+    if not token_jti:
+        return
+    cache_delete(f"qv:sess_active:{token_jti}")
+    cache_delete(f"qv:sess_touch:{token_jti}")
 
 # In-memory brute force protection tracking: {key: [timestamp1, timestamp2, ...]}
 _FAILED_ATTEMPTS: Dict[str, list] = {}
@@ -168,23 +180,67 @@ def create_session(
 def is_session_active(db: Session, token_jti: str) -> bool:
     """
     Verify whether a session with the given JTI is active and not revoked.
+    Uses a short-TTL (30s) Redis lookup when available to avoid per-request DB reads,
+    and explicitly purges cached entries on logout/revocation.
     """
+    cache_key = f"qv:sess_active:{token_jti}"
+    now = datetime.now(timezone.utc)
+    cached = cache_get(cache_key)
+    if isinstance(cached, dict):
+        if not cached.get("active"):
+            return False
+        exp_raw = cached.get("exp")
+        if exp_raw:
+            try:
+                exp_dt = datetime.fromisoformat(exp_raw)
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                return exp_dt >= now
+            except Exception:
+                pass
+
     session = db.query(AdminSession).filter(AdminSession.token_jti == token_jti).first()
     if not session:
         return False
     if session.is_revoked:
+        cache_set(cache_key, {"active": False}, ttl_seconds=_SESSION_CACHE_TTL_SECONDS)
         return False
     # Ensure timezone comparison works cleanly
     expires_at = session.expires_at
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=timezone.utc)
-    if expires_at < datetime.now(timezone.utc):
+    if expires_at < now:
+        cache_delete(cache_key)
         return False
+
+    remaining = max(1, int((expires_at - now).total_seconds()))
+    cache_set(
+        cache_key,
+        {"active": True, "exp": expires_at.isoformat()},
+        ttl_seconds=min(_SESSION_CACHE_TTL_SECONDS, remaining),
+    )
     return True
 
 
 def touch_session(db: Session, token_jti: str) -> None:
-    """Update last_active_at on active session."""
+    """
+    Update last_active_at on active session, throttled via Redis to at most
+    once every 60 seconds per active token_jti so GET traffic does not write to PostgreSQL.
+    """
+    client = get_redis_client()
+    if client:
+        try:
+            acquired = client.set(
+                f"qv:sess_touch:{token_jti}",
+                "1",
+                ex=_SESSION_TOUCH_THROTTLE_SECONDS,
+                nx=True,
+            )
+            if not acquired:
+                return
+        except Exception:
+            pass
+
     db.execute(
         update(AdminSession)
         .where(AdminSession.token_jti == token_jti)
@@ -199,6 +255,8 @@ def revoke_session(db: Session, token_jti: str, admin_id: Optional[uuid.UUID] = 
     if session:
         session.is_revoked = True
         db.commit()
+        invalidate_session_cache(token_jti)
+        bump_cache_namespaces("admin_rbac", "auth_profile")
         log_audit_event(
             db,
             admin_id=admin_id or session.admin_id,
@@ -208,6 +266,7 @@ def revoke_session(db: Session, token_jti: str, admin_id: Optional[uuid.UUID] = 
             details={"token_jti": token_jti},
         )
         return True
+    invalidate_session_cache(token_jti)
     return False
 
 
@@ -222,10 +281,16 @@ def revoke_all_admin_sessions(db: Session, admin_id: uuid.UUID, revoking_admin_i
     ).all()
 
     count = 0
+    jtis = []
     for sess in result:
         sess.is_revoked = True
+        jtis.append(sess.token_jti)
         count += 1
     db.commit()
+
+    for jti in jtis:
+        invalidate_session_cache(jti)
+    bump_cache_namespaces("admin_rbac", "auth_profile")
 
     log_audit_event(
         db,

@@ -14,13 +14,13 @@ router = APIRouter()
 START_TIME = time.time()
 
 
-@router.api_route(
+@router.get(
     "/health",
-    methods=["GET", "HEAD"],
     response_model=HealthResponse,
     summary="System Health & Diagnostic Telemetry",
     description="Returns backend process health, database state, and feature flags without exposing secrets.",
 )
+@router.head("/health", include_in_schema=False)
 async def get_health(request: Request) -> HealthResponse:
     uptime = round(time.time() - START_TIME, 2)
     request_id = getattr(request.state, "request_id", None)
@@ -67,12 +67,12 @@ async def get_health(request: Request) -> HealthResponse:
     return HealthResponse(success=True, data=data, meta=meta)
 
 
-@router.api_route(
+@router.get(
     "/health/live",
-    methods=["GET", "HEAD"],
     summary="Liveness Probe",
     description="Kubernetes/Container orchestrator liveness probe confirming the FastAPI event loop is responsive.",
 )
+@router.head("/health/live", include_in_schema=False)
 async def get_liveness():
     uptime = round(time.time() - START_TIME, 2)
     return {
@@ -84,12 +84,12 @@ async def get_liveness():
     }
 
 
-@router.api_route(
+@router.get(
     "/health/ready",
-    methods=["GET", "HEAD"],
     summary="Readiness Probe",
     description="Readiness probe confirming that critical downstream dependencies (PostgreSQL database) are accepting requests.",
 )
+@router.head("/health/ready", include_in_schema=False)
 async def get_readiness():
     from fastapi.responses import JSONResponse
     
@@ -129,12 +129,12 @@ async def get_readiness():
     }
 
 
-@router.api_route(
+@router.get(
     "/health/detailed",
-    methods=["GET", "HEAD"],
     summary="Detailed Diagnostic Telemetry",
     description="Comprehensive diagnostic health check with pool status and latency metrics without secrets.",
 )
+@router.head("/health/detailed", include_in_schema=False)
 async def get_detailed_health(request: Request):
     uptime = round(time.time() - START_TIME, 2)
     db_connected = check_db_connection() if settings.DATABASE_URL else False

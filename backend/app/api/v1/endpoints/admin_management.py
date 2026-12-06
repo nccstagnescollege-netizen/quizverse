@@ -92,7 +92,7 @@ async def list_admins(
 
 
 @router.post("/admins", response_model=AdminDetailResponse, status_code=status.HTTP_201_CREATED, summary="Create User Admin")
-@redis_invalidate_after("auth_profile", "admin_accounts", "dashboard")
+@redis_invalidate_after("auth_profile", "admin_accounts", "admin_rbac", "dashboard")
 async def create_admin(
     payload: CreateAdminRequest,
     db: Session = Depends(get_db),
@@ -163,7 +163,7 @@ async def get_admin_detail(
 
 
 @router.put("/admins/{admin_id}", response_model=AdminDetailResponse, summary="Update administrator")
-@redis_invalidate_after("auth_profile", "admin_accounts", "dashboard")
+@redis_invalidate_after("auth_profile", "admin_accounts", "admin_rbac", "dashboard")
 async def update_admin(
     admin_id: uuid.UUID,
     payload: UpdateAdminRequest,
@@ -216,7 +216,7 @@ async def update_admin(
 
 
 @router.post("/admins/{admin_id}/disable", summary="Disable administrator account")
-@redis_invalidate_after("auth_profile", "admin_accounts", "dashboard")
+@redis_invalidate_after("auth_profile", "admin_accounts", "admin_rbac", "dashboard")
 async def disable_admin(
     admin_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -252,7 +252,7 @@ async def disable_admin(
 
 
 @router.post("/admins/{admin_id}/reactivate", summary="Reactivate administrator account")
-@redis_invalidate_after("auth_profile", "admin_accounts", "dashboard")
+@redis_invalidate_after("auth_profile", "admin_accounts", "admin_rbac", "dashboard")
 async def reactivate_admin(
     admin_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -278,7 +278,7 @@ async def reactivate_admin(
 
 
 @router.post("/admins/{admin_id}/revoke-sessions", summary="Revoke all active sessions for admin")
-@redis_invalidate_after("auth_profile", "admin_accounts")
+@redis_invalidate_after("auth_profile", "admin_accounts", "admin_rbac")
 async def revoke_sessions(
     admin_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -289,7 +289,7 @@ async def revoke_sessions(
 
 
 @router.put("/admins/{admin_id}/permissions", summary="Configure granular permission overrides")
-@redis_invalidate_after("auth_profile", "admin_accounts")
+@redis_invalidate_after("auth_profile", "admin_accounts", "admin_rbac")
 async def set_permission_overrides(
     admin_id: uuid.UUID,
     payload: BatchPermissionOverridesRequest,
@@ -337,7 +337,7 @@ async def set_permission_overrides(
 
 
 @router.put("/admins/{admin_id}/quiz-assignments", summary="Assign or update quiz scope for admin")
-@redis_invalidate_after("auth_profile", "admin_accounts", "dashboard", "analytics", "quizzes")
+@redis_invalidate_after("auth_profile", "admin_accounts", "admin_rbac", "dashboard", "analytics", "quizzes")
 async def set_quiz_assignment(
     admin_id: uuid.UUID,
     payload: QuizAssignmentRequest,
@@ -404,7 +404,7 @@ async def list_roles(
 
 
 @router.post("/roles", response_model=RoleResponse, status_code=status.HTTP_201_CREATED, summary="Create custom role")
-@redis_invalidate_after("auth_profile", "admin_accounts")
+@redis_invalidate_after("auth_profile", "admin_accounts", "admin_rbac")
 async def create_custom_role(
     payload: CreateRoleRequest,
     db: Session = Depends(get_db),

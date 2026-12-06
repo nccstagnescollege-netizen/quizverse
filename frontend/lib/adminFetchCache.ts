@@ -11,6 +11,7 @@
 
 interface CacheEntry<T = any> {
   data: T;
+  staleAt: number;
   expiresAt: number;
 }
 
@@ -20,6 +21,7 @@ const MAX_SESSION_BYTES = 120_000; // Guard sessionStorage quota on mobile brows
 
 const responseCache = new Map<string, CacheEntry>();
 const inFlightRequests = new Map<string, Promise<any>>();
+let cacheEpoch = 0;
 
 function getHeaderValue(headers: HeadersInit | undefined, name: string): string {
   if (!headers) return '';
@@ -85,8 +87,15 @@ function writeToSessionStorage<T>(cacheKey: string, entry: CacheEntry<T>): void 
   }
 }
 
-function setBoundedCache<T>(key: string, data: T, ttlMs: number): void {
-  if (ttlMs <= 0) return;
+function setBoundedCache<T>(
+  key: string,
+  data: T,
+  staleTimeMs: number,
+  cacheTimeMs: number
+): void {
+  if (staleTimeMs <= 0 && cacheTimeMs <= 0) return;
+  const now = Date.now();
+  const effectiveCacheMs = Math.max(staleTimeMs, cacheTimeMs);
   if (responseCache.size >= MAX_MEMORY_ENTRIES) {
     const oldestKey = responseCache.keys().next().value;
     if (oldestKey) {
@@ -95,13 +104,24 @@ function setBoundedCache<T>(key: string, data: T, ttlMs: number): void {
   }
   const entry: CacheEntry<T> = {
     data,
-    expiresAt: Date.now() + ttlMs,
+    staleAt: now + Math.max(0, staleTimeMs),
+    expiresAt: now + Math.max(0, effectiveCacheMs),
   };
   responseCache.set(key, entry);
   writeToSessionStorage(key, entry);
 }
 
+function isPayloadUnchanged(prevData: unknown, nextData: unknown): boolean {
+  if (Object.is(prevData, nextData)) return true;
+  try {
+    return JSON.stringify(prevData) === JSON.stringify(nextData);
+  } catch {
+    return false;
+  }
+}
+
 export function invalidateAdminCache(urlSubstring?: string): void {
+  cacheEpoch += 1;
   if (!urlSubstring) {
     responseCache.clear();
     if (typeof window !== 'undefined') {
@@ -136,35 +156,30 @@ export function invalidateAdminCache(urlSubstring?: string): void {
   }
 }
 
-export async function cachedAdminFetchJson<T = any>(
+export interface CachedAdminFetchOptions<T = any> {
+  headers?: HeadersInit;
+  /** Freshness window in milliseconds before background SWR revalidation triggers (default 60_000). */
+  ttlMs?: number;
+  /** Optional explicit stale threshold overriding ttlMs. */
+  staleTimeMs?: number;
+  /** Maximum retention window in milliseconds while stale data can still be served immediately during SWR. */
+  cacheTimeMs?: number;
+  /** Enable background revalidation when cached data is stale but within cacheTimeMs (default true). */
+  staleWhileRevalidate?: boolean;
+  /** Optional callback invoked only when background SWR yields a changed payload. */
+  onRevalidate?: (freshData: T) => void;
+  forceRefresh?: boolean;
+  errorMessage?: string;
+  signal?: AbortSignal;
+}
+
+async function executeNetworkFetch<T>(
   url: string,
-  options: {
-    headers?: HeadersInit;
-    ttlMs?: number;
-    forceRefresh?: boolean;
-    errorMessage?: string;
-    signal?: AbortSignal;
-  } = {}
+  cacheKey: string,
+  options: CachedAdminFetchOptions<T>,
+  staleTimeMs: number,
+  cacheTimeMs: number
 ): Promise<T> {
-  const ttlMs = options.ttlMs ?? 60_000;
-  const cacheKey = buildKey(url, options.headers);
-
-  if (!options.forceRefresh && ttlMs > 0) {
-    const memEntry = responseCache.get(cacheKey);
-    if (memEntry && memEntry.expiresAt > Date.now()) {
-      return memEntry.data as T;
-    }
-    if (memEntry) {
-      responseCache.delete(cacheKey);
-    }
-
-    const sessionEntry = readFromSessionStorage<T>(cacheKey);
-    if (sessionEntry) {
-      responseCache.set(cacheKey, sessionEntry);
-      return sessionEntry.data;
-    }
-  }
-
   if (!options.forceRefresh) {
     const existing = inFlightRequests.get(cacheKey);
     if (existing) {
@@ -172,6 +187,7 @@ export async function cachedAdminFetchJson<T = any>(
     }
   }
 
+  const requestEpoch = cacheEpoch;
   const reqPromise = (async () => {
     const res = await fetch(url, {
       headers: options.headers,
@@ -189,10 +205,14 @@ export async function cachedAdminFetchJson<T = any>(
       throw error;
     }
     const data = (await res.json()) as T;
-    setBoundedCache(cacheKey, data, ttlMs);
+    if (requestEpoch === cacheEpoch && (staleTimeMs > 0 || cacheTimeMs > 0)) {
+      setBoundedCache(cacheKey, data, staleTimeMs, cacheTimeMs);
+    }
     return data;
   })().finally(() => {
-    inFlightRequests.delete(cacheKey);
+    if (inFlightRequests.get(cacheKey) === reqPromise) {
+      inFlightRequests.delete(cacheKey);
+    }
   });
 
   if (!options.forceRefresh) {
@@ -202,17 +222,64 @@ export async function cachedAdminFetchJson<T = any>(
   return reqPromise;
 }
 
+export async function cachedAdminFetchJson<T = any>(
+  url: string,
+  options: CachedAdminFetchOptions<T> = {}
+): Promise<T> {
+  const staleTimeMs = options.staleTimeMs ?? options.ttlMs ?? 60_000;
+  const swrEnabled = options.staleWhileRevalidate ?? true;
+  const cacheTimeMs =
+    options.cacheTimeMs ??
+    (swrEnabled && staleTimeMs > 0
+      ? Math.max(staleTimeMs * 4, Math.min(staleTimeMs + 180_000, 600_000))
+      : staleTimeMs);
+  const cacheKey = buildKey(url, options.headers);
+
+  if (!options.forceRefresh && cacheTimeMs > 0) {
+    const now = Date.now();
+    let entry: CacheEntry<T> | undefined | null = responseCache.get(cacheKey);
+
+    if (entry && entry.expiresAt <= now) {
+      responseCache.delete(cacheKey);
+      entry = null;
+    }
+
+    if (!entry) {
+      const sessionEntry = readFromSessionStorage<T>(cacheKey);
+      if (sessionEntry) {
+        responseCache.set(cacheKey, sessionEntry);
+        entry = sessionEntry;
+      }
+    }
+
+    if (entry && entry.expiresAt > now) {
+      const staleAt = entry.staleAt ?? entry.expiresAt;
+      if (now > staleAt && swrEnabled) {
+        const previousData = entry.data;
+        void executeNetworkFetch<T>(url, cacheKey, options, staleTimeMs, cacheTimeMs)
+          .then((freshData) => {
+            if (options.onRevalidate && !isPayloadUnchanged(previousData, freshData)) {
+              options.onRevalidate(freshData);
+            }
+          })
+          .catch(() => {
+            // Silent background revalidation: preserve already-returned stale data on transient error
+          });
+      }
+      return entry.data as T;
+    }
+  }
+
+  return executeNetworkFetch<T>(url, cacheKey, options, staleTimeMs, cacheTimeMs);
+}
+
 /**
  * Convenience wrapper returning a Response-like `{ ok, status, json }` object so
  * existing `Promise.allSettled([...])` dashboard blocks drop in cleanly.
  */
 export async function cachedAdminFetchLikeResponse<T = any>(
   url: string,
-  options: {
-    headers?: HeadersInit;
-    ttlMs?: number;
-    forceRefresh?: boolean;
-  } = {}
+  options: CachedAdminFetchOptions<T> = {}
 ): Promise<{ ok: boolean; status: number; json: () => Promise<T> }> {
   try {
     const data = await cachedAdminFetchJson<T>(url, options);

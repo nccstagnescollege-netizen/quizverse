@@ -33,6 +33,7 @@ import {
   ResultDetail,
   ResultListResponse,
 } from '@/services/evaluationService';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 
 interface ResultsManagementViewProps {
   isSuperAdmin?: boolean;
@@ -62,6 +63,15 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
   const [isPublishedFilter, setIsPublishedFilter] = useState<string>('all');
   const [isPassedFilter, setIsPassedFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
+  const debouncedDropdownFilters = useDebouncedValue(
+    {
+      quizId: quizIdFilter,
+      isApproved: isApprovedFilter,
+      isPublished: isPublishedFilter,
+      isPassed: isPassedFilter,
+    },
+    350
+  );
 
   // Detail Modal & Override Modal & Batch Confirmation states
   const [selectedResult, setSelectedResult] = useState<ResultDetail | null>(null);
@@ -166,11 +176,20 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
       setLoading(true);
       setError(null);
       const res = await evaluationService.listResults(token, {
-        quiz_id: quizIdFilter || undefined,
+        quiz_id: debouncedDropdownFilters.quizId || undefined,
         search: debouncedSearch || undefined,
-        is_approved: isApprovedFilter === 'all' ? undefined : isApprovedFilter === 'true',
-        is_published: isPublishedFilter === 'all' ? undefined : isPublishedFilter === 'true',
-        is_passed: isPassedFilter === 'all' ? undefined : isPassedFilter === 'true',
+        is_approved:
+          debouncedDropdownFilters.isApproved === 'all'
+            ? undefined
+            : debouncedDropdownFilters.isApproved === 'true',
+        is_published:
+          debouncedDropdownFilters.isPublished === 'all'
+            ? undefined
+            : debouncedDropdownFilters.isPublished === 'true',
+        is_passed:
+          debouncedDropdownFilters.isPassed === 'all'
+            ? undefined
+            : debouncedDropdownFilters.isPassed === 'true',
         page,
         limit: 15,
       });
@@ -196,7 +215,16 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
     } finally {
       setLoading(false);
     }
-  }, [token, authLoading, quizIdFilter, debouncedSearch, isApprovedFilter, isPublishedFilter, isPassedFilter, page]);
+  }, [
+    token,
+    authLoading,
+    debouncedDropdownFilters.quizId,
+    debouncedSearch,
+    debouncedDropdownFilters.isApproved,
+    debouncedDropdownFilters.isPublished,
+    debouncedDropdownFilters.isPassed,
+    page,
+  ]);
 
   useEffect(() => {
     loadResults();

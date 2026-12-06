@@ -80,7 +80,8 @@ def create_application() -> FastAPI:
     # 4. API v1 Routers
     app.include_router(api_router, prefix=settings.API_V1_STR)
 
-    @app.api_route("/", methods=["GET", "HEAD"], tags=["Root"])
+    @app.get("/", tags=["Root"])
+    @app.head("/", tags=["Root"], include_in_schema=False)
     async def root():
         return {
             "name": settings.PROJECT_NAME,

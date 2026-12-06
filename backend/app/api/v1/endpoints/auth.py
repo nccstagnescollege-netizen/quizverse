@@ -17,6 +17,7 @@ from backend.app.services.auth_service import (
     create_access_token,
     create_session,
     revoke_session,
+    invalidate_session_cache,
     check_rate_limit,
     record_failed_attempt,
     clear_failed_attempts,
@@ -148,7 +149,7 @@ async def login(
 
 
 @router.post("/logout", summary="Administrator logout & session invalidation")
-@redis_invalidate_after("auth_profile")
+@redis_invalidate_after("auth_profile", "admin_rbac")
 async def logout(
     request: Request,
     current_admin: Admin = Depends(get_current_admin),
@@ -191,8 +192,14 @@ async def get_me(
     """
     Retrieve authenticated administrator details, including roles and resolved permissions.
     """
-    roles = [r.role_name for r in current_admin.roles] if current_admin.roles else []
-    permissions = sorted(list(get_admin_effective_permissions(db, current_admin)))
+    cached_roles = getattr(current_admin, "_cached_role_names", None)
+    roles = cached_roles if cached_roles is not None else (
+        [r.role_name for r in current_admin.roles] if current_admin.roles else []
+    )
+    cached_perms = getattr(current_admin, "_effective_permissions", None)
+    permissions = sorted(
+        list(cached_perms if cached_perms is not None else get_admin_effective_permissions(db, current_admin))
+    )
 
     return AdminProfileResponse(
         id=current_admin.id,
@@ -212,7 +219,7 @@ async def get_me(
     response_model=ChangePasswordResponse,
     summary="Change current administrator password",
 )
-@redis_invalidate_after("auth_profile")
+@redis_invalidate_after("auth_profile", "admin_rbac")
 async def change_own_password(
     request: Request,
     payload: ChangePasswordRequest,
@@ -224,6 +231,15 @@ async def change_own_password(
     their own password after verifying their current password, revoking other active sessions.
     """
     client_ip = request.client.host if request.client else "unknown"
+
+    if getattr(current_admin, "_from_rbac_cache", False):
+        live_admin = db.query(Admin).filter(Admin.id == current_admin.id).first()
+        if not live_admin:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Administrator account not found.",
+            )
+        current_admin = live_admin
 
     if not current_admin.password_hash:
         raise HTTPException(
@@ -275,6 +291,9 @@ async def change_own_password(
         sess.is_revoked = True
 
     db.commit()
+
+    for sess in other_sessions:
+        invalidate_session_cache(sess.token_jti)
 
     log_audit_event(
         db,
