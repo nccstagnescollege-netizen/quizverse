@@ -558,8 +558,10 @@ export function LiveProctoringMonitor({
         const vid = captureVideoRef.current || videoRef.current;
         if (!vid || vid.readyState < 2 || !vid.videoWidth || !vid.videoHeight) return null;
         const c = canvasRef.current || document.createElement('canvas');
-        c.width = 240;
-        c.height = 180;
+        const targetW = 240;
+        const aspect = vid.videoHeight / vid.videoWidth;
+        c.width = targetW;
+        c.height = Math.max(120, Math.round(targetW * aspect));
         const ctx = c.getContext('2d');
         if (!ctx) return null;
         ctx.drawImage(vid, 0, 0, c.width, c.height);

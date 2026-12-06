@@ -733,14 +733,14 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                             autoPlay
                             playsInline
                             muted={true}
-                            className={`w-full h-full object-cover ${isVideoPlaying ? 'opacity-100' : 'opacity-0'}`}
+                            className={`w-full h-full object-contain ${isVideoPlaying ? 'opacity-100' : 'opacity-0'}`}
                           />
                         )}
                         {!isVideoPlaying && relayFrame && (
                           <img
                             src={relayFrame}
                             alt={`${p.candidate_name} live camera relay`}
-                            className="absolute inset-0 w-full h-full object-cover"
+                            className="absolute inset-0 w-full h-full object-contain"
                           />
                         )}
                         {!isVideoPlaying && !relayFrame && (
@@ -907,7 +907,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]">
             {/* Header */}
-            <div className="flex items-center justify-between p-4 border-b border-border bg-muted/40">
+            <div className="shrink-0 flex items-center justify-between p-4 border-b border-border bg-muted/40">
               <div className="flex items-center space-x-3">
                 <div className="p-2 bg-primary/10 text-primary rounded-lg">
                   <Camera className="w-5 h-5" />
@@ -949,7 +949,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             </div>
 
             {/* Video Viewport */}
-            <div className="relative aspect-video w-full bg-black flex items-center justify-center">
+            <div className="relative flex-1 min-h-[260px] max-h-[65vh] w-full bg-black flex items-center justify-center overflow-hidden">
               {(() => {
                 const enlStream = remoteStreamsRef.current.get(enlargedStudent.peer_id);
                 const enlHasVideo = Boolean(enlStream && enlStream.getVideoTracks().length > 0);
@@ -967,7 +967,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                   );
                 }
                 return (
-                  <div className="relative w-full h-full flex items-center justify-center">
+                  <div className="relative w-full h-full max-h-[65vh] flex items-center justify-center">
                     {enlHasVideo && (
                       <video
                         ref={(el) => {
@@ -994,11 +994,11 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                         autoPlay
                         playsInline
                         muted={true}
-                        className={`w-full h-full object-contain ${enlPlaying ? 'opacity-100' : 'opacity-0'}`}
+                        className={`max-w-full max-h-[65vh] w-full h-full object-contain ${enlPlaying ? 'opacity-100' : 'opacity-0'}`}
                       />
                     )}
                     {!enlPlaying && enlRelay && (
-                      <img src={enlRelay} alt={enlargedStudent.candidate_name} className="w-full h-full object-contain" />
+                      <img src={enlRelay} alt={enlargedStudent.candidate_name} className="max-w-full max-h-[65vh] w-full h-full object-contain" />
                     )}
                     {!enlPlaying && !enlRelay && (
                       <div className="text-center space-y-2 p-6">
@@ -1015,7 +1015,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             </div>
 
             {/* Telemetry Footer */}
-            <div className="p-4 border-t border-border grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+            <div className="shrink-0 p-4 border-t border-border grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
               <div>
                 <span className="text-muted-foreground block">Camera</span>
                 <span className="font-bold text-emerald-500">{enlargedStudent.camera_status}</span>
