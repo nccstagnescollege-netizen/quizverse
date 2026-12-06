@@ -94,6 +94,9 @@ def update_quiz_configuration(
         if hasattr(config, field):
             setattr(config, field, value)
 
+    if "recording_storage_enabled" in update_data and update_data["recording_storage_enabled"] is not None:
+        config.recording_enabled = update_data["recording_storage_enabled"]
+
     # Synchronize key mirror fields on Quiz entity
     if "duration_minutes" in update_data and update_data["duration_minutes"] is not None:
         quiz.duration_minutes = update_data["duration_minutes"]

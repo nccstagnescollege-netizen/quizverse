@@ -131,6 +131,14 @@ class QuizConfigurationBase(BaseModel):
     recording_enabled: bool = False
     recording_retention_days: int = 30
 
+    # Phase 32 - Per-Quiz Webcam & Microphone Recording with Secure Supabase Storage
+    recording_storage_enabled: bool = False
+    webcam_recording_enabled: bool = False
+    microphone_recording_enabled: bool = False
+    recording_quality: str = "standard"
+    allow_invigilator_recording_access: bool = True
+    allow_admin_recording_download: bool = True
+
 
 class QuizConfigurationResponse(QuizConfigurationBase):
     id: uuid.UUID
@@ -263,6 +271,14 @@ class QuizConfigurationUpdateRequest(BaseModel):
     recording_enabled: Optional[bool] = None
     recording_retention_days: Optional[int] = None
 
+    # Phase 32 - Per-Quiz Webcam & Microphone Recording with Secure Supabase Storage
+    recording_storage_enabled: Optional[bool] = None
+    webcam_recording_enabled: Optional[bool] = None
+    microphone_recording_enabled: Optional[bool] = None
+    recording_quality: Optional[str] = None
+    allow_invigilator_recording_access: Optional[bool] = None
+    allow_admin_recording_download: Optional[bool] = None
+
 
 # -------------------------------------------------------------
 # Dedicated Subsection Update Schemas
@@ -385,6 +401,14 @@ class QuizSecurityUpdateRequest(BaseModel):
     human_review_required: bool = True
     recording_enabled: bool = False
     recording_retention_days: int = 30
+
+    # Phase 32 - Per-Quiz Webcam & Microphone Recording with Secure Supabase Storage
+    recording_storage_enabled: bool = False
+    webcam_recording_enabled: bool = False
+    microphone_recording_enabled: bool = False
+    recording_quality: str = "standard"
+    allow_invigilator_recording_access: bool = True
+    allow_admin_recording_download: bool = True
 
 
 # -------------------------------------------------------------

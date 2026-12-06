@@ -435,6 +435,30 @@ export function LiveProctoringMonitor({
 
     let recorder: MediaRecorder | null = null;
     let localSeconds = 0;
+    let uploadTriggered = false;
+    let startRecordingPromise: Promise<void> | null = null;
+    recordedChunksRef.current = [];
+    recordingIdRef.current = null;
+
+    const finalizeAndUpload = async () => {
+      if (uploadTriggered) return;
+      uploadTriggered = true;
+
+      if (startRecordingPromise) {
+        try {
+          await startRecordingPromise;
+        } catch {}
+      }
+
+      const currentRecId = recordingIdRef.current;
+      if (currentRecId && studentToken && recordedChunksRef.current.length > 0) {
+        const chunks = [...recordedChunksRef.current];
+        recordedChunksRef.current = [];
+        const fullBlob = new Blob(chunks, { type: mimeType || 'video/webm' });
+        await recordingService.uploadRecording(studentToken, currentRecId, fullBlob, localSeconds, 0, true);
+        await recordingService.stopRecording(studentToken, { reason: 'submission' });
+      }
+    };
 
     try {
       recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
@@ -446,7 +470,13 @@ export function LiveProctoringMonitor({
         }
       };
 
-      recorder.onstart = async () => {
+      recorder.onstop = () => {
+        finalizeAndUpload().catch((err) => {
+          console.warn('Exam recording upload warning (non-punitive):', err);
+        });
+      };
+
+      recorder.onstart = () => {
         if (!isMounted) return;
         setIsRecording(true);
         recordingTimerRef.current = setInterval(() => {
@@ -454,19 +484,21 @@ export function LiveProctoringMonitor({
           setRecordingDurationSeconds((prev) => prev + 1);
         }, 1000);
 
-        try {
-          const recItem = await recordingService.startRecording(studentToken, {
-            webcam_recorded: Boolean(policy.webcam_recording_enabled),
-            microphone_recorded: Boolean(policy.microphone_recording_enabled),
-            recording_quality: policy.recording_quality || 'standard',
-          });
-          recordingIdRef.current = recItem.id;
-        } catch (e) {
-          console.warn('Candidate startRecording deferred:', e);
-        }
+        startRecordingPromise = (async () => {
+          try {
+            const recItem = await recordingService.startRecording(studentToken, {
+              webcam_recorded: Boolean(policy.webcam_recording_enabled),
+              microphone_recorded: Boolean(policy.microphone_recording_enabled),
+              recording_quality: policy.recording_quality || 'standard',
+            });
+            recordingIdRef.current = recItem?.id || (recItem as any)?.recording_id || null;
+          } catch (e) {
+            console.warn('Candidate startRecording deferred:', e);
+          }
+        })();
       };
 
-      recorder.start(10000);
+      recorder.start(5000);
     } catch (e) {
       console.warn('MediaRecorder initialization failed:', e);
     }
@@ -481,17 +513,10 @@ export function LiveProctoringMonitor({
         try {
           recorder.stop();
         } catch {}
-      }
-
-      const currentRecId = recordingIdRef.current;
-      if (currentRecId && studentToken && recordedChunksRef.current.length > 0) {
-        const fullBlob = new Blob(recordedChunksRef.current, { type: mimeType || 'video/webm' });
-        recordingService
-          .uploadRecording(studentToken, currentRecId, fullBlob, localSeconds, 0, true)
-          .then(() => recordingService.stopRecording(studentToken, { reason: 'submission' }))
-          .catch((err) => {
-            console.warn('Exam recording upload warning (non-punitive):', err);
-          });
+      } else {
+        finalizeAndUpload().catch((err) => {
+          console.warn('Exam recording upload warning (non-punitive):', err);
+        });
       }
       setIsRecording(false);
     };

@@ -136,11 +136,13 @@ def start_exam_recording(
         return {
             "status": "DISABLED",
             "message": "Permanent recording is disabled for this examination.",
+            "id": None,
             "recording_id": None,
         }
 
     return {
         "status": "RECORDING",
+        "id": str(rec.id),
         "recording_id": str(rec.id),
         "bucket_name": rec.bucket_name,
         "retention_expires_at": rec.retention_expires_at.isoformat() if rec.retention_expires_at else None,
@@ -172,11 +174,13 @@ async def upload_recording_media_file(
 
     candidate_id = None
     if raw_token:
-        try:
-            cand_sess = StudentExamService.verify_session_token(raw_token)
-            candidate_id = uuid.UUID(str(cand_sess["student_id"]))
-        except Exception:
-            pass
+        cand_sess = StudentExamService.verify_session_token(raw_token)
+        raw_cand_id = cand_sess.get("student_id") or cand_sess.get("sub")
+        if raw_cand_id:
+            try:
+                candidate_id = uuid.UUID(str(raw_cand_id))
+            except Exception:
+                pass
 
     content = await file.read()
     if not content:

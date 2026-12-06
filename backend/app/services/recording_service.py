@@ -32,6 +32,7 @@ from backend.app.schemas.recording import (
 )
 
 logger = logging.getLogger("quizverse.recording")
+_VERIFIED_BUCKETS: set[str] = set()
 
 
 def _get_supabase_client():
@@ -44,6 +45,28 @@ def _get_supabase_client():
             logger.warning(f"Supabase client initialization warning: {e}")
             return None
     return None
+
+
+def _ensure_recordings_bucket(supabase, bucket_name: str = "quiz-recordings") -> None:
+    """Ensure the private Supabase Storage bucket for exam recordings exists."""
+    if bucket_name in _VERIFIED_BUCKETS:
+        return
+    try:
+        supabase.storage.get_bucket(bucket_name)
+        _VERIFIED_BUCKETS.add(bucket_name)
+        return
+    except Exception:
+        pass
+    try:
+        supabase.storage.create_bucket(bucket_name, options={"public": False})
+        _VERIFIED_BUCKETS.add(bucket_name)
+        logger.info(f"Created private Supabase Storage bucket '{bucket_name}'.")
+    except Exception as create_err:
+        err_text = str(create_err).lower()
+        if "already exists" in err_text or "duplicate" in err_text or "409" in err_text:
+            _VERIFIED_BUCKETS.add(bucket_name)
+        else:
+            logger.warning(f"Could not pre-verify Supabase bucket '{bucket_name}': {create_err}")
 
 
 class RecordingService:
@@ -387,13 +410,26 @@ class RecordingService:
 
         supabase = _get_supabase_client()
         if supabase:
+            bucket_name = recording.bucket_name or "quiz-recordings"
             try:
-                # Upload to private Supabase Storage bucket
-                supabase.storage.from_("quiz-recordings").upload(
-                    path=storage_path,
-                    file=file_bytes,
-                    file_options={"content-type": mime_type, "upsert": "true"},
-                )
+                _ensure_recordings_bucket(supabase, bucket_name)
+                try:
+                    supabase.storage.from_(bucket_name).upload(
+                        path=storage_path,
+                        file=file_bytes,
+                        file_options={"content-type": mime_type, "upsert": "true"},
+                    )
+                except Exception as first_err:
+                    if "bucket" in str(first_err).lower() or "404" in str(first_err):
+                        _VERIFIED_BUCKETS.discard(bucket_name)
+                        _ensure_recordings_bucket(supabase, bucket_name)
+                        supabase.storage.from_(bucket_name).upload(
+                            path=storage_path,
+                            file=file_bytes,
+                            file_options={"content-type": mime_type, "upsert": "true"},
+                        )
+                    else:
+                        raise
             except Exception as e:
                 logger.error(f"Supabase storage upload error: {e}")
                 recording.recording_status = "FAILED"
