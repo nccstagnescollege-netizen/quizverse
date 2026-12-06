@@ -191,26 +191,39 @@ def test_quiz_bundle_and_policy_cached_and_invalidated(db_and_quiz):
         patch.object(exam_cache_service, "cache_set", side_effect=fake_set),
         patch.object(exam_cache_service, "cache_delete", side_effect=fake_del),
     ):
-        # 1. Cold start: landing + instructions populate cache
+        # 1. Cold start: landing populates invitation, quiz bundle (with questions), and security policy in Redis
         details = StudentExamService.get_exam_landing_details(db, str(quiz.id), email=s1.email)
         assert details.total_questions == 1
         assert details.total_sections == 1
 
         bundle_key = f"quiz:bundle:{quiz.id}"
+        sec_key = f"quiz:sec_policy:{quiz.id}"
+        invite_key = exam_cache_service._invitation_meta_key(str(quiz.id))
         assert bundle_key in store
+        assert sec_key in store
+        assert invite_key in store
         cached_q = store[bundle_key]["questions"][0]
         assert "explanation" not in str(cached_q).lower()
         assert "is_correct" not in str(cached_q)
 
         # 2. Subsequent hot paths hit Redis instead of rebuilding from DB
-        with patch.object(
-            exam_cache_service,
-            "build_quiz_bundle_from_db",
-            side_effect=AssertionError("DB rebuild should not run on Redis cache hit"),
+        with (
+            patch.object(
+                exam_cache_service,
+                "build_quiz_bundle_from_db",
+                side_effect=AssertionError("DB rebuild should not run on Redis cache hit"),
+            ),
+            patch(
+                "backend.app.services.student_exam_service._resolve_invitation_or_quiz",
+                side_effect=AssertionError("Invitation SQL resolution should not run on Redis cache hit"),
+            ),
         ):
+            cached_details = StudentExamService.get_exam_landing_details(db, str(quiz.id), email=s2.email)
+            assert cached_details.quiz_title == quiz.title
+            assert cached_details.total_questions == 1
             instr = StudentExamService.get_exam_instructions(db, str(quiz.id))
             assert instr.total_questions == 1
-            assert f"quiz:sec_policy:{quiz.id}" in store
+            assert sec_key in store
 
             start_1 = StudentExamService.start_or_resume_exam(
                 db, str(quiz.id), StudentExamStartRequest(email=s1.email)

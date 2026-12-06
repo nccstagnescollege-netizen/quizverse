@@ -96,12 +96,25 @@ export function DeviceReadinessVerification({
         return;
       }
 
+      const isMobileBrowser =
+        typeof navigator !== 'undefined' &&
+        ((navigator as any).userAgentData?.mobile === true ||
+          /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || ''));
+
       const mediaStream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-          frameRate: { ideal: 15, max: 24 },
-        },
+        video: isMobileBrowser
+          ? {
+              facingMode: 'user',
+              width: { ideal: 480, max: 640 },
+              height: { ideal: 360, max: 480 },
+              frameRate: { ideal: 15, max: 24 },
+            }
+          : {
+              facingMode: 'user',
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+              frameRate: { ideal: 15, max: 24 },
+            },
         audio: {
           echoCancellation: true,
           noiseSuppression: true,

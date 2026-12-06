@@ -286,8 +286,9 @@ def publish_quiz(
 
     db.commit()
     db.refresh(quiz)
-    from backend.app.services.exam_cache_service import invalidate_quiz_cache
+    from backend.app.services.exam_cache_service import invalidate_quiz_cache, warm_quiz_exam_caches
     invalidate_quiz_cache(quiz_id)
+    warm_quiz_exam_caches(db, quiz_id)
 
     return {
         "success": True,

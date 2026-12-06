@@ -14,8 +14,12 @@ from sqlalchemy import func, or_, desc, cast, String
 
 from backend.app.core.config import settings
 from backend.app.services.exam_cache_service import (
+    cache_invitation_meta,
     get_cached_effective_security_policy,
+    get_cached_invitation_meta,
     get_cached_quiz_bundle,
+    parse_cached_datetime,
+    warm_quiz_exam_caches,
 )
 from backend.app.models.base import utc_now
 from backend.app.models.invitation import InvitationLink
@@ -290,6 +294,78 @@ class StudentExamService:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid examination session credentials")
 
     @staticmethod
+    def _resolve_exam_entry(db: Session, token: str, not_found_detail: str = "Invalid invitation token"):
+        """Resolve invitation, cached quiz bundle, metadata, config, and quiz_id via Redis first."""
+        inv = get_cached_invitation_meta(token)
+        bundle = get_cached_quiz_bundle(db, inv.quiz_id) if inv else None
+        if inv and bundle:
+            quiz_meta = bundle["quiz"]
+            cfg_dict = bundle.get("cfg")
+            cfg = SimpleNamespace(**cfg_dict) if isinstance(cfg_dict, dict) else None
+            return inv, bundle, quiz_meta, cfg, uuid.UUID(quiz_meta["id"])
+
+        inv_db = _resolve_invitation_or_quiz(db, token, load_sections=False)
+        if not inv_db or not inv_db.quiz:
+            if token and token.upper().startswith("REG-") and "invitation" in not_found_detail:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Candidate registration code '{token}' was not found. Please verify your registration code or complete exam registration.",
+                )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=not_found_detail)
+
+        if inv_db.is_revoked:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This examination invitation has been revoked")
+
+        quiz_db = inv_db.quiz
+        cache_invitation_meta(token, inv_db)
+        bundle = warm_quiz_exam_caches(db, quiz_db.id) or {}
+        quiz_meta = bundle.get("quiz") or {
+            "id": str(quiz_db.id),
+            "title": quiz_db.title,
+            "status": quiz_db.status,
+            "description": quiz_db.description,
+            "instructions": quiz_db.instructions,
+            "duration_minutes": int(quiz_db.duration_minutes or 60),
+            "total_marks": float(quiz_db.total_marks or 0.0),
+            "subject_name": quiz_db.subject.subject_name if quiz_db.subject else None,
+        }
+        cfg_dict = bundle.get("cfg")
+        cfg = SimpleNamespace(**cfg_dict) if isinstance(cfg_dict, dict) else quiz_db.configuration
+        return inv_db, bundle, quiz_meta, cfg, quiz_db.id
+
+    @staticmethod
+    def _find_participant_by_reg_code(
+        db: Session, quiz_id_val: uuid.UUID, registration_code: str
+    ) -> Tuple[Optional[QuizParticipant], Optional[Student]]:
+        """Look up a registered participant by REG-XXXX code or UUID using prefix match first."""
+        code_clean = registration_code.strip().upper()
+        pure_code = code_clean.replace("REG-", "").strip().lower()
+        if pure_code:
+            matched = db.query(QuizParticipant).options(
+                joinedload(QuizParticipant.student).joinedload(Student.profile)
+            ).filter(
+                QuizParticipant.quiz_id == quiz_id_val,
+                cast(QuizParticipant.id, String).ilike(f"{pure_code}%"),
+            ).first()
+            if matched:
+                return matched, matched.student
+
+        all_parts = db.query(QuizParticipant).options(
+            joinedload(QuizParticipant.student).joinedload(Student.profile)
+        ).filter(QuizParticipant.quiz_id == quiz_id_val).all()
+        for p in all_parts:
+            p_hex = str(p.id).replace("-", "").lower()
+            p_str = str(p.id).lower()
+            expected_code = f"REG-{str(p.id)[:8].upper()}"
+            if (
+                expected_code == code_clean
+                or str(p.id).upper() == code_clean
+                or (pure_code and (p_str.startswith(pure_code) or p_hex.startswith(pure_code)))
+            ):
+                return p, p.student
+        return None, None
+
+    @staticmethod
     def get_exam_landing_details(
         db: Session,
         token: str,
@@ -300,43 +376,35 @@ class StudentExamService:
         Public / candidate entrypoint:
         Fetches examination metadata, verifies invitation and schedule eligibility,
         and determines allowed actions based on registration and attempt status.
+        Preloads quiz metadata, sections, sanitized questions, and security policy in Redis.
         """
         if not registration_code and token and token.upper().startswith("REG-"):
             registration_code = token.upper()
 
-        inv = _resolve_invitation_or_quiz(db, token, load_sections=False)
-
-        if not inv:
-            if token and token.upper().startswith("REG-"):
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail=f"Candidate registration code '{token}' was not found. Please verify your registration code or complete exam registration."
-                )
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid examination invitation token")
-
+        now = datetime.now(timezone.utc)
+        inv, bundle, quiz_meta, cfg, quiz_id_val = StudentExamService._resolve_exam_entry(
+            db, token, not_found_detail="Invalid examination invitation token"
+        )
         if inv.is_revoked:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This examination invitation has been revoked")
 
-        quiz = inv.quiz
-        if not quiz or quiz.status not in ["published", "scheduled"]:
+        if quiz_meta.get("status") not in ["published", "scheduled", "in_progress"]:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This examination is currently not open")
 
-        cfg = quiz.configuration
-        now = datetime.now(timezone.utc)
-
-        # Calculate availability status
+        # Calculate availability status from cached schedule timestamps
         availability_status = "available"
+        start_t = parse_cached_datetime(getattr(cfg, "start_time", None)) if cfg else None
+        end_t = parse_cached_datetime(getattr(cfg, "end_time", None)) if cfg else None
+        grace_mins = int(getattr(cfg, "grace_period_minutes", 5) or 0) if cfg else 5
         if inv.expires_at and _ensure_utc(inv.expires_at) < now:
             availability_status = "expired"
-        elif cfg and cfg.start_time and _ensure_utc(cfg.start_time) > now:
+        elif start_t and start_t > now:
             availability_status = "scheduled"
-        elif cfg and cfg.end_time:
-            end_limit = _ensure_utc(cfg.end_time) + timedelta(minutes=cfg.grace_period_minutes)
+        elif end_t:
+            end_limit = end_t + timedelta(minutes=grace_mins)
             if now > end_limit:
                 availability_status = "expired"
 
-        # Calculate counts from cached quiz bundle (avoids eager-loading sections -> questions on every hit)
-        bundle = get_cached_quiz_bundle(db, quiz.id) or {}
         sections_data = bundle.get("sections") or []
         questions_data = bundle.get("questions") or []
         total_questions = (
@@ -345,40 +413,22 @@ class StudentExamService:
             else len(questions_data)
         )
 
-        # Registration requirements
-        requires_registration = bool(cfg.registration_required if cfg else False) or (inv.invitation_type != "general")
+        requires_registration = bool(getattr(cfg, "registration_required", False) if cfg else False) or (inv.invitation_type != "general")
 
-        # Resolve candidate if registration_code or email provided
         participant: Optional[QuizParticipant] = None
         student: Optional[Student] = None
 
         if registration_code:
-            code_clean = registration_code.strip().upper()
-            pure_code = code_clean.replace("REG-", "").strip().lower()
-            # Match by participant id prefix or full id
-            all_parts = db.query(QuizParticipant).options(
-                joinedload(QuizParticipant.student).joinedload(Student.profile)
-            ).filter(QuizParticipant.quiz_id == quiz.id).all()
-            for p in all_parts:
-                p_hex = str(p.id).replace("-", "").lower()
-                p_str = str(p.id).lower()
-                expected_code = f"REG-{str(p.id)[:8].upper()}"
-                if (
-                    expected_code == code_clean
-                    or str(p.id).upper() == code_clean
-                    or p_str.startswith(pure_code)
-                    or p_hex.startswith(pure_code)
-                ):
-                    participant = p
-                    student = p.student
-                    break
+            participant, student = StudentExamService._find_participant_by_reg_code(
+                db, quiz_id_val, registration_code
+            )
         elif email:
             student = db.query(Student).options(joinedload(Student.profile)).filter(
                 func.lower(Student.email) == email.strip().lower()
             ).first()
             if student:
                 participant = db.query(QuizParticipant).filter(
-                    QuizParticipant.quiz_id == quiz.id,
+                    QuizParticipant.quiz_id == quiz_id_val,
                     QuizParticipant.student_id == student.id,
                 ).first()
 
@@ -394,7 +444,7 @@ class StudentExamService:
 
         if student:
             existing_attempts = db.query(ExaminationAttempt).filter(
-                ExaminationAttempt.quiz_id == quiz.id,
+                ExaminationAttempt.quiz_id == quiz_id_val,
                 ExaminationAttempt.student_id == student.id,
             ).order_by(ExaminationAttempt.attempt_number.desc()).all()
 
@@ -447,17 +497,17 @@ class StudentExamService:
             }
 
         return StudentExamLandingResponse(
-            quiz_id=quiz.id,
-            quiz_title=quiz.title,
-            subject_name=quiz.subject.subject_name if quiz.subject else None,
-            description=quiz.description,
-            instructions=quiz.instructions,
-            total_marks=float(quiz.total_marks or 0.0),
+            quiz_id=quiz_id_val,
+            quiz_title=quiz_meta.get("title") or "Examination",
+            subject_name=quiz_meta.get("subject_name"),
+            description=quiz_meta.get("description"),
+            instructions=quiz_meta.get("instructions"),
+            total_marks=float(quiz_meta.get("total_marks") or 0.0),
             total_questions=total_questions,
             total_sections=len(sections_data),
-            duration_minutes=quiz.duration_minutes or 60,
-            start_time=_ensure_utc(cfg.start_time) if cfg else None,
-            end_time=_ensure_utc(cfg.end_time) if cfg else None,
+            duration_minutes=int(quiz_meta.get("duration_minutes") or 60),
+            start_time=start_t,
+            end_time=end_t,
             timezone=inv.timezone,
             max_attempts=max_attempts,
             attempts_used=attempts_used,
@@ -502,18 +552,11 @@ class StudentExamService:
     def get_exam_instructions(db: Session, token: str) -> StudentExamInstructionsResponse:
         """
         Retrieves detailed instructions, rules, section breakdown, and selection guidelines
-        configured for the examination.
+        configured for the examination (from Redis when warm).
         """
-        inv = _resolve_invitation_or_quiz(db, token, load_sections=False)
-
-        if not inv or not inv.quiz:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid invitation token")
-
-        quiz = inv.quiz
-        bundle = get_cached_quiz_bundle(db, quiz.id) or {}
-        quiz_meta = bundle.get("quiz") or {}
-        cfg_dict = bundle.get("cfg")
-        cfg = SimpleNamespace(**cfg_dict) if isinstance(cfg_dict, dict) else quiz.configuration
+        _, bundle, quiz_meta, cfg, quiz_id_val = StudentExamService._resolve_exam_entry(
+            db, token, not_found_detail="Invalid invitation token"
+        )
         sections = bundle.get("sections") or []
         questions_data = bundle.get("questions") or []
 
@@ -552,7 +595,7 @@ class StudentExamService:
             if not cfg.allow_answer_change:
                 rules.append("Answers cannot be modified once selected.")
 
-        sec_policy = get_cached_effective_security_policy(db, quiz.id)
+        sec_policy = get_cached_effective_security_policy(db, quiz_id_val)
         sec_notice = {
             "track_tab_switch": sec_policy.track_tab_switch,
             "track_focus_loss": sec_policy.track_focus_loss,
@@ -577,14 +620,14 @@ class StudentExamService:
         )
 
         return StudentExamInstructionsResponse(
-            quiz_title=quiz_meta.get("title") or quiz.title,
-            subject_name=quiz_meta.get("subject_name") if "subject_name" in quiz_meta else (quiz.subject.subject_name if quiz.subject else None),
-            duration_minutes=int(quiz_meta.get("duration_minutes") or quiz.duration_minutes or 60),
-            total_marks=float(quiz_meta.get("total_marks") if "total_marks" in quiz_meta else (quiz.total_marks or 0.0)),
+            quiz_title=quiz_meta.get("title") or "Examination",
+            subject_name=quiz_meta.get("subject_name"),
+            duration_minutes=int(quiz_meta.get("duration_minutes") or 60),
+            total_marks=float(quiz_meta.get("total_marks") or 0.0),
             total_questions=total_questions_count,
             total_sections=len(sections),
             max_attempts=cfg.max_attempts if cfg else 1,
-            instructions=quiz_meta.get("instructions") if "instructions" in quiz_meta else quiz.instructions,
+            instructions=quiz_meta.get("instructions"),
             sections_summary=sections_summary,
             rules=rules,
             selection_rules_notice=" | ".join(selection_rules_notices) if selection_rules_notices else None,
@@ -615,23 +658,22 @@ class StudentExamService:
         if not req.registration_code and token and token.upper().startswith("REG-"):
             req.registration_code = token.upper()
 
-        inv = _resolve_invitation_or_quiz(db, token, load_sections=False)
-
-        if not inv or not inv.quiz:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid invitation token")
-
+        inv, bundle, quiz_meta, cfg, quiz_id_val = StudentExamService._resolve_exam_entry(
+            db, token, not_found_detail="Invalid invitation token"
+        )
         if inv.is_revoked:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invitation link has been revoked")
 
-        quiz = inv.quiz
-        cfg = quiz.configuration
         now = datetime.now(timezone.utc)
 
         # Schedule check
-        if cfg and cfg.start_time and _ensure_utc(cfg.start_time) > now:
+        start_t = parse_cached_datetime(getattr(cfg, "start_time", None)) if cfg else None
+        end_t = parse_cached_datetime(getattr(cfg, "end_time", None)) if cfg else None
+        grace_mins = int(getattr(cfg, "grace_period_minutes", 5) or 0) if cfg else 5
+        if start_t and start_t > now:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Examination has not started yet")
-        if cfg and cfg.end_time:
-            end_limit = _ensure_utc(cfg.end_time) + timedelta(minutes=cfg.grace_period_minutes)
+        if end_t:
+            end_limit = end_t + timedelta(minutes=grace_mins)
             if now > end_limit:
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Examination window has closed")
 
@@ -640,23 +682,16 @@ class StudentExamService:
         student: Optional[Student] = None
 
         if req.registration_code:
-            code_clean = req.registration_code.strip().upper()
-            all_parts = db.query(QuizParticipant).options(
-                joinedload(QuizParticipant.student).joinedload(Student.profile)
-            ).filter(QuizParticipant.quiz_id == quiz.id).all()
-            for p in all_parts:
-                expected_code = f"REG-{str(p.id)[:8].upper()}"
-                if expected_code == code_clean or str(p.id).upper() == code_clean:
-                    participant = p
-                    student = p.student
-                    break
+            participant, student = StudentExamService._find_participant_by_reg_code(
+                db, quiz_id_val, req.registration_code
+            )
         elif req.email:
             student = db.query(Student).options(joinedload(Student.profile)).filter(
                 func.lower(Student.email) == req.email.strip().lower()
             ).first()
             if student:
                 participant = db.query(QuizParticipant).filter(
-                    QuizParticipant.quiz_id == quiz.id,
+                    QuizParticipant.quiz_id == quiz_id_val,
                     QuizParticipant.student_id == student.id,
                 ).first()
         elif req.student_identifier:
@@ -666,7 +701,7 @@ class StudentExamService:
             if prof:
                 student = prof.student
                 participant = db.query(QuizParticipant).filter(
-                    QuizParticipant.quiz_id == quiz.id,
+                    QuizParticipant.quiz_id == quiz_id_val,
                     QuizParticipant.student_id == student.id,
                 ).first()
 
@@ -689,7 +724,7 @@ class StudentExamService:
 
         # Check for active in-progress attempt to resume
         active_attempt = db.query(ExaminationAttempt).filter(
-            ExaminationAttempt.quiz_id == quiz.id,
+            ExaminationAttempt.quiz_id == quiz_id_val,
             ExaminationAttempt.student_id == student.id,
             ExaminationAttempt.status == "in_progress",
         ).first()
@@ -702,7 +737,7 @@ class StudentExamService:
                 session_token = StudentExamService._create_session_token(
                     student_id=student.id,
                     attempt_id=active_attempt.id,
-                    quiz_id=quiz.id,
+                    quiz_id=quiz_id_val,
                     expires_at=act_deadline,
                     session_id=session_id,
                 )
@@ -733,7 +768,7 @@ class StudentExamService:
                 return StudentExamStartResponse(
                     attempt_id=active_attempt.id,
                     session_token=session_token,
-                    quiz_id=quiz.id,
+                    quiz_id=quiz_id_val,
                     student_name=student.full_name,
                     student_identifier=student.profile.student_identifier if student.profile else None,
                     attempt_number=active_attempt.attempt_number,
@@ -749,7 +784,7 @@ class StudentExamService:
         # Check maximum attempts
         max_attempts = cfg.max_attempts if cfg else 1
         past_attempts_count = db.query(func.count(ExaminationAttempt.id)).filter(
-            ExaminationAttempt.quiz_id == quiz.id,
+            ExaminationAttempt.quiz_id == quiz_id_val,
             ExaminationAttempt.student_id == student.id,
         ).scalar() or 0
 
@@ -760,23 +795,21 @@ class StudentExamService:
             )
 
         # Calculate expiration deadline
-        duration_mins = quiz.duration_minutes or 60
+        duration_mins = int(quiz_meta.get("duration_minutes") or 60)
         duration_seconds = duration_mins * 60
         expires_at = now + timedelta(seconds=duration_seconds)
-        if cfg and cfg.end_time:
-            end_limit = _ensure_utc(cfg.end_time) + timedelta(minutes=cfg.grace_period_minutes)
+        if end_t:
+            end_limit = end_t + timedelta(minutes=grace_mins)
             if expires_at > end_limit:
                 expires_at = end_limit
 
-        # Resolve published quiz version & questions via shared Redis cache
-        bundle = get_cached_quiz_bundle(db, quiz.id) or {}
         latest_pub_id_str = bundle.get("latest_published_version_id")
         pub_version_id = uuid.UUID(latest_pub_id_str) if latest_pub_id_str else None
 
         session_id = uuid.uuid4()
 
         # Phase 14 Question and Option Randomization Engine (using cached quiz bundle)
-        policy = get_cached_effective_security_policy(db, quiz.id)
+        policy = get_cached_effective_security_policy(db, quiz_id_val)
         seed_hex = secrets.token_hex(16)
         pres_order = None
 
@@ -819,7 +852,7 @@ class StudentExamService:
             }
 
         new_attempt = ExaminationAttempt(
-            quiz_id=quiz.id,
+            quiz_id=quiz_id_val,
             student_id=student.id,
             attempt_number=past_attempts_count + 1,
             status="in_progress",
@@ -873,7 +906,7 @@ class StudentExamService:
         session_token = StudentExamService._create_session_token(
             student_id=student.id,
             attempt_id=new_attempt.id,
-            quiz_id=quiz.id,
+            quiz_id=quiz_id_val,
             expires_at=_ensure_utc(new_attempt.expires_at),
             session_id=session_id,
         )
@@ -882,7 +915,7 @@ class StudentExamService:
         return StudentExamStartResponse(
             attempt_id=new_attempt.id,
             session_token=session_token,
-            quiz_id=quiz.id,
+            quiz_id=quiz_id_val,
             student_name=student.full_name,
             student_identifier=student.profile.student_identifier if student.profile else None,
             attempt_number=new_attempt.attempt_number,

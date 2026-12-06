@@ -11,6 +11,7 @@ Strict invariants:
 """
 
 from datetime import datetime, timezone
+import hashlib
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 import uuid
@@ -24,6 +25,7 @@ from backend.app.models.security_audit import ExaminationSecurityPolicy
 
 QUIZ_BUNDLE_CACHE_TTL_SECONDS = 600  # 10 minutes
 SECURITY_POLICY_CACHE_TTL_SECONDS = 600  # 10 minutes
+INVITATION_CACHE_TTL_SECONDS = 300  # 5 minutes
 
 
 def _quiz_bundle_key(quiz_id: uuid.UUID) -> str:
@@ -32,6 +34,15 @@ def _quiz_bundle_key(quiz_id: uuid.UUID) -> str:
 
 def _security_policy_key(quiz_id: Optional[uuid.UUID]) -> str:
     return f"quiz:sec_policy:{quiz_id}" if quiz_id else "quiz:sec_policy:default"
+
+
+def _invitation_meta_key(token: str) -> str:
+    digest = hashlib.sha256(str(token).strip().encode("utf-8")).hexdigest()
+    return f"quiz:invite:{digest}"
+
+
+def _quiz_invite_tokens_key(quiz_id: uuid.UUID) -> str:
+    return f"quiz:invite_tokens:{quiz_id}"
 
 
 def parse_cached_datetime(value: Optional[Any]) -> Optional[datetime]:
@@ -234,6 +245,48 @@ def build_quiz_bundle_from_db(db: Session, quiz_id: uuid.UUID) -> Optional[Dict[
     }
 
 
+def get_cached_invitation_meta(token: str) -> Optional[SimpleNamespace]:
+    """Return cached invitation metadata (id, quiz_id, type, timezone, expires_at) from Redis."""
+    if not token or not str(token).strip():
+        return None
+    cached = cache_get(_invitation_meta_key(token))
+    if not isinstance(cached, dict) or not cached.get("quiz_id"):
+        return None
+    return SimpleNamespace(
+        id=uuid.UUID(cached["id"]),
+        quiz_id=uuid.UUID(cached["quiz_id"]),
+        invitation_type=cached.get("invitation_type") or "general",
+        timezone=cached.get("timezone"),
+        expires_at=parse_cached_datetime(cached.get("expires_at")),
+        is_revoked=bool(cached.get("is_revoked", False)),
+    )
+
+
+def cache_invitation_meta(token: str, inv: Any) -> None:
+    """Store lightweight invitation -> quiz_id metadata in Redis for fast landing & instructions."""
+    if not token or not str(token).strip() or not inv or getattr(inv, "is_revoked", False):
+        return
+    try:
+        key = _invitation_meta_key(token)
+        payload = {
+            "id": str(inv.id),
+            "quiz_id": str(inv.quiz_id),
+            "invitation_type": getattr(inv, "invitation_type", None) or "general",
+            "timezone": getattr(inv, "timezone", None),
+            "expires_at": inv.expires_at.isoformat() if getattr(inv, "expires_at", None) else None,
+            "is_revoked": bool(getattr(inv, "is_revoked", False)),
+        }
+        if cache_set(key, payload, ttl_seconds=INVITATION_CACHE_TTL_SECONDS):
+            idx_key = _quiz_invite_tokens_key(inv.quiz_id)
+            existing = cache_get(idx_key)
+            keys = list(existing) if isinstance(existing, list) else []
+            if key not in keys:
+                keys = (keys + [key])[-25:]
+                cache_set(idx_key, keys, ttl_seconds=INVITATION_CACHE_TTL_SECONDS)
+    except Exception as e:
+        logger.debug(f"Invitation cache write skipped: {e}")
+
+
 def get_cached_quiz_bundle(db: Session, quiz_id: uuid.UUID) -> Optional[Dict[str, Any]]:
     """Return cached quiz bundle from Upstash Redis or populate it cleanly from PostgreSQL."""
     key = _quiz_bundle_key(quiz_id)
@@ -242,8 +295,18 @@ def get_cached_quiz_bundle(db: Session, quiz_id: uuid.UUID) -> Optional[Dict[str
         return cached
 
     bundle = build_quiz_bundle_from_db(db, quiz_id)
-    if bundle and bundle["quiz"].get("status") in ("published", "scheduled"):
+    if bundle and bundle["quiz"].get("status") in ("published", "scheduled", "in_progress"):
         cache_set(key, bundle, ttl_seconds=QUIZ_BUNDLE_CACHE_TTL_SECONDS)
+    return bundle
+
+
+def warm_quiz_exam_caches(db: Session, quiz_id: uuid.UUID) -> Optional[Dict[str, Any]]:
+    """Preload sanitized quiz bundle (metadata, config, sections, questions) & security policy into Redis."""
+    bundle = get_cached_quiz_bundle(db, quiz_id)
+    try:
+        get_cached_effective_security_policy(db, quiz_id)
+    except Exception as e:
+        logger.debug(f"Security policy prewarm skipped for {quiz_id}: {e}")
     return bundle
 
 
@@ -284,12 +347,19 @@ def get_cached_effective_security_policy(db: Session, quiz_id: Optional[uuid.UUI
 
 
 def invalidate_quiz_cache(quiz_id: Optional[uuid.UUID]) -> None:
-    """Evict cached quiz bundle (and any quiz-specific security policy override) after admin writes."""
+    """Evict cached quiz bundle, security policy override, and invitation entries after admin writes."""
     if not quiz_id:
         return
     try:
         cache_delete(_quiz_bundle_key(quiz_id))
         cache_delete(_security_policy_key(quiz_id))
+        idx_key = _quiz_invite_tokens_key(quiz_id)
+        invite_keys = cache_get(idx_key)
+        if isinstance(invite_keys, list):
+            for ik in invite_keys:
+                if isinstance(ik, str):
+                    cache_delete(ik)
+        cache_delete(idx_key)
     except Exception as e:
         logger.debug(f"Quiz cache invalidation skipped for {quiz_id}: {e}")
 
