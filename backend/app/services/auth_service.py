@@ -1,10 +1,11 @@
+import hashlib
 import uuid
 import time
 from typing import Optional, Dict, Any, Tuple
 from datetime import datetime, timedelta, timezone
 import bcrypt
 import jwt
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
 from sqlalchemy.orm import Session
 from sqlalchemy import select, update
 from backend.app.core.config import settings
@@ -24,10 +25,81 @@ def invalidate_session_cache(token_jti: Optional[str]) -> None:
     cache_delete(f"qv:sess_active:{token_jti}")
     cache_delete(f"qv:sess_touch:{token_jti}")
 
-# In-memory brute force protection tracking: {key: [timestamp1, timestamp2, ...]}
+# In-memory fallback rate-limit stores (used only when Redis is unconfigured/unreachable)
 _FAILED_ATTEMPTS: Dict[str, list] = {}
+_PUBLIC_RATE_LIMITS: Dict[str, list] = {}
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_WINDOW_SECONDS = 900  # 15 minutes
+
+
+def get_client_ip(request: Optional[Request]) -> str:
+    """Resolve real client IP behind Render / reverse proxies (X-Forwarded-For first hop)."""
+    if request is None:
+        return "unknown"
+    forwarded_for = request.headers.get("x-forwarded-for") if hasattr(request, "headers") else None
+    if forwarded_for:
+        first_hop = forwarded_for.split(",")[0].strip()
+        if first_hop:
+            return first_hop
+    real_ip = request.headers.get("x-real-ip") if hasattr(request, "headers") else None
+    if real_ip and real_ip.strip():
+        return real_ip.strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _rate_limit_redis_key(scope: str, key: str) -> str:
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]
+    return f"qv:rl:{scope}:{digest}"
+
+
+def _incr_redis_counter(redis_key: str, window_seconds: int) -> Optional[int]:
+    """Increment a fixed-window counter in Redis with TTL safety, or return None on fallback."""
+    client = get_redis_client()
+    if not client:
+        return None
+    try:
+        count = int(client.incr(redis_key))
+        if count == 1 or client.ttl(redis_key) == -1:
+            client.expire(redis_key, window_seconds)
+        return count
+    except Exception as e:
+        logger.debug(f"Redis rate-limit counter fallback for '{redis_key}': {e}")
+        return None
+
+
+def enforce_public_rate_limit(
+    scope: str,
+    identifier: str,
+    max_requests: int = 30,
+    window_seconds: int = 60,
+    detail: str = "Too many requests. Please slow down and try again shortly.",
+) -> None:
+    """
+    Shared fixed-window rate limiter backed by Upstash Redis (falling back to RAM if unconfigured).
+    Raises HTTP 429 Too Many Requests when threshold is exceeded.
+    """
+    rkey = _rate_limit_redis_key(scope, identifier)
+    count = _incr_redis_counter(rkey, window_seconds)
+    if count is not None:
+        if count > max_requests:
+            logger.warning(f"Public rate limit exceeded for scope [{scope}] identifier [{identifier}].")
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=detail,
+            )
+        return
+
+    now = time.time()
+    mem_key = f"{scope}:{identifier}"
+    hits = [t for t in _PUBLIC_RATE_LIMITS.get(mem_key, []) if now - t < window_seconds]
+    hits.append(now)
+    _PUBLIC_RATE_LIMITS[mem_key] = hits
+    if len(hits) > max_requests:
+        logger.warning(f"Public rate limit exceeded (memory fallback) for scope [{scope}].")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=detail,
+        )
 
 
 def hash_password(password: str) -> str:
@@ -48,11 +120,28 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 def check_rate_limit(key: str) -> None:
     """
     Check if an IP or email is currently rate-limited due to excessive failed attempts.
-    Raises HTTP 429 Too Many Requests if threshold is breached.
+    Reads persistent counters from Upstash Redis (surviving Render restarts/wake-ups),
+    with automatic in-memory fallback when Redis is unconfigured.
     """
+    rkey = _rate_limit_redis_key("login", key)
+    client = get_redis_client()
+    if client:
+        try:
+            raw = client.get(rkey)
+            if raw is not None and int(raw) >= MAX_FAILED_ATTEMPTS:
+                logger.warning(f"Redis rate limit triggered for key [{key}]. Too many failed login attempts.")
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Too many failed login attempts. Account temporarily locked for 15 minutes. Please try again later.",
+                )
+            return
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.debug(f"Redis check_rate_limit fallback for key [{key}]: {e}")
+
     now = time.time()
     attempts = _FAILED_ATTEMPTS.get(key, [])
-    # Filter attempts within window
     valid_attempts = [t for t in attempts if now - t < LOCKOUT_WINDOW_SECONDS]
     _FAILED_ATTEMPTS[key] = valid_attempts
 
@@ -65,7 +154,11 @@ def check_rate_limit(key: str) -> None:
 
 
 def record_failed_attempt(key: str) -> None:
-    """Record a failed login attempt for rate limiting."""
+    """Record a failed login attempt in Redis (or in-memory fallback) for brute-force lockout."""
+    rkey = _rate_limit_redis_key("login", key)
+    if _incr_redis_counter(rkey, LOCKOUT_WINDOW_SECONDS) is not None:
+        return
+
     now = time.time()
     if key not in _FAILED_ATTEMPTS:
         _FAILED_ATTEMPTS[key] = []
@@ -73,7 +166,9 @@ def record_failed_attempt(key: str) -> None:
 
 
 def clear_failed_attempts(key: str) -> None:
-    """Clear failed attempts upon successful login."""
+    """Clear failed attempts in Redis and memory upon successful login."""
+    rkey = _rate_limit_redis_key("login", key)
+    cache_delete(rkey)
     if key in _FAILED_ATTEMPTS:
         del _FAILED_ATTEMPTS[key]
 

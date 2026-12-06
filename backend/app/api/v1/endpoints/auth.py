@@ -22,6 +22,7 @@ from backend.app.services.auth_service import (
     record_failed_attempt,
     clear_failed_attempts,
     decode_token,
+    get_client_ip,
 )
 from backend.app.services.rbac_service import get_current_admin, get_admin_effective_permissions
 from backend.app.services.audit_service import log_audit_event
@@ -41,7 +42,7 @@ async def login(
     Authenticate an administrator with email and password.
     Enforces brute-force rate-limiting, session tracking, and audit logging.
     """
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     rate_limit_key = f"{client_ip}:{payload.email.lower()}"
 
     # 1. Rate Limiting Check
@@ -160,7 +161,7 @@ async def logout(
     """
     auth_header = request.headers.get("authorization", "")
     token = auth_header.replace("Bearer ", "").strip()
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
 
     try:
         payload = decode_token(token)
@@ -230,7 +231,7 @@ async def change_own_password(
     Allows any authenticated administrator (User Admin or Super Admin) to update
     their own password after verifying their current password, revoking other active sessions.
     """
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
 
     if getattr(current_admin, "_from_rbac_cache", False):
         live_admin = db.query(Admin).filter(Admin.id == current_admin.id).first()
