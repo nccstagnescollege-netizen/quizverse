@@ -525,10 +525,12 @@ export function LiveProctoringMonitor({
     const pendingIceMap = new Map<string, RTCIceCandidateInit[]>();
     const activeInvigilatorPeers = new Set<string>();
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
     let pollSignalsFn: (() => Promise<void>) | null = null;
     let isPolling = false;
     let needsRepoll = false;
     let lastRelayFrameSentAt = 0;
+    let lastHandshakeActivityAt = Date.now();
 
     const getIceServers = (): RTCIceServer[] => {
       try {
@@ -639,11 +641,16 @@ export function LiveProctoringMonitor({
         };
 
         pc.oniceconnectionstatechange = () => {
-          if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
-            peerConnectionsRef.current.delete(targetPeerId);
+          if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed' || pc.iceConnectionState === 'disconnected') {
+            lastHandshakeActivityAt = Date.now();
+            if (pc.iceConnectionState !== 'disconnected') {
+              peerConnectionsRef.current.delete(targetPeerId);
+            }
+            scheduleSignalFlush(200);
           }
         };
 
+        lastHandshakeActivityAt = Date.now();
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
         outgoingWebRTCSignalsRef.current.push({
@@ -721,8 +728,10 @@ export function LiveProctoringMonitor({
             const sender = sig.sender_peer_id;
             if (!sender) continue;
             if (sig.type === 'join' && sig.metadata?.role === 'invigilator') {
+              lastHandshakeActivityAt = Date.now();
               await createOfferForPeer(sender);
             } else if (sig.type === 'answer' && sig.sdp) {
+              lastHandshakeActivityAt = Date.now();
               const pc = peerConnectionsRef.current.get(sender);
               if (pc && pc.signalingState !== 'stable') {
                 await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: sig.sdp }));
@@ -755,22 +764,49 @@ export function LiveProctoringMonitor({
         }
       };
 
+      const getNextPollDelayMs = (): number => {
+        if (outgoingWebRTCSignalsRef.current.length > 0) return 1500;
+        const pcs = Array.from(peerConnectionsRef.current.values());
+        const anyChecking = pcs.some(
+          (pc) => pc.iceConnectionState === 'new' || pc.iceConnectionState === 'checking',
+        );
+        const anyConnected = pcs.some(
+          (pc) => pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed',
+        );
+        if (anyChecking || (!anyConnected && activeInvigilatorPeers.size > 0 && Date.now() - lastHandshakeActivityAt < 12000)) {
+          return 1500;
+        }
+        return 10000;
+      };
+
+      const scheduleNextAdaptivePoll = () => {
+        if (!isMounted) return;
+        if (pollTimer) clearTimeout(pollTimer);
+        pollTimer = setTimeout(async () => {
+          await pollSignals();
+          scheduleNextAdaptivePoll();
+        }, getNextPollDelayMs());
+      };
+
       pollSignalsFn = pollSignals;
       await pollSignals();
-      const timer = setInterval(pollSignals, 1500);
-      return timer;
+      scheduleNextAdaptivePoll();
+      return () => {
+        if (pollTimer) clearTimeout(pollTimer);
+      };
     };
 
-    let intervalTimer: NodeJS.Timeout | undefined;
-    startMediaSessionAndSignalLoop().then((t) => {
-      if (isMounted) intervalTimer = t;
-      else if (t) clearInterval(t);
+    let stopAdaptivePoll: (() => void) | undefined;
+    startMediaSessionAndSignalLoop().then((stopFn) => {
+      if (isMounted) stopAdaptivePoll = stopFn;
+      else if (stopFn) stopFn();
     });
 
     return () => {
       isMounted = false;
       if (flushTimer) clearTimeout(flushTimer);
-      if (intervalTimer) clearInterval(intervalTimer);
+      if (pollTimer) clearTimeout(pollTimer);
+      if (stopAdaptivePoll) stopAdaptivePoll();
       peerConnectionsRef.current.forEach((pc) => pc.close());
       peerConnectionsRef.current.clear();
     };

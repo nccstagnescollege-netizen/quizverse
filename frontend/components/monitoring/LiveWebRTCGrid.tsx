@@ -55,9 +55,12 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(false);
   const [audioUpdating, setAudioUpdating] = useState<boolean>(false);
 
-  // Enlargement Modal State
+  // Enlargement & Pagination State
   const [enlargedStudent, setEnlargedStudent] = useState<MediaParticipantSessionItem | null>(null);
   const [enlargedZoom, setEnlargedZoom] = useState<number>(1);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(8);
+  const visiblePeerIdsRef = useRef<Set<string>>(new Set());
 
   // Two-Way Communication Modal State
   const [commTargetStudent, setCommTargetStudent] = useState<MediaParticipantSessionItem | null>(null);
@@ -82,8 +85,8 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   const localPeerIdRef = useRef<string>(`admin-peer-${Math.random().toString(36).substring(2, 9)}`);
   const sessionTokenRef = useRef<string | null>(null);
   const audioOutputRef = useRef<HTMLAudioElement | null>(null);
-  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  const signalIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const signalIntervalRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 1. Initialize invigilator media session
   const initInvigilatorSession = useCallback(async () => {
@@ -256,14 +259,16 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       if (data.active_audio_listening_student_id) {
         setActiveListeningStudentId(data.active_audio_listening_student_id);
       }
-      // Request WebRTC offer from any live student peer without an established/connecting stream
+      // Request WebRTC offers ONLY for students visible on the current page (plus active audio/enlarged)
       if (sessionTokenRef.current) {
         const nowMs = Date.now();
         for (const p of list) {
-          const existingPc = p.peer_id ? peerConnectionsRef.current.get(p.peer_id) : undefined;
+          if (!p.peer_id || !visiblePeerIdsRef.current.has(p.peer_id)) {
+            continue;
+          }
+          const existingPc = peerConnectionsRef.current.get(p.peer_id);
           const pcBroken = !existingPc || existingPc.iceConnectionState === 'failed' || existingPc.iceConnectionState === 'closed';
           if (
-            p.peer_id &&
             !p.peer_id.startsWith('attempt-') &&
             (p.stream_status === 'LIVE' || p.camera_status === 'Connected' || p.microphone_status === 'Connected') &&
             !remoteStreamsRef.current.has(p.peer_id) &&
@@ -292,24 +297,41 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   }, [token, quizId, exchangeInvigilatorSignals]);
 
   useEffect(() => {
+    let active = true;
     initInvigilatorSession().then(() => {
-      exchangeInvigilatorSignals();
+      if (active) exchangeInvigilatorSignals();
     });
     fetchFeed();
 
-    // Poll telemetry every 4 seconds
+    // Poll telemetry feed every 5 seconds
     pollIntervalRef.current = setInterval(() => {
       fetchFeed();
-    }, 4000);
+    }, 5000);
 
-    // Poll WebRTC signaling every 1.5 seconds for fast handshake
-    signalIntervalRef.current = setInterval(() => {
-      exchangeInvigilatorSignals();
-    }, 1500);
+    // Adaptive WebRTC signaling: fast 1.5s while visible peers are connecting, 10s steady state
+    const getMonitorSignalDelayMs = (): number => {
+      if (outgoingSignalsRef.current.length > 0) return 1500;
+      const visiblePeers = Array.from(visiblePeerIdsRef.current);
+      const anyHandshaking = visiblePeers.some((pid) => {
+        const pc = peerConnectionsRef.current.get(pid);
+        return !pc || pc.iceConnectionState === 'new' || pc.iceConnectionState === 'checking';
+      });
+      return anyHandshaking ? 1500 : 10000;
+    };
+
+    const scheduleSignalTick = () => {
+      if (!active) return;
+      signalIntervalRef.current = setTimeout(async () => {
+        await exchangeInvigilatorSignals();
+        scheduleSignalTick();
+      }, getMonitorSignalDelayMs());
+    };
+    scheduleSignalTick();
 
     return () => {
+      active = false;
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
-      if (signalIntervalRef.current) clearInterval(signalIntervalRef.current);
+      if (signalIntervalRef.current) clearTimeout(signalIntervalRef.current);
       if (flushSignalTimerRef.current) clearTimeout(flushSignalTimerRef.current);
       // Clean up peer connections
       peerConnectionsRef.current.forEach((pc) => pc.close());
@@ -459,6 +481,79 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       return bPinned - aPinned;
     });
 
+  const totalFiltered = filteredParticipants.length;
+  const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(totalFiltered / pageSize)) : 1;
+  const safePage = Math.min(currentPage, totalPages);
+  const visibleParticipants =
+    pageSize > 0
+      ? filteredParticipants.slice((safePage - 1) * pageSize, safePage * pageSize)
+      : filteredParticipants;
+
+  // Reset to page 1 when filters/search shrink the list below current page
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(1);
+    }
+  }, [currentPage, totalPages]);
+
+  // Keep visiblePeerIdsRef synced and close off-page WebRTC streams so browser decodes only visible page
+  useEffect(() => {
+    const nextVisible = new Set<string>();
+    for (const p of visibleParticipants) {
+      if (p.peer_id && !p.peer_id.startsWith('attempt-')) {
+        nextVisible.add(p.peer_id);
+      }
+    }
+    if (enlargedStudent?.peer_id && !enlargedStudent.peer_id.startsWith('attempt-')) {
+      nextVisible.add(enlargedStudent.peer_id);
+    }
+    if (activeListeningStudentId) {
+      const target = participants.find(
+        (p) => (p.candidate_id && p.candidate_id === activeListeningStudentId) || p.id === activeListeningStudentId,
+      );
+      if (target?.peer_id && !target.peer_id.startsWith('attempt-')) {
+        nextVisible.add(target.peer_id);
+      }
+    }
+    visiblePeerIdsRef.current = nextVisible;
+
+    // Tear down off-page WebRTC peer connections so client CPU/bandwidth stays bounded
+    Array.from(peerConnectionsRef.current.keys()).forEach((pid) => {
+      if (!nextVisible.has(pid)) {
+        try {
+          peerConnectionsRef.current.get(pid)?.close();
+        } catch {}
+        peerConnectionsRef.current.delete(pid);
+        remoteStreamsRef.current.delete(pid);
+        videoReadyPeersRef.current.delete(pid);
+        iceStatesRef.current.delete(pid);
+        lastJoinProbeRef.current.delete(pid);
+      }
+    });
+
+    // Prompt visible peers without a stream yet to send an offer promptly
+    if (sessionTokenRef.current) {
+      const nowMs = Date.now();
+      let queued = false;
+      nextVisible.forEach((pid) => {
+        if (!remoteStreamsRef.current.has(pid) && !peerConnectionsRef.current.has(pid)) {
+          const lastProbe = lastJoinProbeRef.current.get(pid) || 0;
+          if (nowMs - lastProbe > 8000) {
+            lastJoinProbeRef.current.set(pid, nowMs);
+            outgoingSignalsRef.current.push({
+              type: 'join',
+              sender_peer_id: localPeerIdRef.current,
+              target_peer_id: pid,
+              metadata: { role: 'invigilator' },
+            });
+            queued = true;
+          }
+        }
+      });
+      if (queued) exchangeInvigilatorSignals();
+    }
+  }, [visibleParticipants, enlargedStudent, activeListeningStudentId, participants, exchangeInvigilatorSignals]);
+
   const activeStudentListeningObj = participants.find(
     (p) => (p.candidate_id && p.candidate_id === activeListeningStudentId) || p.id === activeListeningStudentId
   );
@@ -604,7 +699,10 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
               type="text"
               placeholder="Search student by name or email..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
               className="w-full pl-9 pr-3 py-2 text-xs bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             />
           </div>
@@ -612,7 +710,10 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
           <div className="relative">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setCurrentPage(1);
+              }}
               className="pl-3 pr-8 py-2 text-xs bg-background border border-border rounded-lg text-foreground appearance-none cursor-pointer"
             >
               <option value="ALL">All Statuses</option>
@@ -624,15 +725,32 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => fetchFeed(true)}
-          disabled={refreshing}
-          className="px-3.5 py-2 text-xs font-semibold text-foreground bg-secondary hover:bg-secondary/80 rounded-lg border border-border transition-colors flex items-center justify-center space-x-1.5 self-end sm:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-          <span>Refresh Live Grid</span>
-        </button>
+        <div className="flex items-center space-x-2 self-end sm:self-auto">
+          <select
+            value={pageSize}
+            onChange={(e) => {
+              setPageSize(Number(e.target.value));
+              setCurrentPage(1);
+            }}
+            title="Live video streams per page"
+            className="px-2.5 py-2 text-xs bg-background border border-border rounded-lg text-foreground cursor-pointer"
+          >
+            <option value={8}>8 Streams / Page</option>
+            <option value={12}>12 Streams / Page</option>
+            <option value={16}>16 Streams / Page</option>
+            <option value={0}>All Streams ({totalFiltered})</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => fetchFeed(true)}
+            disabled={refreshing}
+            className="px-3.5 py-2 text-xs font-semibold text-foreground bg-secondary hover:bg-secondary/80 rounded-lg border border-border transition-colors flex items-center justify-center space-x-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>Refresh Live Grid</span>
+          </button>
+        </div>
       </div>
 
       {/* Error Banner */}
@@ -672,8 +790,9 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
           )}
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredParticipants.map((p) => {
+          {visibleParticipants.map((p) => {
             const isPinned = pinnedIds.has(p.id);
             const isListening = activeListeningStudentId === (p.candidate_id || p.id);
             const hasDeviceAlert = p.camera_status !== 'Connected' || p.microphone_status !== 'Connected';
@@ -905,6 +1024,41 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             );
           })}
         </div>
+
+        {/* Grid Pagination Controls */}
+        {pageSize > 0 && totalPages > 1 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 px-1 text-xs">
+            <span className="text-muted-foreground">
+              Showing{' '}
+              <span className="font-semibold text-foreground">
+                {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, totalFiltered)}
+              </span>{' '}
+              of <span className="font-semibold text-foreground">{totalFiltered}</span> students (live video streams only for active page)
+            </span>
+            <div className="flex items-center space-x-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-lg border border-border bg-secondary text-foreground font-semibold hover:bg-secondary/80 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Previous
+              </button>
+              <span className="px-2.5 py-1 rounded bg-muted font-mono font-semibold text-foreground">
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1.5 rounded-lg border border-border bg-secondary text-foreground font-semibold hover:bg-secondary/80 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
+        </>
       )}
 
       {/* ------------------------------------------------------------- */}

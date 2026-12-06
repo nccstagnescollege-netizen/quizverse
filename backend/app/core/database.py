@@ -71,13 +71,15 @@ SessionLocal = None
 if settings.DATABASE_URL:
     try:
         db_url = sanitize_database_url(settings.DATABASE_URL)
+        is_transaction_pooler = "pooler.supabase.com" in db_url or ":6543/" in db_url
 
         engine = create_engine(
             db_url,
             pool_pre_ping=True,  # Detect and discard dead connections automatically
             pool_recycle=300,    # Recycle connections after 5 minutes
-            pool_size=5,         # Modest pool size for free tier
-            max_overflow=10,     # Allow burst headroom
+            pool_size=10 if is_transaction_pooler else 5,
+            max_overflow=20 if is_transaction_pooler else 10,
+            pool_timeout=15,
             connect_args={"connect_timeout": 10},
             echo=False,
         )
