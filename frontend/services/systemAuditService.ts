@@ -109,7 +109,7 @@ export const systemAuditService = {
   async getSummary(token: string, forceRefresh = false): Promise<AuditDashboardSummary> {
     return cachedAdminFetchJson<AuditDashboardSummary>(`${API_BASE_URL}/system/audit/summary`, {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 600_000,
+      ttlMs: 120_000,
       forceRefresh,
       errorMessage: 'Failed to fetch audit summary',
     });
@@ -145,7 +145,7 @@ export const systemAuditService = {
 
     return cachedAdminFetchJson<AuditFindingItem[]>(url.toString(), {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 600_000,
+      ttlMs: 120_000,
       errorMessage: 'Failed to load findings',
     });
   },

@@ -147,7 +147,7 @@ export default function SuperAdminAdminsPage() {
         `${API_BASE}/admin-management/admins`,
         {
           headers: { Authorization: `Bearer ${token}` },
-          ttlMs: 120_000,
+          ttlMs: 60_000,
           forceRefresh,
           errorMessage: 'Failed to load administrators',
         }
@@ -391,7 +391,7 @@ export default function SuperAdminAdminsPage() {
         `${API_BASE}/admin-management/permissions`,
         {
           headers: { Authorization: `Bearer ${token}` },
-          ttlMs: 600_000,
+          ttlMs: 300_000,
           errorMessage: 'Failed to load permissions',
         }
       );

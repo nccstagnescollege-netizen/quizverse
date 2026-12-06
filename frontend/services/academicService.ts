@@ -167,7 +167,7 @@ async function fetchWithAuth<T>(
   if (method === 'GET') {
     return cachedAdminFetchJson<T>(fullUrl, {
       headers,
-      ttlMs: 300_000, // 5 minutes client cache (with SWR + 15 min backend Redis) for academic structure reads
+      ttlMs: 180_000, // 3 minutes client cache (with SWR + 15 min backend Redis) for academic structure reads
     });
   }
 

@@ -123,7 +123,7 @@ export default function SuperAdminDashboardPage() {
     try {
       const data = await cachedAdminFetchJson<OverviewStats>(`${API_BASE}/super-admin/dashboard/overview`, {
         headers: authHeaders(),
-        ttlMs: 120_000,
+        ttlMs: 60_000,
         forceRefresh,
         errorMessage: 'Failed to retrieve overview statistics',
       });
@@ -152,15 +152,15 @@ export default function SuperAdminDashboardPage() {
         actRes,
         recentRes,
       ] = await Promise.allSettled([
-        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/quiz-trends?period=${quizPeriod}`, { headers, ttlMs: 120_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/student-trends?period=${studentPeriod}`, { headers, ttlMs: 120_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/examination-statistics?period=${examPeriod}`, { headers, ttlMs: 120_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/examination-completion`, { headers, ttlMs: 120_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/score-distribution`, { headers, ttlMs: 120_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/question-distribution`, { headers, ttlMs: 240_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/quiz-status-distribution`, { headers, ttlMs: 120_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/admin-activity`, { headers, ttlMs: 120_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/recent-activity`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/quiz-trends?period=${quizPeriod}`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/student-trends?period=${studentPeriod}`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/examination-statistics?period=${examPeriod}`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/examination-completion`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/score-distribution`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/question-distribution`, { headers, ttlMs: 120_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/quiz-status-distribution`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/admin-activity`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/recent-activity`, { headers, ttlMs: 30_000, forceRefresh }),
       ]);
 
       if (quizRes.status === 'fulfilled' && quizRes.value.ok) setQuizTrends(await quizRes.value.json());

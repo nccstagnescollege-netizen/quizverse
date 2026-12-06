@@ -169,7 +169,7 @@ export const deploymentService = {
   async listBackups(token: string, forceRefresh = false): Promise<SystemBackupItem[]> {
     return cachedAdminFetchJson<SystemBackupItem[]>(`${API_BASE_URL}/system/deployment/backups`, {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 180_000,
+      ttlMs: 120_000,
       forceRefresh,
       errorMessage: 'Failed to fetch backup list',
     });
@@ -292,7 +292,7 @@ export const deploymentService = {
   async getRunbooks(token: string, forceRefresh = false): Promise<DisasterRecoveryRunbookItem[]> {
     return cachedAdminFetchJson<DisasterRecoveryRunbookItem[]>(`${API_BASE_URL}/system/deployment/runbooks`, {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 600_000,
+      ttlMs: 300_000,
       forceRefresh,
       errorMessage: 'Failed to fetch runbooks',
     });
@@ -301,7 +301,7 @@ export const deploymentService = {
   async getDrills(token: string, forceRefresh = false): Promise<DisasterRecoveryDrillItem[]> {
     return cachedAdminFetchJson<DisasterRecoveryDrillItem[]>(`${API_BASE_URL}/system/deployment/dr-drills`, {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 180_000,
+      ttlMs: 120_000,
       forceRefresh,
       errorMessage: 'Failed to fetch drills history',
     });
