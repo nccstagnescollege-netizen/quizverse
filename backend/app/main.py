@@ -37,10 +37,10 @@ async def lifespan(app: FastAPI):
     # Attempt server-side super admin bootstrap and schema migrations if database is accessible
     try:
         from backend.app.core.database import SessionLocal
-        from backend.app.services.bootstrap_service import run_all_schema_migrations
+        from backend.app.services.startup_migration_guard import run_startup_migrations_if_needed
         if SessionLocal:
             with SessionLocal() as db:
-                migration_summary = run_all_schema_migrations(db)
+                migration_summary = run_startup_migrations_if_needed(db)
                 logger.info(f"Database bootstrap & schema migrations completed: {migration_summary}")
     except Exception as e:
         logger.warning(f"Database bootstrap deferred or skipped: {e}")

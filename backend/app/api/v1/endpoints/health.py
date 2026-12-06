@@ -168,14 +168,14 @@ async def get_detailed_health(request: Request):
 )
 async def run_db_migrations(request: Request):
     from backend.app.core.database import SessionLocal
-    from backend.app.services.bootstrap_service import run_all_schema_migrations
+    from backend.app.services.startup_migration_guard import run_startup_migrations_if_needed
 
     if not SessionLocal:
         return {"success": False, "error": "Database not configured"}
 
     try:
         with SessionLocal() as db:
-            results = run_all_schema_migrations(db)
+            results = run_startup_migrations_if_needed(db, force=True)
         return {
             "success": True,
             "migrations": results,
