@@ -54,6 +54,30 @@ export function DeviceReadinessVerification({
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animFrameRef = useRef<number | null>(null);
   const hasConsentedRef = useRef<boolean>(false);
+  const streamRef = useRef<MediaStream | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+
+  const stopAllMediaTracks = useCallback(() => {
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {}
+      });
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+      audioContextRef.current.close().catch(() => {});
+    }
+    setStream(null);
+  }, []);
 
   // Initialize camera and microphone media capture
   const startMediaCheck = useCallback(async () => {
@@ -61,17 +85,7 @@ export function DeviceReadinessVerification({
     setErrorMessage(null);
 
     // Stop existing stream if any
-    if (stream) {
-      stream.getTracks().forEach((t) => t.stop());
-      setStream(null);
-    }
-    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-      try {
-        await audioContextRef.current.close();
-      } catch (e) {
-        // ignore
-      }
-    }
+    stopAllMediaTracks();
 
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -95,6 +109,12 @@ export function DeviceReadinessVerification({
         },
       });
 
+      if (!isMountedRef.current) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+
+      streamRef.current = mediaStream;
       setStream(mediaStream);
 
       // Verify Video Track
@@ -197,7 +217,7 @@ export function DeviceReadinessVerification({
     } finally {
       setIsVerifying(false);
     }
-  }, [stream]);
+  }, [stopAllMediaTracks]);
 
   // Attach stream to video tag
   useEffect(() => {
@@ -206,17 +226,16 @@ export function DeviceReadinessVerification({
     }
   }, [stream]);
 
-  // Initial check on mount
+  // Initial check on mount & guaranteed cleanup of all tracks on unmount
   useEffect(() => {
+    isMountedRef.current = true;
     startMediaCheck();
 
     return () => {
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-        audioContextRef.current.close().catch(() => {});
-      }
+      isMountedRef.current = false;
+      stopAllMediaTracks();
     };
-  }, []);
+  }, [startMediaCheck, stopAllMediaTracks]);
 
   const handleConfirmReady = async () => {
     if (cameraStatus !== 'READY' || microphoneStatus !== 'READY' || !stream) {
@@ -243,6 +262,8 @@ export function DeviceReadinessVerification({
       camera: cameraLabel,
       microphone: microphoneLabel,
     });
+    // Release verification stream once confirmed so it never leaks past landing page
+    stopAllMediaTracks();
   };
 
   const isReadyToEnter = cameraStatus === 'READY' && microphoneStatus === 'READY' && consentAcknowledged && !isVerifying;

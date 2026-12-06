@@ -99,11 +99,78 @@ export function LiveProctoringMonitor({
   // References
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const loopIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const pendingSignalsRef = useRef<ProctoringSignal[]>([]);
   const consecutiveAbsentRef = useRef<number>(0);
+
+  const stopAllMediaHardware = useCallback((notifyOffline = true) => {
+    if (loopIntervalRef.current) {
+      clearInterval(loopIntervalRef.current);
+      loopIntervalRef.current = null;
+    }
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {}
+    }
+    peerConnectionsRef.current.forEach((pc) => {
+      try {
+        pc.getSenders().forEach((s) => {
+          try {
+            s.track?.stop();
+          } catch {}
+        });
+        pc.close();
+      } catch {}
+    });
+    peerConnectionsRef.current.clear();
+
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {}
+      });
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+      audioContextRef.current.close().catch(() => {});
+    }
+    setStream(null);
+    setCameraActive(false);
+    setMicActive(false);
+
+    if (notifyOffline && mediaSessionTokenRef.current) {
+      const tok = mediaSessionTokenRef.current;
+      mediaSessionTokenRef.current = null;
+      monitoringService
+        .reportMediaEvent(tok, {
+          event_type: 'CAMERA_DISCONNECTED',
+          new_status: 'Disconnected',
+          details: { reason: 'examination_finished' },
+          severity: 'info',
+        })
+        .catch(() => {});
+      monitoringService
+        .reportMediaEvent(tok, {
+          event_type: 'MICROPHONE_DISCONNECTED',
+          new_status: 'Disconnected',
+          details: { reason: 'examination_finished' },
+          severity: 'info',
+        })
+        .catch(() => {});
+    }
+  }, []);
 
   // Phase 31 Live WebRTC Streaming Refs
   const mediaSessionTokenRef = useRef<string | null>(null);
@@ -195,6 +262,7 @@ export function LiveProctoringMonitor({
           return;
         }
         activeStream = media;
+        streamRef.current = media;
         setStream(media);
 
         const videoTracks = media.getVideoTracks();
@@ -321,16 +389,24 @@ export function LiveProctoringMonitor({
 
     startMedia();
 
+    const handleStopEvent = () => stopAllMediaHardware(true);
+    window.addEventListener('pagehide', handleStopEvent);
+    window.addEventListener('qv:stop-exam-media', handleStopEvent);
+
     return () => {
       isMounted = false;
+      window.removeEventListener('pagehide', handleStopEvent);
+      window.removeEventListener('qv:stop-exam-media', handleStopEvent);
       if (activeStream) {
-        activeStream.getTracks().forEach((t) => t.stop());
+        activeStream.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {}
+        });
       }
-      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-        audioContextRef.current.close().catch(() => {});
-      }
+      stopAllMediaHardware(true);
     };
-  }, [attemptId, webcamRequired, micRequired, isAccommodated]);
+  }, [attemptId, webcamRequired, micRequired, isAccommodated, stopAllMediaHardware]);
 
   // 2.1. Phase 32: Candidate Stream Recording & Private Storage
   useEffect(() => {

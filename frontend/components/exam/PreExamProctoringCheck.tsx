@@ -55,6 +55,30 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const checkIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+
+  const stopStream = () => {
+    if (checkIntervalRef.current) {
+      clearInterval(checkIntervalRef.current);
+      checkIntervalRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {}
+      });
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
+      audioContextRef.current.close().catch(() => {});
+    }
+    setStream(null);
+  };
 
   // 1. Initial Permission Check
   useEffect(() => {
@@ -80,6 +104,11 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
       };
 
       const mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+      if (!isMountedRef.current) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = mediaStream;
       setStream(mediaStream);
 
       // Extract device names
@@ -155,15 +184,12 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
 
   // Clean up streams on unmount
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
-      if (stream) {
-        stream.getTracks().forEach((t) => t.stop());
-      }
-      if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-        audioContextRef.current.close().catch(() => {});
-      }
+      isMountedRef.current = false;
+      stopStream();
     };
-  }, [stream]);
+  }, []);
 
   const canProceed =
     accommodationGranted ||
@@ -172,6 +198,7 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
       consentGiven);
 
   const handleFinish = () => {
+    stopStream();
     onCompleted({
       camera_status: cameraStatus,
       microphone_status: microphoneStatus,

@@ -79,6 +79,7 @@ export default function ExamAttemptPage() {
 
   // Authoritative Server Countdown Timer
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
+  const [examConcluded, setExamConcluded] = useState<boolean>(false);
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   // Time spent per question tracking
@@ -346,6 +347,10 @@ export default function ExamAttemptPage() {
       });
 
       if (recoveryRes.recovery_status === 'EXPIRED') {
+        setExamConcluded(true);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('qv:stop-exam-media'));
+        }
         router.replace(`/exam/${token}/result`);
         return;
       }
@@ -642,6 +647,10 @@ export default function ExamAttemptPage() {
   }, [remainingSeconds]);
 
   const handleTimeExpired = async () => {
+    setExamConcluded(true);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('qv:stop-exam-media'));
+    }
     if (!attemptDetail || !sessionToken) return;
     try {
       await studentExamService.submitAttempt(attemptDetail.attempt_id, sessionToken);
@@ -1583,7 +1592,7 @@ export default function ExamAttemptPage() {
       )}
 
       {/* Phase 26 & Phase 32: Advanced AI-Assisted Live Proctoring & Stream Recording */}
-      {attemptDetail?.attempt_id && attemptDetail.proctoring_policy && (
+      {attemptDetail?.attempt_id && attemptDetail.proctoring_policy && !examConcluded && (
         <LiveProctoringMonitor
           attemptId={attemptDetail.attempt_id}
           quizId={attemptDetail.quiz_id}
