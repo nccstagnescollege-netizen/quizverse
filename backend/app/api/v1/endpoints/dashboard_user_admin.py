@@ -50,7 +50,7 @@ def _get_scoped_quiz_ids_condition(db: Session, admin: Admin):
 
 
 @router.get("/overview", response_model=UserAdminOverviewStats)
-@redis_cached_route("dashboard", ttl_seconds=60, scope="admin")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="admin")
 def get_user_admin_overview(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(get_current_admin),
@@ -124,7 +124,7 @@ def get_user_admin_overview(
 
 
 @router.get("/quiz-trends", response_model=List[TrendDataPoint])
-@redis_cached_route("dashboard", ttl_seconds=60, scope="admin")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="admin")
 def get_user_admin_quiz_trends(
     period: str = Query("daily", pattern="^(daily|weekly|monthly)$"),
     db: Session = Depends(get_db),
@@ -154,7 +154,7 @@ def get_user_admin_quiz_trends(
 
 
 @router.get("/student-trends", response_model=List[ExamParticipationPoint])
-@redis_cached_route("dashboard", ttl_seconds=60, scope="admin")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="admin")
 def get_user_admin_student_trends(
     period: str = Query("daily", pattern="^(daily|weekly|monthly)$"),
     quiz_id: Optional[uuid.UUID] = None,
@@ -205,7 +205,7 @@ def get_user_admin_student_trends(
 
 
 @router.get("/examination-statistics", response_model=ExamCompletionBreakdown)
-@redis_cached_route("dashboard", ttl_seconds=60, scope="admin")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="admin")
 def get_user_admin_examination_statistics(
     quiz_id: Optional[uuid.UUID] = None,
     db: Session = Depends(get_db),
@@ -240,7 +240,7 @@ def get_user_admin_examination_statistics(
 
 
 @router.get("/score-distribution", response_model=List[ScoreDistributionBucket])
-@redis_cached_route("dashboard", ttl_seconds=60, scope="admin")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="admin")
 def get_user_admin_score_distribution(
     quiz_id: Optional[uuid.UUID] = None,
     db: Session = Depends(get_db),
@@ -297,7 +297,7 @@ def get_user_admin_score_distribution(
 
 
 @router.get("/quiz-performance", response_model=List[UserAdminQuizPerformanceItem])
-@redis_cached_route("dashboard", ttl_seconds=60, scope="admin")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="admin")
 def get_user_admin_quiz_performance(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(get_current_admin),
@@ -340,7 +340,7 @@ def get_user_admin_quiz_performance(
 
 
 @router.get("/question-difficulty", response_model=List[DifficultyDistributionItem])
-@redis_cached_route("dashboard", ttl_seconds=120, scope="admin")
+@redis_cached_route("dashboard", ttl_seconds=300, scope="admin")
 def get_user_admin_question_difficulty(
     quiz_id: Optional[uuid.UUID] = None,
     db: Session = Depends(get_db),
@@ -382,7 +382,7 @@ def get_user_admin_question_difficulty(
 
 
 @router.get("/recent-activity", response_model=List[RecentActivityItem])
-@redis_cached_route("dashboard", ttl_seconds=30, scope="admin")
+@redis_cached_route("dashboard", ttl_seconds=60, scope="admin")
 def get_user_admin_recent_activity(
     limit: int = Query(15, ge=1, le=50),
     db: Session = Depends(get_db),

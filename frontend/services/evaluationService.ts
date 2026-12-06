@@ -389,7 +389,7 @@ export const evaluationService = {
 
     return cachedAdminFetchJson<GradingRubric[]>(`${API_BASE_URL}/grading/rubrics${qs}`, {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 180_000,
+      ttlMs: 300_000,
       errorMessage: 'Failed to list rubrics',
     });
   },
@@ -506,7 +506,7 @@ export const evaluationService = {
 
     return cachedAdminFetchJson<ResultListResponse>(`${API_BASE_URL}/results${qs}`, {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 60_000,
+      ttlMs: 120_000,
       errorMessage: 'Failed to list results',
     });
   },
@@ -514,7 +514,7 @@ export const evaluationService = {
   async getResultDetail(token: string, resultId: string): Promise<ResultDetail> {
     return cachedAdminFetchJson<ResultDetail>(`${API_BASE_URL}/results/${resultId}`, {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 60_000,
+      ttlMs: 120_000,
       errorMessage: 'Failed to fetch result detail',
     });
   },

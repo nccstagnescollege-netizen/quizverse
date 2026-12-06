@@ -78,7 +78,7 @@ def _format_admin_detail(db: Session, admin: Admin) -> AdminDetailResponse:
 
 
 @router.get("/admins", response_model=AdminListResponse, summary="List administrators")
-@redis_cached_route("admin_accounts", ttl_seconds=60, scope="global")
+@redis_cached_route("admin_accounts", ttl_seconds=120, scope="global")
 async def list_admins(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_super_admin),
@@ -150,7 +150,7 @@ async def create_admin(
 
 
 @router.get("/admins/{admin_id}", response_model=AdminDetailResponse, summary="Get administrator details")
-@redis_cached_route("admin_accounts", ttl_seconds=60, scope="global")
+@redis_cached_route("admin_accounts", ttl_seconds=120, scope="global")
 async def get_admin_detail(
     admin_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -390,7 +390,7 @@ async def set_quiz_assignment(
 
 
 @router.get("/roles", response_model=List[RoleResponse], summary="List available roles")
-@redis_cached_route("auth_profile", ttl_seconds=300, scope="global")
+@redis_cached_route("auth_profile", ttl_seconds=900, scope="global")
 async def list_roles(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_super_admin),
@@ -443,7 +443,7 @@ async def create_custom_role(
 
 
 @router.get("/permissions", response_model=List[PermissionResponse], summary="List platform permissions")
-@redis_cached_route("auth_profile", ttl_seconds=300, scope="global")
+@redis_cached_route("auth_profile", ttl_seconds=900, scope="global")
 async def list_permissions(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_super_admin),

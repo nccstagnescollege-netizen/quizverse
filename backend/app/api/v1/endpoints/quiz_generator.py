@@ -39,7 +39,7 @@ router = APIRouter()
 
 
 @router.get("/academic-options", response_model=Dict[str, Any])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 def api_get_academic_options(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -52,7 +52,7 @@ def api_get_academic_options(
 
 
 @router.get("/syllabus-hierarchy/{subject_id}", response_model=Dict[str, Any])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 def api_get_syllabus_hierarchy(
     subject_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -92,7 +92,7 @@ def api_generate_question_paper(
 
 
 @router.get("/sessions", response_model=List[Dict[str, Any]])
-@redis_cached_route("quiz_generator", ttl_seconds=60, scope="admin")
+@redis_cached_route("quiz_generator", ttl_seconds=180, scope="admin")
 def api_list_generation_sessions(
     limit: int = Query(50, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -105,7 +105,7 @@ def api_list_generation_sessions(
 
 
 @router.get("/sessions/{generation_id}", response_model=GenerationSessionResponse)
-@redis_cached_route("quiz_generator", ttl_seconds=60, scope="admin")
+@redis_cached_route("quiz_generator", ttl_seconds=180, scope="admin")
 def api_get_generation_session(
     generation_id: uuid.UUID,
     db: Session = Depends(get_db),

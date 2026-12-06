@@ -280,7 +280,7 @@ function analyticsGet<T>(
   path: string,
   token: string,
   errorMessage: string,
-  ttlMs: number = 90_000
+  ttlMs: number = 180_000
 ): Promise<T> {
   return cachedAdminFetchJson<T>(`${API_BASE_URL}${path}`, {
     headers: { Authorization: `Bearer ${token}` },

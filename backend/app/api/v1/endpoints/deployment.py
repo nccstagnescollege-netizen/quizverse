@@ -71,7 +71,7 @@ def trigger_system_backup(
 
 
 @router.get("/backups", response_model=List[SystemBackupItem])
-@redis_cached_route("system_ops", ttl_seconds=120, scope="global")
+@redis_cached_route("system_ops", ttl_seconds=180, scope="global")
 def list_system_backups(
     limit: int = 50,
     db: Session = Depends(get_db),
@@ -197,7 +197,7 @@ def simulate_infrastructure_alert(
 
 
 @router.get("/runbooks", response_model=List[DisasterRecoveryRunbookItem])
-@redis_cached_route("system_ops", ttl_seconds=300, scope="global")
+@redis_cached_route("system_ops", ttl_seconds=1800, scope="global")
 def get_disaster_recovery_runbooks(
     admin: Admin = Depends(get_current_admin),
 ):
@@ -208,7 +208,7 @@ def get_disaster_recovery_runbooks(
 
 
 @router.get("/dr-drills", response_model=List[DisasterRecoveryDrillItem])
-@redis_cached_route("system_ops", ttl_seconds=120, scope="global")
+@redis_cached_route("system_ops", ttl_seconds=180, scope="global")
 def list_dr_drills(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),

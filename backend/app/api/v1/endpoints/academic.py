@@ -77,7 +77,7 @@ router = APIRouter()
 # ==============================================================================
 
 @router.get("/institutions", response_model=List[InstitutionResponse])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def list_institutions(
     status_filter: Optional[str] = Query(None, alias="status"),
     db: Session = Depends(get_db),
@@ -317,7 +317,7 @@ async def archive_institution(
 # ==============================================================================
 
 @router.get("/programmes", response_model=List[ProgrammeResponse])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def list_programmes(
     institution_id: Optional[uuid.UUID] = None,
     status_filter: Optional[str] = Query(None, alias="status"),
@@ -608,7 +608,7 @@ async def archive_programme(
 # ==============================================================================
 
 @router.get("/sessions", response_model=List[AcademicSessionResponse])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def list_sessions(
     institution_id: Optional[uuid.UUID] = None,
     db: Session = Depends(get_db),
@@ -652,7 +652,7 @@ async def create_session(
 # ==============================================================================
 
 @router.get("/programmes/{programme_id}/semesters", response_model=List[SemesterResponse])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def list_semesters(
     programme_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -708,7 +708,7 @@ async def create_semester(
 # ==============================================================================
 
 @router.get("/categories", response_model=List[SubjectCategoryResponse])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def list_subject_categories(
     db: Session = Depends(get_db),
     admin: Admin = Depends(require_permission("academic.view")),
@@ -751,7 +751,7 @@ async def create_subject_category(
 # ==============================================================================
 
 @router.get("/subjects", response_model=List[SubjectResponse])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def list_subjects(
     institution_id: Optional[uuid.UUID] = None,
     subject_type: Optional[str] = None,
@@ -1021,7 +1021,7 @@ async def archive_subject(
 # ==============================================================================
 
 @router.get("/curricula", response_model=List[CurriculumResponse])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def list_curricula(
     programme_id: Optional[uuid.UUID] = None,
     db: Session = Depends(get_db),
@@ -1123,7 +1123,7 @@ async def create_curriculum(
 
 
 @router.get("/curricula/{curriculum_id}/allocations", response_model=List[CurriculumSubjectResponse])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def list_curriculum_allocations(
     curriculum_id: uuid.UUID,
     semester_id: Optional[uuid.UUID] = None,
@@ -1310,7 +1310,7 @@ async def remove_subject_allocation(
 # ==============================================================================
 
 @router.get("/units", response_model=List[UnitResponse])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def list_units(
     subject_id: Optional[uuid.UUID] = None,
     db: Session = Depends(get_db),
@@ -1475,7 +1475,7 @@ async def archive_unit(
 
 
 @router.get("/units/{unit_id}/chapters", response_model=List[ChapterResponse])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def list_chapters(
     unit_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -1634,7 +1634,7 @@ async def archive_chapter(
 
 
 @router.get("/chapters/{chapter_id}/topics", response_model=List[TopicResponse])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def list_topics(
     chapter_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -1772,7 +1772,7 @@ async def reorder_academic_items(
 # ==============================================================================
 
 @router.get("/tree", response_model=List[AcademicTreeNode])
-@redis_cached_route("academic", ttl_seconds=300, scope="auto")
+@redis_cached_route("academic", ttl_seconds=900, scope="auto")
 async def get_academic_hierarchy_tree(
     institution_id: Optional[uuid.UUID] = None,
     programme_id: Optional[uuid.UUID] = None,

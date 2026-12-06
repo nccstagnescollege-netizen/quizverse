@@ -10,7 +10,7 @@ function cachedQuizAnalyticsGet<T>(
   url: string,
   token: string,
   errorMessage: string,
-  ttlMs = 60_000,
+  ttlMs = 120_000,
   forceRefresh = false
 ): Promise<T> {
   return cachedAdminFetchJson<T>(url, {
@@ -369,7 +369,7 @@ export const quizAnalyticsService = {
       `${API_BASE_URL}/analytics/quizzes/${quizId}/overview`,
       token,
       'Failed to load quiz overview analytics',
-      60_000,
+      120_000,
       forceRefresh
     );
   },
@@ -539,7 +539,7 @@ export const quizAnalyticsService = {
       `${API_BASE_URL}/analytics/quizzes/${quizId}/reports`,
       token,
       'Failed to list reports',
-      30_000
+      120_000
     );
   },
 

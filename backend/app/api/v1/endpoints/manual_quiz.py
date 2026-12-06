@@ -71,7 +71,7 @@ def api_create_manual_quiz(
 
 
 @router.get("/{quiz_id}/editor", response_model=QuizEditorResponse, summary="Get full quiz editor state")
-@redis_cached_route("manual_quiz", ttl_seconds=60, scope="auto")
+@redis_cached_route("manual_quiz", ttl_seconds=120, scope="auto")
 def api_get_quiz_editor(
     quiz_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -384,7 +384,7 @@ def api_save_draft(
 
 
 @router.get("/{quiz_id}/preview", response_model=QuizPreviewResponse, summary="Live examination paper preview")
-@redis_cached_route("manual_quiz", ttl_seconds=60, scope="auto")
+@redis_cached_route("manual_quiz", ttl_seconds=120, scope="auto")
 def api_get_quiz_preview(
     quiz_id: uuid.UUID,
     mode: str = Query("student"),

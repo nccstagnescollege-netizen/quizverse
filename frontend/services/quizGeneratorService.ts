@@ -285,7 +285,7 @@ async function fetchWithAuth<T>(
     if (isAcademicLookup || isGeneratorSession) {
       return cachedAdminFetchJson<T>(fullUrl, {
         headers,
-        ttlMs: isAcademicLookup ? 300_000 : 60_000,
+        ttlMs: isAcademicLookup ? 600_000 : 120_000,
       });
     }
   }

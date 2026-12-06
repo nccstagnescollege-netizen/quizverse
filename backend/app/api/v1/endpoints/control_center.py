@@ -67,7 +67,7 @@ def get_security_health(
 # ---------------------------------------------------------------------------
 
 @router.get("/policies", response_model=List[SecurityPolicyTemplateResponse])
-@redis_cached_route("security", ttl_seconds=300, scope="global")
+@redis_cached_route("security", ttl_seconds=900, scope="global")
 def list_policy_templates(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -124,7 +124,7 @@ def assign_policy_to_quiz(
 # -----------------------------------------------------------------------
 
 @router.get("/device-capabilities", response_model=DeviceCapabilityMatrixResponse)
-@redis_cached_route("security", ttl_seconds=300, scope="global")
+@redis_cached_route("security", ttl_seconds=900, scope="global")
 def get_device_capabilities(
     admin: Admin = Depends(get_current_admin),
 ):
@@ -211,7 +211,7 @@ def get_security_reports(
 # ---------------------------------------------------------------------------
 
 @router.get("/privacy", response_model=List[PrivacyRetentionPolicyResponse])
-@redis_cached_route("security", ttl_seconds=300, scope="global")
+@redis_cached_route("security", ttl_seconds=900, scope="global")
 def get_privacy_policies(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),

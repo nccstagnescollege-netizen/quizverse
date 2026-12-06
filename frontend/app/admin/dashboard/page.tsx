@@ -119,7 +119,7 @@ export default function UserAdminDashboardPage() {
     try {
       const data = await cachedAdminFetchJson<UserAdminOverviewStats>(`${API_BASE}/admin/dashboard/overview`, {
         headers: authHeaders(),
-        ttlMs: 60_000,
+        ttlMs: 120_000,
         forceRefresh,
         errorMessage: 'Failed to retrieve operational statistics',
       });
@@ -148,13 +148,13 @@ export default function UserAdminDashboardPage() {
         diffRes,
         recentRes,
       ] = await Promise.allSettled([
-        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/quiz-trends?period=${quizPeriod}`, { headers, ttlMs: 60_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/student-trends?period=${studentPeriod}${quizParam}`, { headers, ttlMs: 60_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/examination-statistics${quizParamOnly}`, { headers, ttlMs: 60_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/score-distribution${quizParamOnly}`, { headers, ttlMs: 60_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/quiz-performance`, { headers, ttlMs: 60_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/question-difficulty${quizParamOnly}`, { headers, ttlMs: 120_000, forceRefresh }),
-        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/recent-activity`, { headers, ttlMs: 30_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/quiz-trends?period=${quizPeriod}`, { headers, ttlMs: 120_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/student-trends?period=${studentPeriod}${quizParam}`, { headers, ttlMs: 120_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/examination-statistics${quizParamOnly}`, { headers, ttlMs: 120_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/score-distribution${quizParamOnly}`, { headers, ttlMs: 120_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/quiz-performance`, { headers, ttlMs: 120_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/question-difficulty${quizParamOnly}`, { headers, ttlMs: 240_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/recent-activity`, { headers, ttlMs: 60_000, forceRefresh }),
       ]);
 
       if (quizRes.status === 'fulfilled' && quizRes.value.ok) setQuizTrends(await quizRes.value.json());

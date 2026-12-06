@@ -28,7 +28,7 @@ router = APIRouter()
 
 
 @router.get("/eligible-quizzes", response_model=List[EligibleQuizResponse])
-@redis_cached_route("quizzes", ttl_seconds=60, scope="auto")
+@redis_cached_route("quizzes", ttl_seconds=180, scope="auto")
 def get_eligible_quizzes(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -53,7 +53,7 @@ def create_invitation(
 
 
 @router.get("", response_model=InvitationListResponse)
-@redis_cached_route("invitations", ttl_seconds=60, scope="auto")
+@redis_cached_route("invitations", ttl_seconds=180, scope="auto")
 def list_invitations(
     request: Request,
     quiz_id: Optional[uuid.UUID] = Query(None, description="Filter by quiz ID"),
@@ -151,7 +151,7 @@ def batch_update_participant_status(
 
 
 @router.get("/quizzes/{quiz_id}/registration-form", response_model=RegistrationFormResponse)
-@redis_cached_route("invitations", ttl_seconds=120, scope="auto")
+@redis_cached_route("invitations", ttl_seconds=300, scope="auto")
 def get_quiz_registration_form(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     db: Session = Depends(get_db),
@@ -174,7 +174,7 @@ def save_quiz_registration_form(
 
 
 @router.get("/{invitation_id}", response_model=InvitationResponse)
-@redis_cached_route("invitations", ttl_seconds=60, scope="auto")
+@redis_cached_route("invitations", ttl_seconds=180, scope="auto")
 def get_invitation_detail(
     invitation_id: uuid.UUID = Path(..., description="Invitation Link ID"),
     request: Request = None,

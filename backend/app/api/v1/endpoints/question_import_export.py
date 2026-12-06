@@ -281,7 +281,7 @@ async def cancel_import_job(
 # ==============================================================================
 
 @router.get("/import/history", response_model=List[ImportJobSummaryResponse], summary="List import job history")
-@redis_cached_route("question_import_history", ttl_seconds=60, scope="auto")
+@redis_cached_route("question_import_history", ttl_seconds=180, scope="auto")
 async def get_import_history(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
@@ -301,7 +301,7 @@ async def get_import_history(
 
 
 @router.get("/import/history/{job_id}", response_model=ImportJobSummaryResponse, summary="Get historical import job detail")
-@redis_cached_route("question_import_history", ttl_seconds=60, scope="auto")
+@redis_cached_route("question_import_history", ttl_seconds=180, scope="auto")
 async def get_import_history_detail(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),

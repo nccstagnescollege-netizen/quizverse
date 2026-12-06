@@ -188,7 +188,7 @@ class ManualQuizService {
 
     if (method === 'GET' && !options.signal) {
       if (endpoint.endsWith('/editor') || endpoint.includes('/preview')) {
-        return cachedAdminFetchJson<T>(fullUrl, { headers, ttlMs: 60_000 });
+        return cachedAdminFetchJson<T>(fullUrl, { headers, ttlMs: 120_000 });
       }
     }
 

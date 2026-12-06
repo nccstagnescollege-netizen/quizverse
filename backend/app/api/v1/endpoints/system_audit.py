@@ -22,7 +22,7 @@ router = APIRouter()
 
 
 @router.get("/summary", response_model=AuditDashboardSummaryResponse)
-@redis_cached_route("system_audit", ttl_seconds=120, scope="global")
+@redis_cached_route("system_audit", ttl_seconds=900, scope="global")
 def get_system_audit_summary(
     db: Session = Depends(get_db),
     admin: Admin = Depends(require_super_admin),
@@ -50,7 +50,7 @@ def run_live_diagnostics(
 
 
 @router.get("/findings", response_model=List[AuditFindingItem])
-@redis_cached_route("system_audit", ttl_seconds=120, scope="global")
+@redis_cached_route("system_audit", ttl_seconds=900, scope="global")
 def list_audit_findings(
     severity: Optional[str] = Query(None, description="Filter by severity (CRITICAL, HIGH, MEDIUM, LOW)"),
     category: Optional[str] = Query(None, description="Filter by category (SECURITY, PERFORMANCE, etc.)"),

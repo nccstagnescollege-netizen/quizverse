@@ -195,7 +195,7 @@ export const questionImportExportService = {
       `${API_BASE}/questions/import/history?limit=${limit}&offset=${offset}`,
       {
         headers: { Authorization: `Bearer ${token}` },
-        ttlMs: 60_000,
+        ttlMs: 180_000,
         errorMessage: 'Failed to fetch import history',
       }
     );

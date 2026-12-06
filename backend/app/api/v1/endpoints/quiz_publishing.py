@@ -32,7 +32,7 @@ router = APIRouter()
 
 
 @router.get("/manage", response_model=List[QuizManagementItem])
-@redis_cached_route("quizzes", ttl_seconds=60, scope="auto")
+@redis_cached_route("quizzes", ttl_seconds=180, scope="auto")
 def list_quizzes_for_management(
     status: Optional[str] = Query(None, description="Filter by quiz status"),
     creation_mode: Optional[str] = Query(None, description="Filter by creation mode: manual, generator, import"),
@@ -47,7 +47,7 @@ def list_quizzes_for_management(
 
 
 @router.get("/{quiz_id}/configuration", response_model=QuizConfigurationResponse)
-@redis_cached_route("quizzes", ttl_seconds=120, scope="auto")
+@redis_cached_route("quizzes", ttl_seconds=300, scope="auto")
 def get_quiz_configuration(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     db: Session = Depends(get_db),

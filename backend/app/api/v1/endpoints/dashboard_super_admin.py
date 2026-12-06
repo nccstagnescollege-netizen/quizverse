@@ -37,7 +37,7 @@ router = APIRouter()
 
 
 @router.get("/overview", response_model=SuperAdminOverviewStats)
-@redis_cached_route("dashboard", ttl_seconds=60, scope="global")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="global")
 def get_super_admin_overview(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_super_admin),
@@ -111,7 +111,7 @@ def get_super_admin_overview(
 
 
 @router.get("/quiz-trends", response_model=List[TrendDataPoint])
-@redis_cached_route("dashboard", ttl_seconds=60, scope="global")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="global")
 def get_quiz_creation_trends(
     period: str = Query("daily", pattern="^(daily|weekly|monthly)$"),
     db: Session = Depends(get_db),
@@ -140,7 +140,7 @@ def get_quiz_creation_trends(
 
 
 @router.get("/student-trends", response_model=List[TrendDataPoint])
-@redis_cached_route("dashboard", ttl_seconds=60, scope="global")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="global")
 def get_student_registration_trends(
     period: str = Query("daily", pattern="^(daily|weekly|monthly)$"),
     db: Session = Depends(get_db),
@@ -169,7 +169,7 @@ def get_student_registration_trends(
 
 
 @router.get("/examination-statistics", response_model=List[ExamParticipationPoint])
-@redis_cached_route("dashboard", ttl_seconds=60, scope="global")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="global")
 def get_examination_participation_trends(
     period: str = Query("daily", pattern="^(daily|weekly|monthly)$"),
     db: Session = Depends(get_db),
@@ -208,7 +208,7 @@ def get_examination_participation_trends(
 
 
 @router.get("/examination-completion", response_model=ExamCompletionBreakdown)
-@redis_cached_route("dashboard", ttl_seconds=60, scope="global")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="global")
 def get_examination_completion_breakdown(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_super_admin),
@@ -233,7 +233,7 @@ def get_examination_completion_breakdown(
 
 
 @router.get("/score-distribution", response_model=List[ScoreDistributionBucket])
-@redis_cached_route("dashboard", ttl_seconds=60, scope="global")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="global")
 def get_score_distribution(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_super_admin),
@@ -276,7 +276,7 @@ def get_score_distribution(
 
 
 @router.get("/question-distribution", response_model=List[QuestionDistributionItem])
-@redis_cached_route("dashboard", ttl_seconds=120, scope="global")
+@redis_cached_route("dashboard", ttl_seconds=300, scope="global")
 def get_question_distribution(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_super_admin),
@@ -308,7 +308,7 @@ def get_question_distribution(
 
 
 @router.get("/quiz-status-distribution", response_model=QuizStatusDistribution)
-@redis_cached_route("dashboard", ttl_seconds=60, scope="global")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="global")
 def get_quiz_status_distribution(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_super_admin),
@@ -332,7 +332,7 @@ def get_quiz_status_distribution(
 
 
 @router.get("/admin-activity", response_model=List[AdminActivityItem])
-@redis_cached_route("dashboard", ttl_seconds=60, scope="global")
+@redis_cached_route("dashboard", ttl_seconds=120, scope="global")
 def get_user_admin_activity(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_super_admin),
@@ -367,7 +367,7 @@ def get_user_admin_activity(
 
 
 @router.get("/recent-activity", response_model=List[RecentActivityItem])
-@redis_cached_route("dashboard", ttl_seconds=30, scope="global")
+@redis_cached_route("dashboard", ttl_seconds=60, scope="global")
 def get_super_admin_recent_activity(
     limit: int = Query(15, ge=1, le=50),
     db: Session = Depends(get_db),

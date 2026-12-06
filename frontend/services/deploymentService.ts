@@ -4,7 +4,7 @@ import { cachedAdminFetchJson, invalidateAdminCache } from '../lib/adminFetchCac
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 function invalidateDeploymentCaches(): void {
-  invalidateAdminCache('/system/deployment');
+    invalidateAdminCache('/system/deployment');
 }
 
 export interface SystemBackupItem {
@@ -130,46 +130,46 @@ export interface BackupDownloadResponse {
 }
 
 export const deploymentService = {
-  async getStatus(token: string, forceRefresh = false): Promise<DeploymentStatusResponse> {
-    return cachedAdminFetchJson<DeploymentStatusResponse>(`${API_BASE_URL}/system/deployment/status`, {
-      headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 45_000,
-      forceRefresh,
-      errorMessage: 'Failed to fetch deployment telemetry',
-    });
-  },
+    async getStatus(token: string, forceRefresh = false): Promise<DeploymentStatusResponse> {
+        return cachedAdminFetchJson<DeploymentStatusResponse>(`${API_BASE_URL}/system/deployment/status`, {
+            headers: { Authorization: `Bearer ${token}` },
+            ttlMs: 45_000,
+            forceRefresh,
+            errorMessage: 'Failed to fetch deployment telemetry',
+        });
+    },
 
-  async getReadiness(token: string, forceRefresh = false): Promise<ProductionReadinessResponse> {
-    return cachedAdminFetchJson<ProductionReadinessResponse>(`${API_BASE_URL}/system/deployment/readiness`, {
-      headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 45_000,
-      forceRefresh,
-      errorMessage: 'Failed to fetch production readiness telemetry',
-    });
-  },
+    async getReadiness(token: string, forceRefresh = false): Promise<ProductionReadinessResponse> {
+        return cachedAdminFetchJson<ProductionReadinessResponse>(`${API_BASE_URL}/system/deployment/readiness`, {
+            headers: { Authorization: `Bearer ${token}` },
+            ttlMs: 45_000,
+            forceRefresh,
+            errorMessage: 'Failed to fetch production readiness telemetry',
+        });
+    },
 
-  async triggerBackup(token: string, backupType: string = 'manual'): Promise<SystemBackupItem> {
-    const res = await fetch(`${API_BASE_URL}/system/deployment/backup`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ backup_type: backupType }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to trigger backup');
-    }
-    const data = await res.json();
-    invalidateDeploymentCaches();
-    return data;
-  },
+    async triggerBackup(token: string, backupType: string = 'manual'): Promise<SystemBackupItem> {
+        const res = await fetch(`${API_BASE_URL}/system/deployment/backup`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ backup_type: backupType }),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || err.error?.message || 'Failed to trigger backup');
+        }
+        const data = await res.json();
+        invalidateDeploymentCaches();
+        return data;
+    },
 
   async listBackups(token: string, forceRefresh = false): Promise<SystemBackupItem[]> {
     return cachedAdminFetchJson<SystemBackupItem[]>(`${API_BASE_URL}/system/deployment/backups`, {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 120_000,
+      ttlMs: 180_000,
       forceRefresh,
       errorMessage: 'Failed to fetch backup list',
     });
@@ -187,112 +187,112 @@ export const deploymentService = {
         return res.json();
     },
 
-  async verifyRestoration(token: string, backupId?: string): Promise<RestorationTestItem> {
-    const res = await fetch(`${API_BASE_URL}/system/deployment/verify-restore`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ backup_id: backupId, dry_run_only: true }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to execute restoration test');
-    }
-    const data = await res.json();
-    invalidateDeploymentCaches();
-    return data;
-  },
+    async verifyRestoration(token: string, backupId?: string): Promise<RestorationTestItem> {
+        const res = await fetch(`${API_BASE_URL}/system/deployment/verify-restore`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ backup_id: backupId, dry_run_only: true }),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || err.error?.message || 'Failed to execute restoration test');
+        }
+        const data = await res.json();
+        invalidateDeploymentCaches();
+        return data;
+    },
 
-  async executeRestore(token: string, backupId: string, confirmationCode: string, reason: string, dryRun: boolean = true): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/system/deployment/backups/${backupId}/restore`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        confirmation_code: confirmationCode,
-        reason,
-        dry_run: dryRun,
-      }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Disaster recovery restore rejected');
-    }
-    const data = await res.json();
-    invalidateDeploymentCaches();
-    return data;
-  },
+    async executeRestore(token: string, backupId: string, confirmationCode: string, reason: string, dryRun: boolean = true): Promise<any> {
+        const res = await fetch(`${API_BASE_URL}/system/deployment/backups/${backupId}/restore`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+                confirmation_code: confirmationCode,
+                reason,
+                dry_run: dryRun,
+            }),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || err.error?.message || 'Disaster recovery restore rejected');
+        }
+        const data = await res.json();
+        invalidateDeploymentCaches();
+        return data;
+    },
 
-  async getAlerts(token: string, status?: string, forceRefresh = false): Promise<ProductionAlertItem[]> {
-    const url = status
-      ? `${API_BASE_URL}/system/deployment/alerts?status=${status}`
-      : `${API_BASE_URL}/system/deployment/alerts`;
-    return cachedAdminFetchJson<ProductionAlertItem[]>(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 30_000,
-      forceRefresh,
-      errorMessage: 'Failed to fetch infrastructure alerts',
-    });
-  },
+    async getAlerts(token: string, status?: string, forceRefresh = false): Promise<ProductionAlertItem[]> {
+        const url = status
+            ? `${API_BASE_URL}/system/deployment/alerts?status=${status}`
+            : `${API_BASE_URL}/system/deployment/alerts`;
+        return cachedAdminFetchJson<ProductionAlertItem[]>(url, {
+            headers: { Authorization: `Bearer ${token}` },
+            ttlMs: 30_000,
+            forceRefresh,
+            errorMessage: 'Failed to fetch infrastructure alerts',
+        });
+    },
 
-  async acknowledgeAlert(token: string, alertId: string): Promise<ProductionAlertItem> {
-    const res = await fetch(`${API_BASE_URL}/system/deployment/alerts/${alertId}/acknowledge`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to acknowledge alert');
-    }
-    const data = await res.json();
-    invalidateDeploymentCaches();
-    return data;
-  },
+    async acknowledgeAlert(token: string, alertId: string): Promise<ProductionAlertItem> {
+        const res = await fetch(`${API_BASE_URL}/system/deployment/alerts/${alertId}/acknowledge`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || err.error?.message || 'Failed to acknowledge alert');
+        }
+        const data = await res.json();
+        invalidateDeploymentCaches();
+        return data;
+    },
 
-  async resolveAlert(token: string, alertId: string, notes?: string): Promise<ProductionAlertItem> {
-    const res = await fetch(`${API_BASE_URL}/system/deployment/alerts/${alertId}/resolve`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ notes }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to resolve alert');
-    }
-    const data = await res.json();
-    invalidateDeploymentCaches();
-    return data;
-  },
+    async resolveAlert(token: string, alertId: string, notes?: string): Promise<ProductionAlertItem> {
+        const res = await fetch(`${API_BASE_URL}/system/deployment/alerts/${alertId}/resolve`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ notes }),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || err.error?.message || 'Failed to resolve alert');
+        }
+        const data = await res.json();
+        invalidateDeploymentCaches();
+        return data;
+    },
 
-  async simulateAlert(token: string, payload: any): Promise<ProductionAlertItem> {
-    const res = await fetch(`${API_BASE_URL}/system/deployment/alerts/simulate`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to simulate alert');
-    }
-    const data = await res.json();
-    invalidateDeploymentCaches();
-    return data;
-  },
+    async simulateAlert(token: string, payload: any): Promise<ProductionAlertItem> {
+        const res = await fetch(`${API_BASE_URL}/system/deployment/alerts/simulate`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || err.error?.message || 'Failed to simulate alert');
+        }
+        const data = await res.json();
+        invalidateDeploymentCaches();
+        return data;
+    },
 
   async getRunbooks(token: string, forceRefresh = false): Promise<DisasterRecoveryRunbookItem[]> {
     return cachedAdminFetchJson<DisasterRecoveryRunbookItem[]>(`${API_BASE_URL}/system/deployment/runbooks`, {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 300_000,
+      ttlMs: 600_000,
       forceRefresh,
       errorMessage: 'Failed to fetch runbooks',
     });
@@ -301,28 +301,28 @@ export const deploymentService = {
   async getDrills(token: string, forceRefresh = false): Promise<DisasterRecoveryDrillItem[]> {
     return cachedAdminFetchJson<DisasterRecoveryDrillItem[]>(`${API_BASE_URL}/system/deployment/dr-drills`, {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 120_000,
+      ttlMs: 180_000,
       forceRefresh,
       errorMessage: 'Failed to fetch drills history',
     });
   },
 
-  async executeDrill(token: string, drillName: string, scenario: string): Promise<DisasterRecoveryDrillItem> {
-    const res = await fetch(`${API_BASE_URL}/system/deployment/dr-drills/execute`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ drill_name: drillName, scenario }),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || err.error?.message || 'Failed to execute disaster recovery drill');
-    }
-    const data = await res.json();
-    invalidateDeploymentCaches();
-    return data;
-  },
+    async executeDrill(token: string, drillName: string, scenario: string): Promise<DisasterRecoveryDrillItem> {
+        const res = await fetch(`${API_BASE_URL}/system/deployment/dr-drills/execute`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ drill_name: drillName, scenario }),
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || err.error?.message || 'Failed to execute disaster recovery drill');
+        }
+        const data = await res.json();
+        invalidateDeploymentCaches();
+        return data;
+    },
 };
 

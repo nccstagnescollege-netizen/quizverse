@@ -204,7 +204,7 @@ class SecurityCenterService {
   async listPolicyTemplates(token: string): Promise<SecurityPolicyTemplate[]> {
     return cachedAdminFetchJson<SecurityPolicyTemplate[]>(`${API_BASE_URL}/security-center/policies`, {
       headers: this.getHeaders(token),
-      ttlMs: 300_000,
+      ttlMs: 600_000,
       errorMessage: 'Failed to fetch policy templates',
     });
   }
@@ -284,7 +284,7 @@ class SecurityCenterService {
       `${API_BASE_URL}/security-center/device-capabilities`,
       {
         headers: this.getHeaders(token),
-        ttlMs: 300_000,
+        ttlMs: 600_000,
         errorMessage: 'Failed to fetch device capability matrix',
       }
     );
@@ -365,7 +365,7 @@ class SecurityCenterService {
   async getPrivacyPolicies(token: string): Promise<PrivacyRetentionPolicy[]> {
     return cachedAdminFetchJson<PrivacyRetentionPolicy[]>(`${API_BASE_URL}/security-center/privacy`, {
       headers: this.getHeaders(token),
-      ttlMs: 300_000,
+      ttlMs: 600_000,
       errorMessage: 'Failed to fetch privacy retention policies',
     });
   }

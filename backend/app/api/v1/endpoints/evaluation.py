@@ -263,7 +263,7 @@ def create_grading_assignment(
 
 # Rubric endpoints
 @grading_router.get("/rubrics", response_model=List[GradingRubricResponse])
-@redis_cached_route("results", ttl_seconds=180, scope="auto")
+@redis_cached_route("results", ttl_seconds=300, scope="auto")
 def list_rubrics(
     subject_id: Optional[uuid.UUID] = Query(None, description="Filter by subject"),
     search: Optional[str] = Query(None, description="Search rubric title"),
@@ -302,7 +302,7 @@ def update_rubric(
 # ====================================================================
 
 @results_router.get("", response_model=ResultListResponse)
-@redis_cached_route("results", ttl_seconds=60, scope="auto")
+@redis_cached_route("results", ttl_seconds=120, scope="auto")
 def list_examination_results(
     quiz_id: Optional[uuid.UUID] = Query(None, description="Filter by quiz ID"),
     search: Optional[str] = Query(None, description="Search candidate name or email"),
@@ -329,7 +329,7 @@ def list_examination_results(
 
 
 @results_router.get("/{result_id}", response_model=ResultDetailResponse)
-@redis_cached_route("results", ttl_seconds=60, scope="auto")
+@redis_cached_route("results", ttl_seconds=120, scope="auto")
 def get_examination_result_detail(
     result_id: uuid.UUID = Path(..., description="Examination Result ID"),
     db: Session = Depends(get_db),
@@ -432,7 +432,7 @@ def override_result_score(
 
 
 @results_router.get("/student/{attempt_id}", response_model=StudentResultResponse)
-@redis_cached_route("results", ttl_seconds=60, scope="global")
+@redis_cached_route("results", ttl_seconds=120, scope="global")
 def get_student_examination_result(
     attempt_id: uuid.UUID = Path(..., description="Examination Attempt ID"),
     db: Session = Depends(get_db),

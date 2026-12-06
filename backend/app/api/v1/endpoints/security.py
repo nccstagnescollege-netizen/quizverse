@@ -36,7 +36,7 @@ router = APIRouter()
 # ---------------------------------------------------------------------------
 
 @router.get("/policies", response_model=SecurityPolicyResponse)
-@redis_cached_route("security_policy", ttl_seconds=300, scope="global")
+@redis_cached_route("security_policy", ttl_seconds=900, scope="global")
 def get_platform_default_policy(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -47,7 +47,7 @@ def get_platform_default_policy(
 
 
 @router.get("/policies/{quiz_id}", response_model=SecurityPolicyResponse)
-@redis_cached_route("security_policy", ttl_seconds=300, scope="global")
+@redis_cached_route("security_policy", ttl_seconds=900, scope="global")
 def get_effective_quiz_policy(
     quiz_id: uuid.UUID,
     db: Session = Depends(get_db),

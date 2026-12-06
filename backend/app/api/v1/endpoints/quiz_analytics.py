@@ -39,7 +39,7 @@ router = APIRouter()
 # 1. Overview & Top KPIs
 # -------------------------------------------------------------
 @router.get("/quizzes/{quiz_id}/overview", response_model=QuizOverviewAnalyticsResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_quiz_overview(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     db: Session = Depends(get_db),
@@ -53,7 +53,7 @@ def get_quiz_overview(
 # 2. Participant Analytics & Funnel
 # -------------------------------------------------------------
 @router.get("/quizzes/{quiz_id}/participants", response_model=QuizParticipantAnalyticsResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_quiz_participants(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     status: Optional[str] = Query(None, description="Registration status filter (approved, pending, rejected, all)"),
@@ -78,7 +78,7 @@ def get_quiz_participants(
 # -------------------------------------------------------------
 @router.get("/quizzes/{quiz_id}/students", response_model=StudentPerformanceListResponse)
 @router.get("/quizzes/{quiz_id}/performance", response_model=StudentPerformanceListResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_student_performance(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     result_status: Optional[str] = Query(None, description="Result pass/fail status filter"),
@@ -110,7 +110,7 @@ def get_student_performance(
 # 4. Student Comparison & Benchmarking
 # -------------------------------------------------------------
 @router.get("/quizzes/{quiz_id}/students/compare", response_model=StudentComparisonResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def compare_students(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     student_ids: List[uuid.UUID] = Query(..., description="List of 2 to 5 student UUIDs to compare"),
@@ -125,7 +125,7 @@ def compare_students(
 # 5. Individual Student Performance Profile
 # -------------------------------------------------------------
 @router.get("/quizzes/{quiz_id}/students/{student_id}", response_model=StudentProfileAnalyticsResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_student_profile(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     student_id: uuid.UUID = Path(..., description="Student UUID"),
@@ -142,7 +142,7 @@ def get_student_profile(
 @router.get("/quizzes/{quiz_id}/questions", response_model=QuizQuestionAnalysisResponse)
 @router.get("/quizzes/{quiz_id}/item-analysis", response_model=QuizQuestionAnalysisResponse)
 @router.get("/quizzes/{quiz_id}/distractor-analysis", response_model=QuizQuestionAnalysisResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_question_analysis(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     question_type: Optional[str] = Query(None, description="Filter by question type"),
@@ -178,7 +178,7 @@ def flag_question_review(
 # 7. Section Analysis
 # -------------------------------------------------------------
 @router.get("/quizzes/{quiz_id}/sections", response_model=QuizSectionAnalysisResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_section_analysis(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     db: Session = Depends(get_db),
@@ -195,7 +195,7 @@ def get_section_analysis(
 @router.get("/quizzes/{quiz_id}/units", response_model=QuizAcademicAnalysisResponse)
 @router.get("/quizzes/{quiz_id}/chapters", response_model=QuizAcademicAnalysisResponse)
 @router.get("/quizzes/{quiz_id}/topics", response_model=QuizAcademicAnalysisResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_academic_analysis(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     db: Session = Depends(get_db),
@@ -209,7 +209,7 @@ def get_academic_analysis(
 # 9. Difficulty & Question Type Analysis
 # -------------------------------------------------------------
 @router.get("/quizzes/{quiz_id}/difficulty", response_model=QuizDifficultyAnalysisResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_difficulty_analysis(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     db: Session = Depends(get_db),
@@ -220,7 +220,7 @@ def get_difficulty_analysis(
 
 
 @router.get("/quizzes/{quiz_id}/question-types", response_model=QuizQuestionTypeAnalysisResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_question_type_analysis(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     db: Session = Depends(get_db),
@@ -234,7 +234,7 @@ def get_question_type_analysis(
 # 10. Time Analysis
 # -------------------------------------------------------------
 @router.get("/quizzes/{quiz_id}/time", response_model=TimeAnalysisResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_time_analysis(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     db: Session = Depends(get_db),
@@ -248,7 +248,7 @@ def get_time_analysis(
 # 11. Negative Marking Analysis
 # -------------------------------------------------------------
 @router.get("/quizzes/{quiz_id}/negative-marking", response_model=NegativeMarkingAnalysisResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_negative_marking_analysis(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     db: Session = Depends(get_db),
@@ -262,7 +262,7 @@ def get_negative_marking_analysis(
 # 12. Security & Examination Integrity Summary
 # -------------------------------------------------------------
 @router.get("/quizzes/{quiz_id}/security", response_model=SecuritySummaryResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=60, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=180, scope="auto")
 def get_security_summary(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     db: Session = Depends(get_db),
@@ -276,7 +276,7 @@ def get_security_summary(
 # 13. Reports for Individual Quiz
 # -------------------------------------------------------------
 @router.get("/quizzes/{quiz_id}/reports", response_model=ReportExportListResponse)
-@redis_cached_route("quiz_analytics", ttl_seconds=30, scope="auto")
+@redis_cached_route("quiz_analytics", ttl_seconds=120, scope="auto")
 def list_quiz_reports(
     quiz_id: uuid.UUID = Path(..., description="Quiz UUID"),
     db: Session = Depends(get_db),

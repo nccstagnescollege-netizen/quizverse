@@ -60,7 +60,7 @@ def _slugify(text: str) -> str:
 # =============================================================================
 
 @router.get("", response_model=QuizListResponse, summary="List scoped quizzes")
-@redis_cached_route("quizzes", ttl_seconds=60, scope="auto")
+@redis_cached_route("quizzes", ttl_seconds=180, scope="auto")
 async def list_quizzes(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_permission("quiz.view")),
@@ -143,7 +143,7 @@ async def create_quiz(
 
 
 @router.get("/{quiz_id}", response_model=QuizResponse, summary="Get quiz details")
-@redis_cached_route("quizzes", ttl_seconds=60, scope="auto")
+@redis_cached_route("quizzes", ttl_seconds=180, scope="auto")
 async def get_quiz(
     quiz_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -811,7 +811,7 @@ async def extend_attempt_time(
 # =============================================================================
 
 @router.get("/{quiz_id}/results", response_model=List[QuizResultSummaryResponse], summary="View quiz examination results")
-@redis_cached_route("results", ttl_seconds=60, scope="auto")
+@redis_cached_route("results", ttl_seconds=120, scope="auto")
 async def get_quiz_results(
     quiz_id: uuid.UUID,
     db: Session = Depends(get_db),

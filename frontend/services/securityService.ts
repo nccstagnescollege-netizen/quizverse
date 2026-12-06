@@ -160,7 +160,7 @@ export const securityService = {
   async getPlatformPolicy(adminToken: string): Promise<SecurityPolicy> {
     return cachedAdminFetchJson<SecurityPolicy>(`${API_BASE_URL}/security/policies`, {
       headers: { Authorization: `Bearer ${adminToken}` },
-      ttlMs: 300_000,
+      ttlMs: 600_000,
       errorMessage: 'Failed to fetch platform security policy',
     });
   },
@@ -168,7 +168,7 @@ export const securityService = {
   async getQuizPolicy(adminToken: string, quizId: string): Promise<SecurityPolicy> {
     return cachedAdminFetchJson<SecurityPolicy>(`${API_BASE_URL}/security/policies/${quizId}`, {
       headers: { Authorization: `Bearer ${adminToken}` },
-      ttlMs: 300_000,
+      ttlMs: 600_000,
       errorMessage: 'Failed to fetch quiz security policy',
     });
   },

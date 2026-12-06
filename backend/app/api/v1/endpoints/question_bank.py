@@ -41,7 +41,7 @@ router = APIRouter()
 # ==============================================================================
 
 @router.get("/stats", response_model=QuestionSummaryStats)
-@redis_cached_route("question_stats", ttl_seconds=180, scope="auto")
+@redis_cached_route("question_stats", ttl_seconds=240, scope="auto")
 def get_question_bank_stats(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
