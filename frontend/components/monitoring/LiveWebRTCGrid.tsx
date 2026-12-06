@@ -10,6 +10,9 @@ import {
   VolumeX,
   Maximize2,
   Minimize2,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
   Pin,
   PinOff,
   Radio,
@@ -54,6 +57,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
 
   // Enlargement Modal State
   const [enlargedStudent, setEnlargedStudent] = useState<MediaParticipantSessionItem | null>(null);
+  const [enlargedZoom, setEnlargedZoom] = useState<number>(1);
 
   // Two-Way Communication Modal State
   const [commTargetStudent, setCommTargetStudent] = useState<MediaParticipantSessionItem | null>(null);
@@ -787,7 +791,10 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
 
                       <button
                         type="button"
-                        onClick={() => setEnlargedStudent(p)}
+                        onClick={() => {
+                          setEnlargedZoom(1);
+                          setEnlargedStudent(p);
+                        }}
                         title="Enlarge camera feed"
                         className="p-1.5 rounded-full bg-black/50 text-white/80 hover:text-white backdrop-blur-sm transition-colors"
                       >
@@ -921,6 +928,44 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
               </div>
 
               <div className="flex items-center space-x-2">
+                {/* Zoom Controls (Zoom Out / Reset / Zoom In) */}
+                <div className="flex items-center bg-background border border-border rounded-lg p-0.5 space-x-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setEnlargedZoom((z) => Math.max(0.5, Number((z - 0.15).toFixed(2))))}
+                    title="Zoom Out"
+                    className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnlargedZoom(1)}
+                    title="Reset Zoom to Normal (100%)"
+                    className="px-2 py-1 text-[11px] font-mono font-semibold text-foreground hover:bg-secondary rounded transition-colors min-w-[46px] text-center"
+                  >
+                    {Math.round(enlargedZoom * 100)}%
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEnlargedZoom((z) => Math.min(2.5, Number((z + 0.15).toFixed(2))))}
+                    title="Zoom In"
+                    className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                  {enlargedZoom !== 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setEnlargedZoom(1)}
+                      title="Fit to Window"
+                      className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
                 <button
                   type="button"
                   onClick={() => handleToggleAudio(enlargedStudent.candidate_id || enlargedStudent.id)}
@@ -948,8 +993,8 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
               </div>
             </div>
 
-            {/* Video Viewport (Explicit definite height so object-contain never overflows or crops) */}
-            <div className="relative w-full h-[60vh] min-h-[260px] bg-black flex items-center justify-center overflow-hidden p-2">
+            {/* Video Viewport (Explicit definite height + Zoom Out/In transform) */}
+            <div className={`relative w-full h-[60vh] min-h-[260px] bg-black flex items-center justify-center p-2 ${enlargedZoom > 1 ? 'overflow-auto' : 'overflow-hidden'}`}>
               {(() => {
                 const enlStream = remoteStreamsRef.current.get(enlargedStudent.peer_id);
                 const enlHasVideo = Boolean(enlStream && enlStream.getVideoTracks().length > 0);
@@ -966,8 +1011,18 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                     </div>
                   );
                 }
+                const mediaStyle: React.CSSProperties = {
+                  maxWidth: '100%',
+                  maxHeight: '100%',
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'contain',
+                  transform: `scale(${enlargedZoom})`,
+                  transformOrigin: 'center center',
+                  transition: 'transform 150ms ease-out',
+                };
                 return (
-                  <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
+                  <div className="relative w-full h-full flex items-center justify-center">
                     {enlHasVideo && (
                       <video
                         ref={(el) => {
@@ -994,7 +1049,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                         autoPlay
                         playsInline
                         muted={true}
-                        style={{ maxWidth: '100%', maxHeight: '100%', width: '100%', height: '100%', objectFit: 'contain' }}
+                        style={mediaStyle}
                         className={enlPlaying ? 'opacity-100' : 'opacity-0'}
                       />
                     )}
@@ -1002,7 +1057,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                       <img
                         src={enlRelay}
                         alt={enlargedStudent.candidate_name}
-                        style={{ maxWidth: '100%', maxHeight: '100%', width: '100%', height: '100%', objectFit: 'contain' }}
+                        style={mediaStyle}
                       />
                     )}
                     {!enlPlaying && !enlRelay && (

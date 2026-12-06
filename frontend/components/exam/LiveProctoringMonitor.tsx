@@ -216,7 +216,7 @@ export function LiveProctoringMonitor({
 
     async function acquireStreamWithFallback(): Promise<MediaStream | null> {
       const videoConstraint: MediaTrackConstraints | boolean = webcamRequired
-        ? { width: { ideal: 640 }, height: { ideal: 480 } }
+        ? { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } }
         : false;
       const audioConstraint: boolean = micRequired;
 
@@ -558,14 +558,16 @@ export function LiveProctoringMonitor({
         const vid = captureVideoRef.current || videoRef.current;
         if (!vid || vid.readyState < 2 || !vid.videoWidth || !vid.videoHeight) return null;
         const c = canvasRef.current || document.createElement('canvas');
-        const targetW = 240;
+        const targetW = 640;
         const aspect = vid.videoHeight / vid.videoWidth;
         c.width = targetW;
-        c.height = Math.max(120, Math.round(targetW * aspect));
+        c.height = Math.max(240, Math.round(targetW * aspect));
         const ctx = c.getContext('2d');
         if (!ctx) return null;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(vid, 0, 0, c.width, c.height);
-        return c.toDataURL('image/jpeg', 0.45);
+        return c.toDataURL('image/jpeg', 0.78);
       } catch {
         return null;
       }
@@ -603,7 +605,25 @@ export function LiveProctoringMonitor({
         peerConnectionsRef.current.set(targetPeerId, pc);
 
         if (stream) {
-          stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+          stream.getTracks().forEach((track) => {
+            if (track.kind === 'video' && 'contentHint' in track) {
+              try {
+                track.contentHint = 'motion';
+              } catch {}
+            }
+            const sender = pc.addTrack(track, stream);
+            if (track.kind === 'video' && typeof sender.getParameters === 'function') {
+              try {
+                const params = sender.getParameters();
+                if (!params.encodings || params.encodings.length === 0) {
+                  params.encodings = [{}];
+                }
+                params.encodings[0].maxBitrate = 1_500_000;
+                params.degradationPreference = 'maintain-resolution';
+                sender.setParameters(params).catch(() => {});
+              } catch {}
+            }
+          });
         }
 
         pc.onicecandidate = (ev) => {
