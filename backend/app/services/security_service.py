@@ -215,6 +215,8 @@ class SecurityService:
 
         db.commit()
         db.refresh(policy)
+        from backend.app.services.exam_cache_service import invalidate_security_policy_cache
+        invalidate_security_policy_cache(quiz_id)
 
         # Audit policy change
         log_audit_event(

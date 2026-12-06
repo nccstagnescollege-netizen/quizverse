@@ -2,6 +2,7 @@ import uuid
 import re
 import hashlib
 import secrets
+from types import SimpleNamespace
 from datetime import datetime, timezone, timedelta
 from typing import Optional, Dict, Any, List
 
@@ -11,6 +12,10 @@ from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import func, or_, desc, cast, String
 
 from backend.app.core.config import settings
+from backend.app.services.exam_cache_service import (
+    get_cached_effective_security_policy,
+    get_cached_quiz_bundle,
+)
 from backend.app.models.base import utc_now
 from backend.app.models.invitation import InvitationLink
 from backend.app.models.quiz import (
@@ -298,7 +303,7 @@ class StudentExamService:
         if not registration_code and token and token.upper().startswith("REG-"):
             registration_code = token.upper()
 
-        inv = _resolve_invitation_or_quiz(db, token, load_sections=True)
+        inv = _resolve_invitation_or_quiz(db, token, load_sections=False)
 
         if not inv:
             if token and token.upper().startswith("REG-"):
@@ -329,9 +334,15 @@ class StudentExamService:
             if now > end_limit:
                 availability_status = "expired"
 
-        # Calculate counts
-        sections = quiz.sections or []
-        total_questions = sum(len(s.questions) for s in sections) if sections else len(quiz.quiz_questions)
+        # Calculate counts from cached quiz bundle (avoids eager-loading sections -> questions on every hit)
+        bundle = get_cached_quiz_bundle(db, quiz.id) or {}
+        sections_data = bundle.get("sections") or []
+        questions_data = bundle.get("questions") or []
+        total_questions = (
+            sum(int(s.get("total_questions_count") or 0) for s in sections_data)
+            if sections_data
+            else len(questions_data)
+        )
 
         # Registration requirements
         requires_registration = bool(cfg.registration_required if cfg else False) or (inv.invitation_type != "general")
@@ -442,7 +453,7 @@ class StudentExamService:
             instructions=quiz.instructions,
             total_marks=float(quiz.total_marks or 0.0),
             total_questions=total_questions,
-            total_sections=len(sections),
+            total_sections=len(sections_data),
             duration_minutes=quiz.duration_minutes or 60,
             start_time=_ensure_utc(cfg.start_time) if cfg else None,
             end_time=_ensure_utc(cfg.end_time) if cfg else None,
@@ -492,33 +503,37 @@ class StudentExamService:
         Retrieves detailed instructions, rules, section breakdown, and selection guidelines
         configured for the examination.
         """
-        inv = _resolve_invitation_or_quiz(db, token, load_sections=True)
+        inv = _resolve_invitation_or_quiz(db, token, load_sections=False)
 
         if not inv or not inv.quiz:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid invitation token")
 
         quiz = inv.quiz
-        cfg = quiz.configuration
-        sections = quiz.sections or []
+        bundle = get_cached_quiz_bundle(db, quiz.id) or {}
+        quiz_meta = bundle.get("quiz") or {}
+        cfg_dict = bundle.get("cfg")
+        cfg = SimpleNamespace(**cfg_dict) if isinstance(cfg_dict, dict) else quiz.configuration
+        sections = bundle.get("sections") or []
+        questions_data = bundle.get("questions") or []
 
         sections_summary = []
         selection_rules_notices = []
 
         for s in sections:
-            q_count = len(s.questions)
+            q_count = int(s.get("total_questions_count") or 0)
             summary = {
-                "id": str(s.id),
-                "title": s.title,
+                "id": s["id"],
+                "title": s["title"],
                 "question_count": q_count,
-                "marks": float(s.section_total_marks or 0.0),
-                "selection_rule": s.selection_rule,
-                "required_question_count": s.required_question_count,
+                "marks": float(s.get("section_total_marks") or 0.0),
+                "selection_rule": s.get("selection_rule"),
+                "required_question_count": s.get("required_question_count"),
             }
             sections_summary.append(summary)
 
-            if s.selection_rule == "answer_n_of_m" and s.required_question_count:
+            if s.get("selection_rule") == "answer_n_of_m" and s.get("required_question_count"):
                 selection_rules_notices.append(
-                    f"{s.title}: Answer any {s.required_question_count} out of {q_count} questions."
+                    f"{s['title']}: Answer any {s['required_question_count']} out of {q_count} questions."
                 )
 
         rules = [
@@ -536,8 +551,7 @@ class StudentExamService:
             if not cfg.allow_answer_change:
                 rules.append("Answers cannot be modified once selected.")
 
-        from backend.app.services.security_service import SecurityService
-        sec_policy = SecurityService.get_effective_policy(db, quiz.id)
+        sec_policy = get_cached_effective_security_policy(db, quiz.id)
         sec_notice = {
             "track_tab_switch": sec_policy.track_tab_switch,
             "track_focus_loss": sec_policy.track_focus_loss,
@@ -555,15 +569,21 @@ class StudentExamService:
             ),
         }
 
+        total_questions_count = (
+            sum(int(s.get("total_questions_count") or 0) for s in sections)
+            if sections
+            else len(questions_data)
+        )
+
         return StudentExamInstructionsResponse(
-            quiz_title=quiz.title,
-            subject_name=quiz.subject.subject_name if quiz.subject else None,
-            duration_minutes=quiz.duration_minutes or 60,
-            total_marks=float(quiz.total_marks or 0.0),
-            total_questions=sum(len(s.questions) for s in sections) if sections else len(quiz.quiz_questions),
+            quiz_title=quiz_meta.get("title") or quiz.title,
+            subject_name=quiz_meta.get("subject_name") if "subject_name" in quiz_meta else (quiz.subject.subject_name if quiz.subject else None),
+            duration_minutes=int(quiz_meta.get("duration_minutes") or quiz.duration_minutes or 60),
+            total_marks=float(quiz_meta.get("total_marks") if "total_marks" in quiz_meta else (quiz.total_marks or 0.0)),
+            total_questions=total_questions_count,
             total_sections=len(sections),
             max_attempts=cfg.max_attempts if cfg else 1,
-            instructions=quiz.instructions,
+            instructions=quiz_meta.get("instructions") if "instructions" in quiz_meta else quiz.instructions,
             sections_summary=sections_summary,
             rules=rules,
             selection_rules_notice=" | ".join(selection_rules_notices) if selection_rules_notices else None,
@@ -747,51 +767,50 @@ class StudentExamService:
             if expires_at > end_limit:
                 expires_at = end_limit
 
-        # Resolve published quiz version for immutable question binding
-        pub_version = db.query(QuizPublishedVersion).filter(
-            QuizPublishedVersion.quiz_id == quiz.id
-        ).order_by(QuizPublishedVersion.version_number.desc()).first()
+        # Resolve published quiz version & questions via shared Redis cache
+        bundle = get_cached_quiz_bundle(db, quiz.id) or {}
+        latest_pub_id_str = bundle.get("latest_published_version_id")
+        pub_version_id = uuid.UUID(latest_pub_id_str) if latest_pub_id_str else None
 
         session_id = uuid.uuid4()
 
-        # Phase 14 Question and Option Randomization Engine
-        from backend.app.services.security_service import SecurityService
-        policy = SecurityService.get_effective_policy(db, quiz.id)
+        # Phase 14 Question and Option Randomization Engine (using cached quiz bundle)
+        policy = get_cached_effective_security_policy(db, quiz.id)
         seed_hex = secrets.token_hex(16)
         pres_order = None
 
         if policy.randomize_question_order or policy.randomize_option_order:
             import random
-            qq_objs = sorted(quiz.quiz_questions, key=lambda q: (q.section_id or uuid.UUID(int=0), q.question_order))
+            cached_questions = bundle.get("questions") or []
 
             question_order_list = []
             if policy.randomize_question_order:
                 by_sec: Dict[Any, List[str]] = {}
-                for qq in qq_objs:
-                    sec_key = str(qq.section_id) if qq.section_id else "default"
-                    by_sec.setdefault(sec_key, []).append(str(qq.id))
+                for q_item in cached_questions:
+                    sec_key = q_item.get("section_id") or "default"
+                    by_sec.setdefault(sec_key, []).append(str(q_item["id"]))
                 for sec_key, q_ids in by_sec.items():
                     rng = random.Random(f"{seed_hex}_{sec_key}")
                     shuffled = list(q_ids)
                     rng.shuffle(shuffled)
                     question_order_list.extend(shuffled)
             else:
-                question_order_list = [str(qq.id) for qq in qq_objs]
+                question_order_list = [str(q_item["id"]) for q_item in cached_questions]
 
             option_order_dict = {}
-            for qq in qq_objs:
-                snap = qq.question_snapshot or {}
-                q_type = snap.get("question_type") or ""
-                raw_options = snap.get("options") or []
-                opt_ids = [str(o.get("id") or o.get("option_id")) for o in raw_options if (o.get("id") or o.get("option_id"))]
+            for q_item in cached_questions:
+                qid_str = str(q_item["id"])
+                q_type = q_item.get("question_type") or ""
+                raw_options = q_item.get("options") or []
+                opt_ids = [str(o.get("id")) for o in raw_options if o.get("id")]
 
                 if policy.randomize_option_order and q_type not in ["true_false", "short_answer"] and len(opt_ids) > 1:
-                    rng_opt = random.Random(f"{seed_hex}_{qq.id}")
+                    rng_opt = random.Random(f"{seed_hex}_{qid_str}")
                     shuffled_opts = list(opt_ids)
                     rng_opt.shuffle(shuffled_opts)
-                    option_order_dict[str(qq.id)] = shuffled_opts
+                    option_order_dict[qid_str] = shuffled_opts
                 else:
-                    option_order_dict[str(qq.id)] = opt_ids
+                    option_order_dict[qid_str] = opt_ids
 
             pres_order = {
                 "question_order": question_order_list,
@@ -808,7 +827,7 @@ class StudentExamService:
             deadline_at=expires_at,
             duration_seconds=duration_seconds,
             extra_time_seconds=0,
-            published_quiz_version_id=pub_version.id if pub_version else None,
+            published_quiz_version_id=pub_version_id,
             presentation_seed=seed_hex,
             question_presentation_order=pres_order,
             active_session_token=str(session_id),
@@ -835,7 +854,7 @@ class StudentExamService:
         ev_created = AttemptEvent(
             attempt_id=new_attempt.id,
             event_type="ATTEMPT_CREATED",
-            event_metadata={"attempt_number": new_attempt.attempt_number, "published_version_id": str(pub_version.id) if pub_version else None},
+            event_metadata={"attempt_number": new_attempt.attempt_number, "published_version_id": str(pub_version_id) if pub_version_id else None},
             actor_type="student",
             occurred_at=now,
         )
@@ -877,13 +896,10 @@ class StudentExamService:
     def get_attempt_questions(db: Session, attempt_id: uuid.UUID, session_student_id: uuid.UUID) -> StudentAttemptDetailResponse:
         """
         Retrieves full question set and existing answers for an active attempt.
+        Uses Upstash Redis cache for shared quiz metadata, sections, questions, and security policy.
         CRITICAL SECURITY REQUIREMENT: Filters out correct answers, keys, and private explanations!
         """
         attempt = db.query(ExaminationAttempt).options(
-            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.subject),
-            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.configuration),
-            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.sections),
-            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.quiz_questions),
             joinedload(ExaminationAttempt.student).joinedload(Student.profile),
             joinedload(ExaminationAttempt.answers),
         ).filter(ExaminationAttempt.id == attempt_id).first()
@@ -910,73 +926,72 @@ class StudentExamService:
             attempt.submitted_at = expires_at
             db.commit()
 
-        quiz = attempt.quiz
-        cfg = quiz.configuration
+        bundle = get_cached_quiz_bundle(db, attempt.quiz_id)
+        if not bundle:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Examination quiz bundle not found")
 
-        # Sections
-        sections = sorted(quiz.sections, key=lambda s: s.section_order) if quiz.sections else []
-        section_responses = []
-        for s in sections:
-            section_responses.append(StudentSectionItemResponse(
-                id=s.id,
-                title=s.title,
-                description=s.description,
-                instructions=s.instructions,
-                section_order=s.section_order,
-                selection_rule=s.selection_rule,
-                required_question_count=s.required_question_count,
-                total_questions_count=len(s.questions) if s.questions else s.total_questions_count,
-                section_total_marks=float(s.section_total_marks or 0.0),
-            ))
+        quiz_meta = bundle["quiz"]
+        cfg_dict = bundle.get("cfg")
+        cfg = SimpleNamespace(**cfg_dict) if isinstance(cfg_dict, dict) else None
+        quiz_id_val = uuid.UUID(quiz_meta["id"])
 
-        # Questions: Sanitized from question_snapshot without answer keys!
+        # Sections from Redis cache
+        section_responses = [
+            StudentSectionItemResponse(
+                id=uuid.UUID(s["id"]),
+                title=s["title"],
+                description=s.get("description"),
+                instructions=s.get("instructions"),
+                section_order=s["section_order"],
+                selection_rule=s.get("selection_rule") or "all_compulsory",
+                required_question_count=s.get("required_question_count"),
+                total_questions_count=int(s.get("total_questions_count") or 0),
+                section_total_marks=float(s.get("section_total_marks") or 0.0),
+            )
+            for s in (bundle.get("sections") or [])
+        ]
+
+        # Questions: Sanitized & pre-stripped in cached bundle; apply per-attempt presentation order
         question_responses = []
 
-        # Check for frozen question presentation order (Phase 14 Randomization)
         pres = attempt.question_presentation_order or {}
         frozen_q_order = pres.get("question_order") or []
         frozen_opt_order = pres.get("option_order") or {}
+        cached_questions = list(bundle.get("questions") or [])
 
         if frozen_q_order:
             q_order_map = {qid_str: idx for idx, qid_str in enumerate(frozen_q_order)}
-            quiz_questions = sorted(quiz.quiz_questions, key=lambda q: q_order_map.get(str(q.id), 999999))
-        else:
-            quiz_questions = sorted(quiz.quiz_questions, key=lambda q: (q.section_id or uuid.UUID(int=0), q.question_order))
+            cached_questions.sort(key=lambda q: q_order_map.get(str(q["id"]), 999999))
 
-        for qq in quiz_questions:
-            snap = qq.question_snapshot or {}
-
-            # Sanitize options: exclude is_correct, explanation
-            raw_options = snap.get("options") or []
-            qq_id_str = str(qq.id)
+        for qq in cached_questions:
+            raw_options = list(qq.get("options") or [])
+            qq_id_str = str(qq["id"])
             if frozen_opt_order and qq_id_str in frozen_opt_order:
                 opt_order_map = {opt_id_str: idx for idx, opt_id_str in enumerate(frozen_opt_order[qq_id_str])}
-                raw_options = sorted(raw_options, key=lambda o: opt_order_map.get(str(o.get("id") or o.get("option_id") or ""), 999999))
+                raw_options.sort(key=lambda o: opt_order_map.get(str(o.get("id") or ""), 999999))
 
-            sanitized_options = []
-            for idx, opt in enumerate(raw_options, start=1):
-                opt_id = str(opt.get("id") or opt.get("option_id") or "")
-                opt_text = opt.get("text") or opt.get("option_text") or ""
-                opt_img = opt.get("image_url") or opt.get("option_image_path")
-                sanitized_options.append(StudentQuestionOptionResponse(
-                    id=opt_id,
-                    text=opt_text,
+            sanitized_options = [
+                StudentQuestionOptionResponse(
+                    id=str(opt.get("id") or ""),
+                    text=opt.get("text") or "",
                     order=idx,
-                    image_url=opt_img,
-                ))
+                    image_url=opt.get("image_url"),
+                )
+                for idx, opt in enumerate(raw_options, start=1)
+            ]
 
             q_resp = StudentQuestionItemResponse(
-                id=qq.id,
-                section_id=qq.section_id,
-                question_order=qq.question_order,
-                question_type=snap.get("question_type") or "single_choice",
-                question_text=snap.get("question_text") or "",
-                marks=float(qq.marks or snap.get("marks") or 1.0),
-                negative_marks=float(qq.negative_marks or snap.get("negative_marks") or 0.0),
-                is_compulsory=qq.is_compulsory,
-                code_language=snap.get("code_language"),
-                is_mathematical=bool(snap.get("is_mathematical", False)),
-                attachments=snap.get("attachments"),
+                id=uuid.UUID(qq_id_str),
+                section_id=uuid.UUID(qq["section_id"]) if qq.get("section_id") else None,
+                question_order=qq["question_order"],
+                question_type=qq.get("question_type") or "single_choice",
+                question_text=qq.get("question_text") or "",
+                marks=float(qq.get("marks") or 1.0),
+                negative_marks=float(qq.get("negative_marks") or 0.0),
+                is_compulsory=bool(qq.get("is_compulsory", True)),
+                code_language=qq.get("code_language"),
+                is_mathematical=bool(qq.get("is_mathematical", False)),
+                attachments=qq.get("attachments"),
                 options=sanitized_options if sanitized_options else None,
             )
             question_responses.append(q_resp)
@@ -994,9 +1009,9 @@ class StudentExamService:
 
         remaining = max(0, int((expires_at - now).total_seconds())) if attempt.status == "in_progress" else 0
 
-        # Phase 14 & Phase 23 Security Policy & Dynamic Watermark
+        # Phase 14 & Phase 23 Security Policy (cached) & Dynamic Watermark (per-student)
         from backend.app.services.security_service import SecurityService, _mask_identifier
-        sec_policy = SecurityService.get_effective_policy(db, quiz.id)
+        sec_policy = get_cached_effective_security_policy(db, quiz_id_val)
         wm_session = None
         watermark_str = None
         watermark_enabled = bool(sec_policy.enable_watermark or (cfg.watermark_enabled if cfg else False))
@@ -1099,9 +1114,9 @@ class StudentExamService:
 
         return StudentAttemptDetailResponse(
             attempt_id=attempt.id,
-            quiz_id=quiz.id,
-            quiz_title=quiz.title,
-            subject_name=quiz.subject.subject_name if quiz.subject else None,
+            quiz_id=quiz_id_val,
+            quiz_title=quiz_meta["title"],
+            subject_name=quiz_meta.get("subject_name"),
             student_name=attempt.student.full_name,
             student_identifier=attempt.student.profile.student_identifier if attempt.student.profile else None,
             status=attempt.status,

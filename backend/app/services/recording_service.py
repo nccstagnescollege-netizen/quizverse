@@ -246,6 +246,8 @@ class RecordingService:
         db.add(audit)
         db.commit()
         db.refresh(cfg)
+        from backend.app.services.exam_cache_service import invalidate_quiz_cache
+        invalidate_quiz_cache(quiz_id)
 
         return QuizRecordingSettingsResponse(
             quiz_id=quiz_id,

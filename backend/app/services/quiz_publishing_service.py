@@ -129,6 +129,8 @@ def update_quiz_configuration(
     quiz.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(config)
+    from backend.app.services.exam_cache_service import invalidate_quiz_cache
+    invalidate_quiz_cache(quiz_id)
     return config
 
 
@@ -284,6 +286,8 @@ def publish_quiz(
 
     db.commit()
     db.refresh(quiz)
+    from backend.app.services.exam_cache_service import invalidate_quiz_cache
+    invalidate_quiz_cache(quiz_id)
 
     return {
         "success": True,
@@ -372,6 +376,8 @@ def unpublish_quiz(
     )
 
     db.commit()
+    from backend.app.services.exam_cache_service import invalidate_quiz_cache
+    invalidate_quiz_cache(quiz_id)
     return {
         "success": True,
         "quiz_id": str(quiz.id),
@@ -415,6 +421,8 @@ def archive_quiz(
     )
 
     db.commit()
+    from backend.app.services.exam_cache_service import invalidate_quiz_cache
+    invalidate_quiz_cache(quiz_id)
     return {
         "success": True,
         "quiz_id": str(quiz.id),

@@ -230,6 +230,8 @@ def update_quiz_details(db: Session, admin: Admin, quiz_id: uuid.UUID, payload: 
     quiz.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(quiz)
+    from backend.app.services.exam_cache_service import invalidate_quiz_cache
+    invalidate_quiz_cache(quiz_id)
     return quiz
 
 
@@ -266,6 +268,8 @@ def create_quiz_section(db: Session, admin: Admin, quiz_id: uuid.UUID, payload: 
     db.add(section)
     db.commit()
     db.refresh(section)
+    from backend.app.services.exam_cache_service import invalidate_quiz_cache
+    invalidate_quiz_cache(quiz_id)
     return section
 
 
@@ -348,6 +352,8 @@ def reorder_quiz_sections(db: Session, admin: Admin, quiz_id: uuid.UUID, section
         ).update({"section_order": item.section_order})
 
     db.commit()
+    from backend.app.services.exam_cache_service import invalidate_quiz_cache
+    invalidate_quiz_cache(quiz_id)
 
 
 # =============================================================================
@@ -778,6 +784,8 @@ def reorder_quiz_questions(db: Session, admin: Admin, quiz_id: uuid.UUID, items:
         ).update(update_data)
 
     db.commit()
+    from backend.app.services.exam_cache_service import invalidate_quiz_cache
+    invalidate_quiz_cache(quiz_id)
 
 
 # =============================================================================
@@ -805,6 +813,8 @@ def recalculate_quiz_totals(db: Session, quiz_id: uuid.UUID) -> None:
         "updated_at": datetime.now(timezone.utc),
     })
     db.commit()
+    from backend.app.services.exam_cache_service import invalidate_quiz_cache
+    invalidate_quiz_cache(quiz_id)
 
 
 def calculate_scoring_summary(db: Session, quiz_id: uuid.UUID) -> QuizScoringSummary:
