@@ -134,7 +134,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
     }
     isExchangingSignalsRef.current = true;
     try {
-      const scheduleFlush = (delayMs = 150) => {
+      const scheduleFlush = (delayMs = 50) => {
         if (flushSignalTimerRef.current) return;
         flushSignalTimerRef.current = setTimeout(() => {
           flushSignalTimerRef.current = null;
@@ -278,15 +278,29 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             tracks.push(ev.track);
             const nextStream = new MediaStream(tracks);
             remoteStreamsRef.current.set(sender, nextStream);
+            ev.track.onmute = () => {
+              if (ev.track.kind === 'video') {
+                videoReadyPeersRef.current.delete(sender);
+                setStreamVersion((v) => v + 1);
+              }
+            };
             ev.track.onunmute = () => {
               setStreamVersion((v) => v + 1);
+            };
+            ev.track.onended = () => {
+              if (ev.track.kind === 'video') {
+                videoReadyPeersRef.current.delete(sender);
+                setStreamVersion((v) => v + 1);
+              }
             };
             setStreamVersion((v) => v + 1);
           };
 
           pc.oniceconnectionstatechange = () => {
             iceStatesRef.current.set(sender, pc.iceConnectionState);
-            if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+            if (pc.iceConnectionState === 'disconnected') {
+              videoReadyPeersRef.current.delete(sender);
+            } else if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
               peerConnectionsRef.current.delete(sender);
               remoteStreamsRef.current.delete(sender);
               videoReadyPeersRef.current.delete(sender);
@@ -302,7 +316,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                 target_peer_id: sender,
                 candidate: ev.candidate.toJSON() as Record<string, any>,
               });
-              scheduleFlush(150);
+              scheduleFlush(50);
             }
           };
 
@@ -321,7 +335,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             target_peer_id: sender,
             sdp: answer.sdp,
           });
-          scheduleFlush(100);
+          scheduleFlush(50);
         } else if (sig.type === 'candidate' && sig.candidate) {
           const cand = sig.candidate as RTCIceCandidateInit;
           const pcMap = isScreenSignal ? screenPeerConnectionsRef.current : peerConnectionsRef.current;
@@ -423,15 +437,15 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
     };
     scheduleFeedPoll();
 
-    // Adaptive WebRTC signaling: fast 1.5s while connecting, 10s ±20% jitter steady state
+    // Fast WebRTC signaling: 450ms while connecting/handshaking, 10s ±20% jitter steady state
     const getMonitorSignalDelayMs = (): number => {
-      if (outgoingSignalsRef.current.length > 0) return 1500;
+      if (outgoingSignalsRef.current.length > 0) return 350;
       const visiblePeers = Array.from(visiblePeerIdsRef.current);
       const anyHandshaking = visiblePeers.some((pid) => {
         const pc = peerConnectionsRef.current.get(pid);
         return !pc || pc.iceConnectionState === 'new' || pc.iceConnectionState === 'checking';
       });
-      return anyHandshaking ? 1500 : withJitter(10000);
+      return anyHandshaking ? 450 : withJitter(10000);
     };
 
     const scheduleSignalTick = () => {
@@ -1075,8 +1089,9 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                     }
 
                     const relayFrame = relayFramesRef.current.get(p.peer_id);
-                    const hasVideoTrack = Boolean(remoteStream && remoteStream.getVideoTracks().length > 0);
-                    const isVideoPlaying = videoReadyPeersRef.current.has(p.peer_id);
+                    const camTrack = remoteStream?.getVideoTracks()[0];
+                    const hasVideoTrack = Boolean(camTrack && camTrack.readyState === 'live' && !camTrack.muted);
+                    const isVideoPlaying = hasVideoTrack && videoReadyPeersRef.current.has(p.peer_id);
                     const iceState = iceStatesRef.current.get(p.peer_id) || 'new';
 
                     if (p.camera_status !== 'Connected') {
@@ -1092,7 +1107,14 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
 
                     return (
                       <div className="w-full h-full flex items-center justify-center relative">
-                        {hasVideoTrack && (
+                        {relayFrame && (
+                          <img
+                            src={relayFrame}
+                            alt={`${p.candidate_name} live camera relay`}
+                            className="absolute inset-0 w-full h-full object-contain"
+                          />
+                        )}
+                        {remoteStream && remoteStream.getVideoTracks().length > 0 && (
                           <video
                             ref={(el) => {
                               if (el && remoteStream && el.srcObject !== remoteStream) {
@@ -1118,14 +1140,9 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                             autoPlay
                             playsInline
                             muted={true}
-                            className={`w-full h-full object-contain ${isVideoPlaying ? 'opacity-100' : 'opacity-0'}`}
-                          />
-                        )}
-                        {!isVideoPlaying && relayFrame && (
-                          <img
-                            src={relayFrame}
-                            alt={`${p.candidate_name} live camera relay`}
-                            className="absolute inset-0 w-full h-full object-contain"
+                            className={`relative z-10 w-full h-full object-contain transition-opacity ${
+                              isVideoPlaying ? 'opacity-100' : 'opacity-0'
+                            }`}
                           />
                         )}
                         {!isVideoPlaying && !relayFrame && (

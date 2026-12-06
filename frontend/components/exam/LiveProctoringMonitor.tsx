@@ -506,11 +506,30 @@ export function LiveProctoringMonitor({
     let isMounted = true;
     let activeStream: MediaStream | null = null;
 
+    const isMobileEnv =
+      typeof navigator !== 'undefined' &&
+      ((navigator as any).userAgentData?.mobile === true ||
+        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || ''));
+
     async function acquireStreamWithFallback(): Promise<MediaStream | null> {
       const videoConstraint: MediaTrackConstraints | boolean = webcamRequired
-        ? { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } }
+        ? isMobileEnv
+          ? {
+              facingMode: 'user',
+              width: { ideal: 480, max: 640 },
+              height: { ideal: 360, max: 480 },
+              frameRate: { ideal: 15, max: 24 },
+            }
+          : {
+              facingMode: 'user',
+              width: { ideal: 960, max: 1280 },
+              height: { ideal: 540, max: 720 },
+              frameRate: { ideal: 20, max: 24 },
+            }
         : false;
-      const audioConstraint: boolean = micRequired;
+      const audioConstraint: MediaTrackConstraints | boolean = micRequired
+        ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        : false;
 
       try {
         return await navigator.mediaDevices.getUserMedia({
@@ -876,7 +895,7 @@ export function LiveProctoringMonitor({
       }
     };
 
-    const scheduleSignalFlush = (delayMs = 200) => {
+    const scheduleSignalFlush = (delayMs = 50) => {
       if (!isMounted || flushTimer || !pollSignalsFn) return;
       flushTimer = setTimeout(() => {
         flushTimer = null;
@@ -923,8 +942,9 @@ export function LiveProctoringMonitor({
                 if (!params.encodings || params.encodings.length === 0) {
                   params.encodings = [{}];
                 }
-                params.encodings[0].maxBitrate = 1_500_000;
-                params.degradationPreference = 'maintain-resolution';
+                params.encodings[0].maxBitrate = isMobileDevice ? 350_000 : 750_000;
+                params.encodings[0].maxFramerate = isMobileDevice ? 15 : 24;
+                params.degradationPreference = isMobileDevice ? 'maintain-framerate' : 'maintain-resolution';
                 sender.setParameters(params).catch(() => {});
               } catch {}
             }
@@ -939,7 +959,7 @@ export function LiveProctoringMonitor({
               target_peer_id: targetPeerId,
               candidate: ev.candidate.toJSON() as Record<string, any>,
             });
-            scheduleSignalFlush(150);
+            scheduleSignalFlush(50);
           }
         };
 
@@ -949,7 +969,7 @@ export function LiveProctoringMonitor({
             if (pc.iceConnectionState !== 'disconnected') {
               peerConnectionsRef.current.delete(targetPeerId);
             }
-            scheduleSignalFlush(200);
+            scheduleSignalFlush(80);
           }
         };
 
@@ -962,7 +982,7 @@ export function LiveProctoringMonitor({
           target_peer_id: targetPeerId,
           sdp: offer.sdp,
         });
-        scheduleSignalFlush(100);
+        scheduleSignalFlush(40);
       } catch (e) {
         console.warn('Student WebRTC offer creation warning:', e);
       }
@@ -1015,12 +1035,16 @@ export function LiveProctoringMonitor({
         try {
           // Adaptive HTTPS frame relay fallback when an invigilator is active and WebRTC ICE has not connected yet
           const nowMs = Date.now();
-          if (activeInvigilatorPeers.size > 0 && nowMs - lastRelayFrameSentAt >= 2200) {
+          if (activeInvigilatorPeers.size > 0 && nowMs - lastRelayFrameSentAt >= 1500) {
             const anyIceConnected = Array.from(peerConnectionsRef.current.values()).some(
               (pc) => pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed',
             );
             if (!anyIceConnected) {
-              const frameUrl = captureVideoFrameDataUrl(captureVideoRef.current || videoRef.current, 640, 0.78);
+              const frameUrl = captureVideoFrameDataUrl(
+                captureVideoRef.current || videoRef.current,
+                isMobileDevice ? 400 : 640,
+                isMobileDevice ? 0.68 : 0.78,
+              );
               const audioRms = analyserRef.current ? Math.round(aiProctoringService.analyzeAudioLevel(analyserRef.current).rmsLevel) : 0;
               if (frameUrl) {
                 lastRelayFrameSentAt = nowMs;
@@ -1095,6 +1119,29 @@ export function LiveProctoringMonitor({
             } else if (sig.type === 'join' && sig.metadata?.role === 'invigilator') {
               lastHandshakeActivityAt = Date.now();
               await createOfferForPeer(sender);
+              // Push an immediate preview frame while WebRTC ICE finishes negotiating (crucial on mobile networks)
+              if (nowMs - lastRelayFrameSentAt >= 1000) {
+                const instantFrame = captureVideoFrameDataUrl(
+                  captureVideoRef.current || videoRef.current,
+                  isMobileDevice ? 400 : 640,
+                  isMobileDevice ? 0.68 : 0.78,
+                );
+                if (instantFrame) {
+                  lastRelayFrameSentAt = Date.now();
+                  outgoingWebRTCSignalsRef.current.push({
+                    type: 'ping',
+                    sender_peer_id: peerId,
+                    target_peer_id: sender,
+                    metadata: {
+                      frame_data_url: instantFrame,
+                      audio_rms: analyserRef.current
+                        ? Math.round(aiProctoringService.analyzeAudioLevel(analyserRef.current).rmsLevel)
+                        : 0,
+                    },
+                  });
+                  scheduleSignalFlush(40);
+                }
+              }
               if (screenStreamRef.current) {
                 await sendScreenOfferToPeer(sender, screenStreamRef.current);
               }
@@ -1137,7 +1184,7 @@ export function LiveProctoringMonitor({
       };
 
       const getNextPollDelayMs = (): number => {
-        if (outgoingWebRTCSignalsRef.current.length > 0) return 1500;
+        if (outgoingWebRTCSignalsRef.current.length > 0) return 350;
         const pcs = Array.from(peerConnectionsRef.current.values());
         const anyChecking = pcs.some(
           (pc) => pc.iceConnectionState === 'new' || pc.iceConnectionState === 'checking',
@@ -1145,8 +1192,8 @@ export function LiveProctoringMonitor({
         const anyConnected = pcs.some(
           (pc) => pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed',
         );
-        if (anyChecking || (!anyConnected && activeInvigilatorPeers.size > 0 && Date.now() - lastHandshakeActivityAt < 12000)) {
-          return 1500;
+        if (anyChecking || (!anyConnected && activeInvigilatorPeers.size > 0 && Date.now() - lastHandshakeActivityAt < 15000)) {
+          return 450;
         }
         return withJitter(10000);
       };
