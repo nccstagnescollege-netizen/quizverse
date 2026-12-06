@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   BarChart3,
   TrendingUp,
@@ -26,25 +27,7 @@ import {
   Activity,
   FileText,
 } from 'lucide-react';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-  PieChart,
-  Pie,
-  Cell,
-  LineChart,
-  Line,
-  AreaChart,
-  Area,
-} from 'recharts';
 import { useAuth } from '@/contexts/AuthContext';
-import { useTheme } from '@/contexts/ThemeContext';
 import {
   analyticsService,
   AnalyticsFilterParams,
@@ -64,12 +47,35 @@ import {
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { invalidateAdminCache } from '@/lib/adminFetchCache';
 
+const ChartPlaceholder = () => (
+  <div className="w-full h-full rounded-xl bg-slate-800/40 animate-pulse border border-slate-700/40" />
+);
+
+const PassFailDonutChart = dynamic(
+  () => import('./AnalyticsCharts').then((m) => m.PassFailDonutChart),
+  { ssr: false, loading: ChartPlaceholder }
+);
+const OverviewTrajectoryChart = dynamic(
+  () => import('./AnalyticsCharts').then((m) => m.OverviewTrajectoryChart),
+  { ssr: false, loading: ChartPlaceholder }
+);
+const PassFailTimelineChart = dynamic(
+  () => import('./AnalyticsCharts').then((m) => m.PassFailTimelineChart),
+  { ssr: false, loading: ChartPlaceholder }
+);
+const ScoreDistributionChart = dynamic(
+  () => import('./AnalyticsCharts').then((m) => m.ScoreDistributionChart),
+  { ssr: false, loading: ChartPlaceholder }
+);
+const HistoricalTrendsChart = dynamic(
+  () => import('./AnalyticsCharts').then((m) => m.HistoricalTrendsChart),
+  { ssr: false, loading: ChartPlaceholder }
+);
+
 const PIE_COLORS = ['#10b981', '#f43f5e', '#06b6d4', '#f59e0b', '#8b5cf6', '#ec4899'];
-const SCORE_COLORS = ['#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16', '#22c55e', '#10b981', '#06b6d4', '#3b82f6', '#8b5cf6'];
 
 export function AnalyticsDashboardView() {
   const { token, isSuperAdmin } = useAuth();
-  const { chartColors } = useTheme();
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<
@@ -552,28 +558,10 @@ export function AnalyticsDashboardView() {
               </h3>
               <div className="h-52 flex items-center justify-center">
                 {passFail && (passFail.overall_pass_count > 0 || passFail.overall_fail_count > 0) ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={[
-                          { name: 'Passed', value: passFail.overall_pass_count },
-                          { name: 'Failed', value: passFail.overall_fail_count },
-                        ]}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={55}
-                        outerRadius={80}
-                        paddingAngle={5}
-                      >
-                        <Cell fill="#10b981" />
-                        <Cell fill="#f43f5e" />
-                      </Pie>
-                      <Tooltip contentStyle={{ backgroundColor: chartColors.tooltipBg, borderColor: chartColors.tooltipBorder, color: chartColors.tooltipText, borderRadius: '12px' }} itemStyle={{ color: chartColors.tooltipText }} />
-                      <Legend verticalAlign="bottom" height={36} />
-                    </PieChart>
-                  </ResponsiveContainer>
+                  <PassFailDonutChart
+                    passedCount={passFail.overall_pass_count}
+                    failedCount={passFail.overall_fail_count}
+                  />
                 ) : (
                   <div className="text-xs text-muted-foreground">No evaluated examination records found.</div>
                 )}
@@ -589,27 +577,7 @@ export function AnalyticsDashboardView() {
             </h3>
             <div className="h-64">
               {trends && trends.data_points.length > 0 ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={trends.data_points}>
-                    <defs>
-                      <linearGradient id="colorAttempts" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.4} />
-                        <stop offset="95%" stopColor="#06b6d4" stopOpacity={0} />
-                      </linearGradient>
-                      <linearGradient id="colorCompleted" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
-                        <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
-                    <XAxis dataKey="date" stroke={chartColors.text} textAnchor="end" fontSize={10} />
-                    <YAxis stroke={chartColors.text} fontSize={10} allowDecimals={false} />
-                    <Tooltip contentStyle={{ backgroundColor: chartColors.tooltipBg, borderColor: chartColors.tooltipBorder, color: chartColors.tooltipText, borderRadius: '12px' }} itemStyle={{ color: chartColors.tooltipText }} />
-                    <Legend verticalAlign="top" height={36} />
-                    <Area type="monotone" dataKey="attempts_started" name="Started Attempts" stroke="#06b6d4" fillOpacity={1} fill="url(#colorAttempts)" />
-                    <Area type="monotone" dataKey="attempts_submitted" name="Submitted Attempts" stroke="#10b981" fillOpacity={1} fill="url(#colorCompleted)" />
-                  </AreaChart>
-                </ResponsiveContainer>
+                <OverviewTrajectoryChart dataPoints={trends.data_points} />
               ) : (
                 <div className="h-full flex items-center justify-center text-xs text-slate-500">
                   No activity points recorded in this period.
@@ -1062,20 +1030,7 @@ export function AnalyticsDashboardView() {
             <div className="p-5 rounded-2xl bg-surface-card border border-surface-border space-y-4">
               <h3 className="text-sm font-semibold text-white">Pass vs Fail Evaluation Timeline</h3>
               <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={passFail.trend_over_time}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
-                    <XAxis dataKey="date" stroke={chartColors.text} fontSize={10} />
-                    <YAxis stroke={chartColors.text} fontSize={10} allowDecimals={false} />
-                    <Tooltip
-                      contentStyle={{ backgroundColor: chartColors.tooltipBg, borderColor: chartColors.tooltipBorder, color: chartColors.tooltipText, borderRadius: '12px' }}
-                      itemStyle={{ color: chartColors.tooltipText }}
-                    />
-                    <Legend verticalAlign="top" height={36} />
-                    <Bar dataKey="passed" name="Passed" fill="#10b981" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="failed" name="Failed" fill="#f43f5e" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <PassFailTimelineChart data={passFail.trend_over_time} />
               </div>
             </div>
           )}
@@ -1098,23 +1053,7 @@ export function AnalyticsDashboardView() {
             </div>
 
             <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={distribution.score_bands}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
-                  <XAxis dataKey="band" stroke={chartColors.text} fontSize={10} />
-                  <YAxis stroke={chartColors.text} fontSize={10} allowDecimals={false} />
-                  <Tooltip
-                    contentStyle={{ backgroundColor: chartColors.tooltipBg, borderColor: chartColors.tooltipBorder, color: chartColors.tooltipText, borderRadius: '12px' }}
-                    itemStyle={{ color: chartColors.tooltipText }}
-                    formatter={(val: any, name: any, item: any) => [`${val} students (${item.payload.percentage}%)`, 'Students']}
-                  />
-                  <Bar dataKey="count" radius={[6, 6, 0, 0]}>
-                    {distribution.score_bands.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={SCORE_COLORS[index % SCORE_COLORS.length]} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+              <ScoreDistributionChart scoreBands={distribution.score_bands} />
             </div>
           </div>
         </div>
@@ -1271,18 +1210,7 @@ export function AnalyticsDashboardView() {
           <div className="p-5 rounded-2xl bg-surface-card border border-surface-border space-y-4">
             <h3 className="text-sm font-semibold text-white">Daily Examination Volume & Completions</h3>
             <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={trends.data_points}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
-                  <XAxis dataKey="date" stroke={chartColors.text} fontSize={10} />
-                  <YAxis stroke={chartColors.text} fontSize={10} allowDecimals={false} />
-                  <Tooltip contentStyle={{ backgroundColor: chartColors.tooltipBg, borderColor: chartColors.tooltipBorder, color: chartColors.tooltipText, borderRadius: '12px' }} itemStyle={{ color: chartColors.tooltipText }} />
-                  <Legend verticalAlign="top" height={36} />
-                  <Line type="monotone" dataKey="attempts_started" name="Started Attempts" stroke="#06b6d4" strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="attempts_submitted" name="Submitted Attempts" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} />
-                  <Line type="monotone" dataKey="results_published" name="Results Published" stroke="#f59e0b" strokeWidth={2} strokeDasharray="5 5" />
-                </LineChart>
-              </ResponsiveContainer>
+              <HistoricalTrendsChart dataPoints={trends.data_points} />
             </div>
           </div>
         </div>

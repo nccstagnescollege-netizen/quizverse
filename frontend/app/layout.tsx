@@ -7,14 +7,22 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
+  themeColor: '#020617',
 };
 
 export const metadata: Metadata = {
   title: 'QUIZVERSE | Next-Gen 3D Examination Platform',
   description:
     'Advanced 3D interactive online quiz and examination platform with sub-millisecond edge API and proctored spatial assessment.',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    title: 'QUIZVERSE',
+    statusBarStyle: 'black-translucent',
+  },
   icons: {
     icon: '/favicon.svg',
+    apple: '/favicon.svg',
   },
 };
 

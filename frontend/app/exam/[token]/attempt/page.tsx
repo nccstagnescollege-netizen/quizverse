@@ -48,6 +48,7 @@ import { LiveProctoringMonitor } from '@/components/exam/LiveProctoringMonitor';
 import { interruptionService } from '@/services/interruptionService';
 import { InterruptionRecoveryModal, InterruptionType } from '@/components/exam/InterruptionRecoveryModal';
 import { FullscreenGate } from '@/components/exam/FullscreenGate';
+import { NetworkStatusToast, NetworkToastMode } from '@/components/exam/NetworkStatusToast';
 
 export default function ExamAttemptPage() {
   const params = useParams();
@@ -117,6 +118,19 @@ export default function ExamAttemptPage() {
   const [interruptionType, setInterruptionType] = useState<InterruptionType>('network_offline');
   const [interruptionMessage, setInterruptionMessage] = useState<string | undefined>(undefined);
   const [queuedAnswersCount, setQueuedAnswersCount] = useState<number>(0);
+  const [networkToast, setNetworkToast] = useState<NetworkToastMode>('hidden');
+  const networkToastTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  const showTimedSyncedToast = useCallback(() => {
+    setNetworkToast('synced');
+    if (networkToastTimerRef.current) {
+      clearTimeout(networkToastTimerRef.current);
+    }
+    networkToastTimerRef.current = setTimeout(() => {
+      setNetworkToast('hidden');
+      networkToastTimerRef.current = null;
+    }, 4000);
+  }, []);
 
   // 0. Guard against accessing concluded examinations (scoped by attempt/candidate)
   useEffect(() => {
@@ -242,12 +256,15 @@ export default function ExamAttemptPage() {
 
   // 2. Network connectivity listeners
   useEffect(() => {
-    const handleOnline = () => {
+    const handleOnline = async () => {
       setIsOnline(true);
-      setSyncStatus('saved');
       setInterruptionModalOpen(false);
       if (attemptDetail && sessionToken) {
-        flushOfflineQueues(attemptDetail.attempt_id, sessionToken);
+        setSyncStatus('syncing');
+        setNetworkToast('syncing');
+        await flushOfflineQueues(attemptDetail.attempt_id, sessionToken);
+        setSyncStatus('saved');
+        showTimedSyncedToast();
         sendSecurityEvent('NETWORK', 'NETWORK_RECONNECTED');
         interruptionService.recordInterruptionEvent(sessionToken, {
           attempt_id: attemptDetail.attempt_id,
@@ -256,11 +273,15 @@ export default function ExamAttemptPage() {
           severity_level: 0,
           idempotency_key: `net_on_${attemptDetail.attempt_id}_${Date.now()}`,
         }).catch(() => {});
+      } else {
+        setSyncStatus('saved');
+        showTimedSyncedToast();
       }
     };
     const handleOffline = () => {
       setIsOnline(false);
       setSyncStatus('offline');
+      setNetworkToast('offline');
       setInterruptionType('network_offline');
       setInterruptionModalOpen(true);
       try {
@@ -287,7 +308,7 @@ export default function ExamAttemptPage() {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
     };
-  }, [attemptDetail, sessionToken, flushOfflineQueues]);
+  }, [attemptDetail, sessionToken, flushOfflineQueues, showTimedSyncedToast]);
 
   // 2b. Phase 14 & 22 Security Telemetry Sender
   const sendSecurityEvent = useCallback(async (
@@ -713,12 +734,14 @@ export default function ExamAttemptPage() {
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setSyncStatus('offline');
+      setNetworkToast('offline');
       try {
         const pending = JSON.parse(localStorage.getItem(`qv_pending_answers_${attemptDetail.attempt_id}`) || '{}');
         queuedEntries.forEach((op) => {
           pending[op.quiz_question_id] = op;
         });
         localStorage.setItem(`qv_pending_answers_${attemptDetail.attempt_id}`, JSON.stringify(pending));
+        setQueuedAnswersCount(Object.keys(pending).length);
       } catch {}
       return;
     }
@@ -727,17 +750,22 @@ export default function ExamAttemptPage() {
       setSyncStatus('syncing');
       await studentExamService.batchSaveAnswers(attemptDetail.attempt_id, sessionToken, queuedEntries);
       setSyncStatus('saved');
+      if (networkToast === 'offline' || networkToast === 'syncing') {
+        showTimedSyncedToast();
+      }
     } catch {
       setSyncStatus('failed');
+      setNetworkToast('offline');
       try {
         const pending = JSON.parse(localStorage.getItem(`qv_pending_answers_${attemptDetail.attempt_id}`) || '{}');
         queuedEntries.forEach((op) => {
           pending[op.quiz_question_id] = op;
         });
         localStorage.setItem(`qv_pending_answers_${attemptDetail.attempt_id}`, JSON.stringify(pending));
+        setQueuedAnswersCount(Object.keys(pending).length);
       } catch {}
     }
-  }, [attemptDetail, sessionToken]);
+  }, [attemptDetail, sessionToken, networkToast, showTimedSyncedToast]);
 
   useEffect(() => {
     return () => {
@@ -1762,6 +1790,21 @@ export default function ExamAttemptPage() {
           }
         }}
         customMessage={interruptionMessage}
+      />
+
+      <NetworkStatusToast
+        mode={networkToast}
+        queuedCount={queuedAnswersCount}
+        onRetrySync={() => {
+          if (attemptDetail && sessionToken) {
+            setNetworkToast('syncing');
+            flushOfflineQueues(attemptDetail.attempt_id, sessionToken).then(() => {
+              setSyncStatus('saved');
+              showTimedSyncedToast();
+            });
+          }
+        }}
+        onDismiss={() => setNetworkToast('hidden')}
       />
     </div>
     </FullscreenGate>
