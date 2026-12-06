@@ -513,17 +513,44 @@ export function LiveProctoringMonitor({
 
     let isMounted = true;
     const peerId = studentPeerIdRef.current;
+    const pendingIceMap = new Map<string, RTCIceCandidateInit[]>();
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    let pollSignalsFn: (() => Promise<void>) | null = null;
 
-    const createOfferForPeer = async (targetPeerId: string) => {
+    const scheduleSignalFlush = (delayMs = 250) => {
+      if (!isMounted || flushTimer || !pollSignalsFn) return;
+      flushTimer = setTimeout(() => {
+        flushTimer = null;
+        if (isMounted && pollSignalsFn) {
+          pollSignalsFn();
+        }
+      }, delayMs);
+    };
+
+    const createOfferForPeer = async (targetPeerId: string, force = false) => {
       try {
         const existing = peerConnectionsRef.current.get(targetPeerId);
+        if (
+          existing &&
+          !force &&
+          existing.iceConnectionState !== 'failed' &&
+          existing.iceConnectionState !== 'closed' &&
+          existing.iceConnectionState !== 'disconnected'
+        ) {
+          return;
+        }
         if (existing) {
           existing.close();
           peerConnectionsRef.current.delete(targetPeerId);
         }
+        pendingIceMap.delete(targetPeerId);
 
         const pc = new RTCPeerConnection({
-          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun.cloudflare.com:3478' },
+          ],
         });
         peerConnectionsRef.current.set(targetPeerId, pc);
 
@@ -539,6 +566,13 @@ export function LiveProctoringMonitor({
               target_peer_id: targetPeerId,
               candidate: ev.candidate.toJSON() as Record<string, any>,
             });
+            scheduleSignalFlush(200);
+          }
+        };
+
+        pc.oniceconnectionstatechange = () => {
+          if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+            peerConnectionsRef.current.delete(targetPeerId);
           }
         };
 
@@ -550,6 +584,7 @@ export function LiveProctoringMonitor({
           target_peer_id: targetPeerId,
           sdp: offer.sdp,
         });
+        scheduleSignalFlush(100);
       } catch (e) {
         console.warn('Student WebRTC offer creation warning:', e);
       }
@@ -590,16 +625,26 @@ export function LiveProctoringMonitor({
             const sender = sig.sender_peer_id;
             if (!sender) continue;
             if (sig.type === 'join' && sig.metadata?.role === 'invigilator') {
-              await createOfferForPeer(sender);
+              await createOfferForPeer(sender, Boolean(sig.metadata?.force));
             } else if (sig.type === 'answer' && sig.sdp) {
               const pc = peerConnectionsRef.current.get(sender);
               if (pc && pc.signalingState !== 'stable') {
                 await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: sig.sdp }));
+                const queued = pendingIceMap.get(sender) || [];
+                pendingIceMap.delete(sender);
+                for (const cand of queued) {
+                  await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+                }
               }
             } else if (sig.type === 'candidate' && sig.candidate) {
+              const cand = sig.candidate as RTCIceCandidateInit;
               const pc = peerConnectionsRef.current.get(sender);
-              if (pc) {
-                await pc.addIceCandidate(new RTCIceCandidate(sig.candidate as RTCIceCandidateInit)).catch(() => {});
+              if (pc && pc.remoteDescription) {
+                await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+              } else {
+                const q = pendingIceMap.get(sender) || [];
+                q.push(cand);
+                pendingIceMap.set(sender, q);
               }
             }
           }
@@ -608,8 +653,9 @@ export function LiveProctoringMonitor({
         }
       };
 
+      pollSignalsFn = pollSignals;
       await pollSignals();
-      const timer = setInterval(pollSignals, 3000);
+      const timer = setInterval(pollSignals, 1500);
       return timer;
     };
 
@@ -621,6 +667,7 @@ export function LiveProctoringMonitor({
 
     return () => {
       isMounted = false;
+      if (flushTimer) clearTimeout(flushTimer);
       if (intervalTimer) clearInterval(intervalTimer);
       peerConnectionsRef.current.forEach((pc) => pc.close());
       peerConnectionsRef.current.clear();

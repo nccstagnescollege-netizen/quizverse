@@ -150,12 +150,18 @@ class LiveMediaMonitoringService:
                 proct_sess.microphone_status = "granted" if microphone_status == "Connected" else microphone_status.lower()
                 proct_sess.last_heartbeat_at = datetime.now(timezone.utc)
 
-        db.commit()
-        db.refresh(new_session)
-
-        # Announce joining to all active room peers stored in DB
-        room_str = str(room.id)
-        _SIGNAL_BUFFER[room_str].setdefault(peer_id, [])
+        # Store outgoing signals inside target session.device_info["_webrtc_signals"]
+        # so multi-worker deployments share WebRTC signaling seamlessly without in-memory loss.
+        initial_signals: List[Dict[str, Any]] = []
+        other_active_sessions = (
+            db.query(MediaParticipantSession)
+            .filter(
+                MediaParticipantSession.room_id == room.id,
+                MediaParticipantSession.is_active == True,
+                MediaParticipantSession.peer_id != peer_id,
+            )
+            .all()
+        )
         join_signal = {
             "type": "join",
             "sender_peer_id": peer_id,
@@ -167,37 +173,33 @@ class LiveMediaMonitoringService:
                 "microphone_status": microphone_status,
             }
         }
-        other_active_sessions = (
-            db.query(MediaParticipantSession)
-            .filter(
-                MediaParticipantSession.room_id == room.id,
-                MediaParticipantSession.is_active == True,
-                MediaParticipantSession.peer_id != peer_id,
-            )
-            .all()
-        )
-        notified_peers = set()
+        seen_peers = set()
         for other in other_active_sessions:
-            if not other.peer_id or other.peer_id in notified_peers:
+            if not other.peer_id or other.peer_id in seen_peers:
                 continue
-            notified_peers.add(other.peer_id)
-            buf = _SIGNAL_BUFFER[room_str][other.peer_id]
-            if len(buf) < 50:
-                buf.append(join_signal)
-            # When a student joins an active room with waiting invigilators, notify the student immediately
+            seen_peers.add(other.peer_id)
+            other_info = dict(other.device_info or {})
+            other_q = list(other_info.get("_webrtc_signals") or [])
+            if len(other_q) < 50:
+                other_q.append(join_signal)
+            other_info["_webrtc_signals"] = other_q
+            other.device_info = other_info
+
             if role in ("student", "candidate") and other.role in ("invigilator", "admin"):
-                _SIGNAL_BUFFER[room_str][peer_id].append({
+                initial_signals.append({
                     "type": "join",
                     "sender_peer_id": other.peer_id,
                     "target_peer_id": peer_id,
                     "metadata": {"role": "invigilator"},
                 })
-        # Also catch any buffered peer_ids not present cleanly
-        for target_peer in list(_SIGNAL_BUFFER[room_str].keys()):
-            if target_peer != peer_id and target_peer not in notified_peers:
-                buf = _SIGNAL_BUFFER[room_str][target_peer]
-                if len(buf) < 50:
-                    buf.append(join_signal)
+
+        if initial_signals:
+            self_info = dict(new_session.device_info or {})
+            self_info["_webrtc_signals"] = initial_signals
+            new_session.device_info = self_info
+
+        db.commit()
+        db.refresh(new_session)
 
         return {
             "room_id": room.id,
@@ -231,10 +233,21 @@ class LiveMediaMonitoringService:
 
         # Update heartbeat
         session.last_heartbeat_at = datetime.now(timezone.utc)
-        db.commit()
-
-        room_str = str(session.room_id)
         sender_peer_id = session.peer_id
+
+        active_others = (
+            db.query(MediaParticipantSession)
+            .filter(
+                MediaParticipantSession.room_id == session.room_id,
+                MediaParticipantSession.is_active == True,
+                MediaParticipantSession.peer_id != sender_peer_id,
+            )
+            .all()
+        )
+        peer_sessions: Dict[str, MediaParticipantSession] = {}
+        for p in active_others:
+            if p.peer_id:
+                peer_sessions[p.peer_id] = p
 
         delivered_count = 0
         for sig in incoming_signals:
@@ -242,31 +255,21 @@ class LiveMediaMonitoringService:
             sig_dict["sender_peer_id"] = sender_peer_id
             target = sig.target_peer_id
 
-            if target:
-                # Direct signal to specific peer
-                buf = _SIGNAL_BUFFER[room_str][target]
-                if len(buf) < 50:
-                    buf.append(sig_dict)
+            targets = [peer_sessions[target]] if (target and target in peer_sessions) else ([] if target else list(peer_sessions.values()))
+            for target_sess in targets:
+                info = dict(target_sess.device_info or {})
+                q = list(info.get("_webrtc_signals") or [])
+                if len(q) < 50:
+                    q.append(sig_dict)
+                    info["_webrtc_signals"] = q
+                    target_sess.device_info = info
                     delivered_count += 1
-            else:
-                # Broadcast signal to all active peers in room except sender
-                active_peers = [
-                    p.peer_id for p in db.query(MediaParticipantSession.peer_id).filter(
-                        MediaParticipantSession.room_id == session.room_id,
-                        MediaParticipantSession.is_active == True,
-                        MediaParticipantSession.peer_id != sender_peer_id,
-                    ).all()
-                ]
-                for p_id in active_peers:
-                    buf = _SIGNAL_BUFFER[room_str][p_id]
-                    if len(buf) < 50:
-                        buf.append(sig_dict)
-                        delivered_count += 1
 
-        # Retrieve pending signals for this peer
-        pending_raw = _SIGNAL_BUFFER[room_str].get(sender_peer_id, [])
-        # Drain the buffer
-        _SIGNAL_BUFFER[room_str][sender_peer_id] = []
+        # Retrieve and drain pending signals for this peer from persistent session storage
+        my_info = dict(session.device_info or {})
+        pending_raw = list(my_info.pop("_webrtc_signals", None) or [])
+        session.device_info = my_info
+        db.commit()
 
         pending_models = [WebRTCSignalMessage(**item) for item in pending_raw]
 
@@ -502,7 +505,7 @@ class LiveMediaMonitoringService:
                     stream_status=s.stream_status or "LIVE",
                     audio_level=s.audio_level or "no_input",
                     network_quality=s.network_quality or "GOOD",
-                    device_info=s.device_info,
+                    device_info=({k: v for k, v in s.device_info.items() if k != "_webrtc_signals"} or None) if isinstance(s.device_info, dict) else s.device_info,
                     is_active=bool(s.is_active),
                     is_pinned=bool(s.is_pinned),
                     is_audio_listened=bool(s.is_audio_listened),

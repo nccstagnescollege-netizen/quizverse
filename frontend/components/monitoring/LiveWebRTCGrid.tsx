@@ -67,7 +67,9 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
   const outgoingSignalsRef = useRef<WebRTCSignalMessage[]>([]);
   const lastJoinProbeRef = useRef<Map<string, number>>(new Map());
-  const [, setStreamVersion] = useState(0);
+  const pendingIceCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const flushSignalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [streamVersion, setStreamVersion] = useState(0);
   const localPeerIdRef = useRef<string>(`admin-peer-${Math.random().toString(36).substring(2, 9)}`);
   const sessionTokenRef = useRef<string | null>(null);
   const audioOutputRef = useRef<HTMLAudioElement | null>(null);
@@ -100,31 +102,36 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
         if (!sender) continue;
 
         if (sig.type === 'join' && sig.metadata?.role === 'student') {
-          outgoingSignalsRef.current.push({
-            type: 'join',
-            sender_peer_id: localPeerIdRef.current,
-            target_peer_id: sender,
-            metadata: { role: 'invigilator' },
-          });
+          const existingPc = peerConnectionsRef.current.get(sender);
+          if (!existingPc || existingPc.iceConnectionState === 'failed' || existingPc.iceConnectionState === 'closed') {
+            outgoingSignalsRef.current.push({
+              type: 'join',
+              sender_peer_id: localPeerIdRef.current,
+              target_peer_id: sender,
+              metadata: { role: 'invigilator', force: true },
+            });
+          }
         } else if (sig.type === 'offer' && sig.sdp) {
           const existing = peerConnectionsRef.current.get(sender);
           if (existing) existing.close();
 
           const pc = new RTCPeerConnection({
-            iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+            iceServers: [
+              { urls: 'stun:stun.l.google.com:19302' },
+              { urls: 'stun:stun1.l.google.com:19302' },
+              { urls: 'stun:stun.cloudflare.com:3478' },
+            ],
           });
           peerConnectionsRef.current.set(sender, pc);
 
           pc.ontrack = (ev) => {
-            let incomingStream = ev.streams?.[0];
-            if (!incomingStream && ev.track) {
-              incomingStream = remoteStreamsRef.current.get(sender) || new MediaStream();
-              incomingStream.addTrack(ev.track);
-            }
-            if (incomingStream) {
-              remoteStreamsRef.current.set(sender, incomingStream);
-              setStreamVersion((v) => v + 1);
-            }
+            if (!ev.track) return;
+            const prev = remoteStreamsRef.current.get(sender);
+            const tracks = prev ? prev.getTracks().filter((t) => t.id !== ev.track.id) : [];
+            tracks.push(ev.track);
+            const nextStream = new MediaStream(tracks);
+            remoteStreamsRef.current.set(sender, nextStream);
+            setStreamVersion((v) => v + 1);
           };
 
           pc.oniceconnectionstatechange = () => {
@@ -143,10 +150,22 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                 target_peer_id: sender,
                 candidate: ev.candidate.toJSON() as Record<string, any>,
               });
+              if (!flushSignalTimerRef.current) {
+                flushSignalTimerRef.current = setTimeout(() => {
+                  flushSignalTimerRef.current = null;
+                  exchangeInvigilatorSignals();
+                }, 200);
+              }
             }
           };
 
           await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: sig.sdp }));
+          const queued = pendingIceCandidatesRef.current.get(sender) || [];
+          pendingIceCandidatesRef.current.delete(sender);
+          for (const cand of queued) {
+            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          }
+
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
           outgoingSignalsRef.current.push({
@@ -155,10 +174,21 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             target_peer_id: sender,
             sdp: answer.sdp,
           });
+          if (!flushSignalTimerRef.current) {
+            flushSignalTimerRef.current = setTimeout(() => {
+              flushSignalTimerRef.current = null;
+              exchangeInvigilatorSignals();
+            }, 150);
+          }
         } else if (sig.type === 'candidate' && sig.candidate) {
+          const cand = sig.candidate as RTCIceCandidateInit;
           const pc = peerConnectionsRef.current.get(sender);
-          if (pc) {
-            await pc.addIceCandidate(new RTCIceCandidate(sig.candidate as RTCIceCandidateInit)).catch(() => {});
+          if (pc && pc.remoteDescription) {
+            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          } else {
+            const q = pendingIceCandidatesRef.current.get(sender) || [];
+            q.push(cand);
+            pendingIceCandidatesRef.current.set(sender, q);
           }
         }
       }
@@ -180,25 +210,29 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       if (data.active_audio_listening_student_id) {
         setActiveListeningStudentId(data.active_audio_listening_student_id);
       }
-      // Request WebRTC offer from any live student peer without a connected stream
+      // Request WebRTC offer from any live student peer without an established/connecting stream
       if (sessionTokenRef.current) {
         const nowMs = Date.now();
         for (const p of list) {
+          const existingPc = p.peer_id ? peerConnectionsRef.current.get(p.peer_id) : undefined;
+          const pcBroken = !existingPc || existingPc.iceConnectionState === 'failed' || existingPc.iceConnectionState === 'closed';
           if (
             p.peer_id &&
             !p.peer_id.startsWith('attempt-') &&
             (p.stream_status === 'LIVE' || p.camera_status === 'Connected' || p.microphone_status === 'Connected') &&
-            !remoteStreamsRef.current.has(p.peer_id)
+            !remoteStreamsRef.current.has(p.peer_id) &&
+            pcBroken
           ) {
             const lastProbe = lastJoinProbeRef.current.get(p.peer_id) || 0;
-            if (nowMs - lastProbe > 12000) {
+            if (nowMs - lastProbe > 10000) {
               lastJoinProbeRef.current.set(p.peer_id, nowMs);
               outgoingSignalsRef.current.push({
                 type: 'join',
                 sender_peer_id: localPeerIdRef.current,
                 target_peer_id: p.peer_id,
-                metadata: { role: 'invigilator' },
+                metadata: { role: 'invigilator', force: true },
               });
+              exchangeInvigilatorSignals();
             }
           }
         }
@@ -209,7 +243,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       setLoading(false);
       if (isManual) setRefreshing(false);
     }
-  }, [token, quizId]);
+  }, [token, quizId, exchangeInvigilatorSignals]);
 
   useEffect(() => {
     initInvigilatorSession().then(() => {
@@ -222,20 +256,45 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       fetchFeed();
     }, 4000);
 
-    // Poll WebRTC signaling every 2.5 seconds
+    // Poll WebRTC signaling every 1.5 seconds for fast handshake
     signalIntervalRef.current = setInterval(() => {
       exchangeInvigilatorSignals();
-    }, 2500);
+    }, 1500);
 
     return () => {
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
       if (signalIntervalRef.current) clearInterval(signalIntervalRef.current);
+      if (flushSignalTimerRef.current) clearTimeout(flushSignalTimerRef.current);
       // Clean up peer connections
       peerConnectionsRef.current.forEach((pc) => pc.close());
       peerConnectionsRef.current.clear();
       remoteStreamsRef.current.clear();
+      pendingIceCandidatesRef.current.clear();
     };
   }, [initInvigilatorSession, exchangeInvigilatorSignals, fetchFeed]);
+
+  // Keep dedicated single-student <audio> bound to live remote audio tracks whenever stream updates
+  useEffect(() => {
+    const audioEl = audioOutputRef.current;
+    if (!audioEl) return;
+    if (!activeListeningStudentId) {
+      audioEl.srcObject = null;
+      return;
+    }
+    const targetObj = participants.find(
+      (p) => (p.candidate_id && p.candidate_id === activeListeningStudentId) || p.id === activeListeningStudentId
+    );
+    const stream =
+      (targetObj ? remoteStreamsRef.current.get(targetObj.peer_id) : undefined) ||
+      remoteStreamsRef.current.get(activeListeningStudentId);
+    if (stream && stream.getAudioTracks().length > 0) {
+      if (audioEl.srcObject !== stream) {
+        audioEl.srcObject = stream;
+      }
+      audioEl.muted = isAudioMuted;
+      audioEl.play().catch(() => {});
+    }
+  }, [activeListeningStudentId, participants, streamVersion, isAudioMuted]);
 
   // 3. Audio Listening Handler (Strict Individual Audio Playback)
   const handleToggleAudio = async (studentId: string) => {
@@ -583,7 +642,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
               >
                 {/* Video Container (Strictly Muted to prevent audio mixing) */}
                 <div className="relative aspect-video w-full bg-black/95 overflow-hidden flex items-center justify-center">
-                  {p.camera_status === 'Connected' && remoteStream ? (
+                  {p.camera_status === 'Connected' && remoteStream && remoteStream.getVideoTracks().length > 0 ? (
                     <div className="w-full h-full flex items-center justify-center relative">
                       <video
                         ref={(el) => {
@@ -809,7 +868,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
 
             {/* Video Viewport */}
             <div className="relative aspect-video w-full bg-black flex items-center justify-center">
-              {enlargedStudent.camera_status === 'Connected' && remoteStreamsRef.current.get(enlargedStudent.peer_id) ? (
+              {enlargedStudent.camera_status === 'Connected' && remoteStreamsRef.current.get(enlargedStudent.peer_id)?.getVideoTracks().length ? (
                 <video
                   ref={(el) => {
                     const stream = remoteStreamsRef.current.get(enlargedStudent.peer_id);
