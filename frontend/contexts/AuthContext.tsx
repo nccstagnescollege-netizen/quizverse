@@ -68,7 +68,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const fetchProfile = useCallback(async (authToken: string): Promise<AdminProfile | null> => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
+    const timer = setTimeout(() => controller.abort(), 35000);
     try {
       const res = await fetch(`${API_BASE}/auth/me`, {
         headers: {
@@ -207,8 +207,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       let shouldTrySupabase = false;
 
       // 1. Authenticate via QUIZVERSE Backend API Auth first
+      // Allow up to 55s for Render free-tier cold start / deployment spin-up
       const controller = new AbortController();
-      const loginTimeout = setTimeout(() => controller.abort(), 20000);
+      const loginTimeout = setTimeout(() => controller.abort(), 55000);
       try {
         const res = await fetch(`${API_BASE}/auth/login`, {
           method: 'POST',

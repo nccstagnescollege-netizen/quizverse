@@ -22,6 +22,12 @@ function LoginContent() {
 
   const { login, user, isAuthenticated, isLoading: authLoading } = useAuth();
 
+  // Warm up backend API (handles Render free-tier cold sleep while user types credentials)
+  useEffect(() => {
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+    fetch(`${apiBase}/health`, { method: 'GET', cache: 'no-store' }).catch(() => {});
+  }, []);
+
   // If the user is already authenticated (e.g., valid localStorage session after cookie cleared), forward cleanly
   useEffect(() => {
     if (!authLoading && isAuthenticated && user) {
