@@ -122,7 +122,7 @@ class DeploymentService:
             DeploymentSubsystemHealth(
                 name="Relational Database (PostgreSQL 15)",
                 provider="Supabase Cloud",
-                url=f"postgresql://{settings.DATABASE_URL.split('@')[-1] if '@' in settings.DATABASE_URL else 'supabase'}",
+                url=f"postgresql://{settings.DATABASE_URL.split('@')[-1] if settings.DATABASE_URL and '@' in settings.DATABASE_URL else 'supabase'}",
                 status=db_status,
                 latency_ms=db_latency,
                 free_tier_limits="500MB Database Storage / 60 Direct Pool Connections ($0.00/mo)",

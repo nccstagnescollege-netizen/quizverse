@@ -5,27 +5,48 @@ from datetime import datetime, timezone, timedelta
 import pytest
 import openpyxl
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from backend.app.main import create_application
-from backend.app.core.database import SessionLocal
+from backend.app.core.database import Base, get_db
 from backend.app.models.auth_rbac import Admin, Role, Permission, AdminRole, RolePermission, AdminAcademicScope, AdminSession
 from backend.app.models.academic import Institution, Programme, Subject, Unit, Chapter, Topic
 from backend.app.models.question_bank import Question
 from backend.app.models.question_import_export import QuestionImportJob, QuestionImportRow
 from backend.app.services.auth_service import create_access_token, hash_password
 
+test_engine = create_engine(
+    "sqlite:///:memory:",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+TestingSessionLocal = sessionmaker(
+    autocommit=False, autoflush=False, bind=test_engine, expire_on_commit=False
+)
+Base.metadata.create_all(bind=test_engine)
+
+
+def override_get_db():
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
 
 @pytest.fixture(scope="module")
 def app_client():
     app = create_application()
+    app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as client:
         yield client
 
 
 @pytest.fixture(scope="module")
 def db_session():
-    db = SessionLocal()
+    db = TestingSessionLocal()
     try:
         yield db
     finally:
@@ -118,20 +139,48 @@ def phase7_seed_data(db_session: Session):
         db_session.add(user_admin)
         db_session.flush()
 
-        # Link user_admin role
-        u_role = db_session.query(Role).filter(Role.role_name == "user_admin").first()
-        if u_role:
-            db_session.add(AdminRole(admin_id=user_admin.id, role_id=u_role.id))
+    else:
+        user_admin.status = "active"
+        db_session.flush()
 
-        # Assign academic scope only to CS_P7
+    # Ensure user_admin role + question.import / question.view permissions exist in fresh test DBs
+    u_role = db_session.query(Role).filter(Role.role_name == "user_admin").first()
+    if not u_role:
+        u_role = Role(id=uuid.uuid4(), role_name="user_admin", description="Department User Admin")
+        db_session.add(u_role)
+        db_session.flush()
+
+    for p_name in ["question.import", "question.view"]:
+        perm = db_session.query(Permission).filter(Permission.permission_name == p_name).first()
+        if not perm:
+            perm = Permission(id=uuid.uuid4(), permission_name=p_name, description=p_name)
+            db_session.add(perm)
+            db_session.flush()
+        has_rp = db_session.query(RolePermission).filter(
+            RolePermission.role_id == u_role.id,
+            RolePermission.permission_id == perm.id,
+        ).first()
+        if not has_rp:
+            db_session.add(RolePermission(role_id=u_role.id, permission_id=perm.id))
+
+    has_ar = db_session.query(AdminRole).filter(
+        AdminRole.admin_id == user_admin.id,
+        AdminRole.role_id == u_role.id,
+    ).first()
+    if not has_ar:
+        db_session.add(AdminRole(admin_id=user_admin.id, role_id=u_role.id))
+
+    has_scope = db_session.query(AdminAcademicScope).filter(
+        AdminAcademicScope.admin_id == user_admin.id,
+        AdminAcademicScope.subject_id == subj.id,
+    ).first()
+    if not has_scope:
         db_session.add(AdminAcademicScope(
             id=uuid.uuid4(),
             admin_id=user_admin.id,
             subject_id=subj.id,
         ))
-    else:
-        user_admin.status = "active"
-        db_session.flush()
+    db_session.flush()
 
     # Clean up test artifacts from prior runs to guarantee idempotent test execution
     p7_q_ids = [q.id for q in db_session.query(Question.id).filter((Question.subject_id == subj.id) | (Question.external_id.like("P7-%"))).all()]
