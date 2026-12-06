@@ -172,7 +172,8 @@ class LiveMediaMonitoringService:
         """
         room = LiveMediaMonitoringService.get_or_create_media_room(db, quiz_id)
 
-        # Deactivate existing active sessions with the same candidate/admin/peer for this room
+        # Deactivate duplicate active sessions for the same candidate (single active student card per room),
+        # while scoping admin/invigilator sessions by peer_id so multiple open monitor tabs don't 401 each other.
         query = db.query(MediaParticipantSession).filter(
             MediaParticipantSession.room_id == room.id,
             MediaParticipantSession.is_active == True,
@@ -180,7 +181,10 @@ class LiveMediaMonitoringService:
         if candidate_id:
             query = query.filter(MediaParticipantSession.candidate_id == candidate_id)
         elif admin_id:
-            query = query.filter(MediaParticipantSession.admin_id == admin_id)
+            query = query.filter(
+                MediaParticipantSession.admin_id == admin_id,
+                MediaParticipantSession.peer_id == peer_id,
+            )
         else:
             query = query.filter(MediaParticipantSession.peer_id == peer_id)
         

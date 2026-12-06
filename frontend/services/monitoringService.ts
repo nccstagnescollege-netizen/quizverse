@@ -699,7 +699,7 @@ class MonitoringService {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'WebRTC signaling failed');
+      throw new Error(this.extractErrorMessage(err, `WebRTC signaling failed (HTTP ${res.status})`));
     }
     return res.json();
   }
@@ -724,7 +724,7 @@ class MonitoringService {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to report media event');
+      throw new Error(this.extractErrorMessage(err, `Failed to report media event (HTTP ${res.status})`));
     }
     return res.json();
   }

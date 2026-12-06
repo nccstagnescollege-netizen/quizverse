@@ -988,7 +988,7 @@ export function LiveProctoringMonitor({
       }
     };
 
-    const startMediaSessionAndSignalLoop = async () => {
+    const registerStudentMediaSession = async () => {
       let initialized = false;
       while (isMounted && !initialized) {
         try {
@@ -1011,7 +1011,7 @@ export function LiveProctoringMonitor({
               screen_share_required: screenSharePolicyEnabled && !isMobileDevice && screenShareSupported,
             },
           });
-          if (!isMounted) return;
+          if (!isMounted) return false;
           mediaSessionTokenRef.current = sess.session_token;
           if (Array.isArray(sess.ice_servers) && sess.ice_servers.length > 0) {
             iceServersRef.current = sess.ice_servers;
@@ -1022,11 +1022,21 @@ export function LiveProctoringMonitor({
           await new Promise((resolve) => setTimeout(resolve, 4000));
         }
       }
-      if (!isMounted || !initialized) return;
+      return isMounted && initialized;
+    };
+
+    const startMediaSessionAndSignalLoop = async () => {
+      const ok = await registerStudentMediaSession();
+      if (!ok) return;
 
       const pollSignals = async () => {
-        const sessTok = mediaSessionTokenRef.current;
-        if (!isMounted || !sessTok) return;
+        if (!isMounted) return;
+        let sessTok = mediaSessionTokenRef.current;
+        if (!sessTok) {
+          await registerStudentMediaSession();
+          sessTok = mediaSessionTokenRef.current;
+          if (!sessTok || !isMounted) return;
+        }
         if (isPolling) {
           needsRepoll = true;
           return;
@@ -1172,8 +1182,11 @@ export function LiveProctoringMonitor({
               }
             }
           }
-        } catch {
-          // Heartbeat / signaling poll retry on next tick
+        } catch (err: any) {
+          const msg = String(err?.message || '').toLowerCase();
+          if (msg.includes('invalid') || msg.includes('expired') || msg.includes('401')) {
+            mediaSessionTokenRef.current = null;
+          }
         } finally {
           isPolling = false;
           if (needsRepoll && isMounted) {
