@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db, get_hot_db
 from backend.app.services.async_hot_path_service import exchange_webrtc_signals_hot
-from backend.app.services.webrtc_ice_service import get_webrtc_ice_servers
+from backend.app.services.webrtc_ice_service import get_webrtc_ice_servers, resolve_webrtc_ice_servers
 from backend.app.services.rbac_service import get_current_admin
 from backend.app.models.auth_rbac import Admin
 from backend.app.services.monitoring_service import LiveMonitoringService
@@ -413,7 +413,17 @@ def get_live_media_feed(
 @router.get("/webrtc/ice-servers")
 async def get_ice_servers_config():
     """Returns WebRTC STUN + configured Metered TURN ICE servers for browser peers."""
-    return {"ice_servers": await get_webrtc_ice_servers()}
+    from backend.app.core.config import settings
+
+    servers, source = await resolve_webrtc_ice_servers()
+    return {
+        "ice_servers": servers,
+        "source": source,
+        "turn_configured": bool(
+            (settings.METERED_APP_NAME and settings.METERED_SECRET_KEY)
+            or settings.WEBRTC_ICE_SERVERS_JSON
+        ),
+    }
 
 
 @router.post("/examinations/{quiz_id}/media-session", response_model=MediaSessionInitResponse)
