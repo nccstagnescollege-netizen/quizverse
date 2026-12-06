@@ -455,7 +455,7 @@ async def exchange_webrtc_signals_hot(
             MediaDeviceStatusEvent.event_type == "WEBRTC_SIGNAL",
             MediaDeviceStatusEvent.new_status == "PENDING",
         )
-        .order_by(MediaDeviceStatusEvent.occurred_at.asc())
+        .order_by(MediaDeviceStatusEvent.created_at.asc())
         .limit(100)
     )
     for row in pending_rows_res.scalars().all():

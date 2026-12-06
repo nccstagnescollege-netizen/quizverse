@@ -356,6 +356,7 @@ class QuizConfiguration(Base):
     # 9. Advanced AI-Assisted Live Proctoring Controls (Phase 26)
     webcam_monitoring_enabled = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     microphone_monitoring_enabled = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    screen_share_enabled = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     face_presence_detection = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     multiple_person_detection = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     head_position_detection = Column(Boolean, nullable=False, default=False, server_default=text("false"))

@@ -114,6 +114,7 @@ class QuizConfigurationBase(BaseModel):
     # Phase 26 - Advanced AI-Assisted Live Proctoring Controls
     webcam_monitoring_enabled: bool = False
     microphone_monitoring_enabled: bool = False
+    screen_share_enabled: bool = False
     face_presence_detection: bool = False
     multiple_person_detection: bool = False
     head_position_detection: bool = False
@@ -254,6 +255,7 @@ class QuizConfigurationUpdateRequest(BaseModel):
     # Phase 26 - Advanced AI-Assisted Live Proctoring Controls
     webcam_monitoring_enabled: Optional[bool] = None
     microphone_monitoring_enabled: Optional[bool] = None
+    screen_share_enabled: Optional[bool] = None
     face_presence_detection: Optional[bool] = None
     multiple_person_detection: Optional[bool] = None
     head_position_detection: Optional[bool] = None
@@ -385,6 +387,7 @@ class QuizSecurityUpdateRequest(BaseModel):
     # Phase 26 - Advanced AI-Assisted Live Proctoring Controls
     webcam_monitoring_enabled: bool = False
     microphone_monitoring_enabled: bool = False
+    screen_share_enabled: bool = False
     face_presence_detection: bool = False
     multiple_person_detection: bool = False
     head_position_detection: bool = False

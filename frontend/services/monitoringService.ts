@@ -1,4 +1,5 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://quizverse-ymsg.onrender.com/api/v1';
+const RAW_API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://quizverse-ymsg.onrender.com/api/v1';
+const API_BASE_URL = RAW_API_BASE_URL.replace(/\/+$/, '');
 
 export interface MonitoringAlertItem {
   id: string;
@@ -270,17 +271,62 @@ class MonitoringService {
     };
   }
 
+  private extractErrorMessage(err: any, fallback: string): string {
+    if (!err || typeof err !== 'object') return fallback;
+    if (typeof err.detail === 'string' && err.detail.trim()) return err.detail;
+    if (typeof err.error?.message === 'string' && err.error.message.trim()) return err.error.message;
+    if (typeof err.message === 'string' && err.message.trim()) return err.message;
+    return fallback;
+  }
+
+  private async fetchWithRetry<T>(
+    url: string,
+    init: RequestInit,
+    fallbackError: string,
+    maxRetries = 1,
+  ): Promise<T> {
+    let lastErr: any;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        const res = await fetch(url, init);
+        if (!res.ok) {
+          // Retry transient gateway/cold-start responses on idempotent calls
+          if (attempt < maxRetries && [502, 503, 504].includes(res.status)) {
+            await new Promise((r) => setTimeout(r, 1200));
+            continue;
+          }
+          const err = await res.json().catch(() => ({}));
+          throw new Error(this.extractErrorMessage(err, `${fallbackError} (HTTP ${res.status})`));
+        }
+        return (await res.json()) as T;
+      } catch (err: any) {
+        lastErr = err;
+        const msg = String(err?.message || '');
+        const isNetworkDrop = err?.name === 'TypeError' || /failed to fetch|networkerror|load failed/i.test(msg);
+        if (isNetworkDrop && attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 1200));
+          continue;
+        }
+        if (isNetworkDrop) {
+          throw new Error('Unable to reach live monitoring server. Reconnecting automatically...');
+        }
+        throw err;
+      }
+    }
+    throw new Error(lastErr?.message || fallbackError);
+  }
+
   // 1. Live Overview
   async getLiveOverview(token: string): Promise<LiveMonitoringOverviewResponse> {
-    const res = await fetch(`${API_BASE_URL}/monitoring/overview`, {
-      method: 'GET',
-      headers: this.getHeaders(token),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch live monitoring overview');
-    }
-    return res.json();
+    return this.fetchWithRetry<LiveMonitoringOverviewResponse>(
+      `${API_BASE_URL}/monitoring/overview`,
+      {
+        method: 'GET',
+        headers: this.getHeaders(token),
+      },
+      'Failed to fetch live monitoring overview',
+      2,
+    );
   }
 
   // 2. Active Examinations List
@@ -289,28 +335,28 @@ class MonitoringService {
     if (status && status !== 'all') query.append('status', status);
     if (search) query.append('search', search);
 
-    const res = await fetch(`${API_BASE_URL}/monitoring/examinations?${query.toString()}`, {
-      method: 'GET',
-      headers: this.getHeaders(token),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch active examinations');
-    }
-    return res.json();
+    return this.fetchWithRetry<{ total: number; items: LiveExaminationItem[] }>(
+      `${API_BASE_URL}/monitoring/examinations?${query.toString()}`,
+      {
+        method: 'GET',
+        headers: this.getHeaders(token),
+      },
+      'Failed to fetch active examinations',
+      2,
+    );
   }
 
   // 3. Examination Monitoring Room
   async getExaminationRoom(token: string, quizId: string): Promise<ExaminationMonitoringRoomResponse> {
-    const res = await fetch(`${API_BASE_URL}/monitoring/examinations/${quizId}`, {
-      method: 'GET',
-      headers: this.getHeaders(token),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch examination room data');
-    }
-    return res.json();
+    return this.fetchWithRetry<ExaminationMonitoringRoomResponse>(
+      `${API_BASE_URL}/monitoring/examinations/${quizId}`,
+      {
+        method: 'GET',
+        headers: this.getHeaders(token),
+      },
+      'Failed to fetch examination room data',
+      2,
+    );
   }
 
   // 4. Live Participants Table
@@ -326,15 +372,15 @@ class MonitoringService {
     if (status && status !== 'ALL') query.append('status', status);
     if (connection && connection !== 'ALL') query.append('connection', connection);
 
-    const res = await fetch(`${API_BASE_URL}/monitoring/examinations/${quizId}/participants?${query.toString()}`, {
-      method: 'GET',
-      headers: this.getHeaders(token),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch participant monitoring data');
-    }
-    return res.json();
+    return this.fetchWithRetry<{ total: number; items: ParticipantMonitoringItem[] }>(
+      `${API_BASE_URL}/monitoring/examinations/${quizId}/participants?${query.toString()}`,
+      {
+        method: 'GET',
+        headers: this.getHeaders(token),
+      },
+      'Failed to fetch participant monitoring data',
+      2,
+    );
   }
 
   // 5. Individual Participant Telemetry
@@ -603,14 +649,14 @@ class MonitoringService {
   // Phase 31: Real-Time Live Examination Proctoring, Webcam & Audio Methods
   // -------------------------------------------------------------------------
   async getMediaFeed(token: string, quizId: string): Promise<MediaFeedResponse> {
-    const res = await fetch(`${API_BASE_URL}/monitoring/examinations/${quizId}/media-feed`, {
-      headers: this.getHeaders(token),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to fetch live media feed');
-    }
-    return res.json();
+    return this.fetchWithRetry<MediaFeedResponse>(
+      `${API_BASE_URL}/monitoring/examinations/${quizId}/media-feed`,
+      {
+        headers: this.getHeaders(token),
+      },
+      'Failed to fetch live media feed',
+      2,
+    );
   }
 
   async initMediaSession(
@@ -625,16 +671,16 @@ class MonitoringService {
       microphone_status?: string;
     },
   ): Promise<MediaSessionInitResponse> {
-    const res = await fetch(`${API_BASE_URL}/monitoring/examinations/${quizId}/media-session`, {
-      method: 'POST',
-      headers: this.getHeaders(token),
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to initialize media session');
-    }
-    return res.json();
+    return this.fetchWithRetry<MediaSessionInitResponse>(
+      `${API_BASE_URL}/monitoring/examinations/${quizId}/media-session`,
+      {
+        method: 'POST',
+        headers: this.getHeaders(token),
+        body: JSON.stringify(payload),
+      },
+      'Failed to initialize media session',
+      1,
+    );
   }
 
   async sendWebRTCSignals(

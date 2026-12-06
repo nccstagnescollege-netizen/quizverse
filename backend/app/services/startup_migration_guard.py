@@ -34,6 +34,7 @@ def compute_schema_fingerprint() -> str:
     hasher.update(b"|")
     admin_email = getattr(settings, "SUPER_ADMIN_DEFAULT_EMAIL", None) or getattr(settings, "SUPER_ADMIN_EMAIL", "") or ""
     hasher.update(admin_email.strip().lower().encode("utf-8"))
+    hasher.update(b"|ext-v2-screen-share")
     return hasher.hexdigest()[:24]
 
 
@@ -46,6 +47,24 @@ def _ensure_state_table(db: Session) -> None:
         );
     """))
     db.commit()
+
+
+def ensure_quiz_configuration_extensions(db: Session) -> None:
+    """Idempotently ensure incremental columns added outside bootstrap_service exist on PostgreSQL."""
+    if db.bind and db.bind.dialect.name != "postgresql":
+        return
+    try:
+        db.execute(text("SET LOCAL lock_timeout = '1500ms';"))
+        db.execute(text(
+            "ALTER TABLE quiz_configurations ADD COLUMN IF NOT EXISTS screen_share_enabled BOOLEAN NOT NULL DEFAULT false;"
+        ))
+        db.commit()
+    except Exception as e:
+        logger.warning(f"Incremental quiz_configurations column migration warning: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
 
 
 def _read_recorded_hash(db: Session) -> str | None:
@@ -102,6 +121,7 @@ def run_startup_migrations_if_needed(db: Session, force: bool = False) -> Dict[s
             return {"status": "SKIPPED_UP_TO_DATE", "schema_hash": current_hash}
 
     results = run_all_schema_migrations(db)
+    ensure_quiz_configuration_extensions(db)
     all_ok = bool(results) and all(val == "OK" for val in results.values())
     if all_ok:
         try:

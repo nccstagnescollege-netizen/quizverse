@@ -49,7 +49,7 @@ const nextConfig = {
           },
           {
             key: 'Permissions-Policy',
-            value: 'camera=(self), microphone=(self), geolocation=(), payment=()',
+            value: 'camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()',
           },
         ],
       },

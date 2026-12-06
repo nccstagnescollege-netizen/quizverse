@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class ProctoringPolicyUpdateRequest(BaseModel):
     webcam_monitoring_enabled: Optional[bool] = None
     microphone_monitoring_enabled: Optional[bool] = None
+    screen_share_enabled: Optional[bool] = None
     face_presence_detection: Optional[bool] = None
     multiple_person_detection: Optional[bool] = None
     head_position_detection: Optional[bool] = None
@@ -32,6 +33,7 @@ class ProctoringPolicyResponse(BaseModel):
     quiz_id: uuid.UUID
     webcam_monitoring_enabled: bool
     microphone_monitoring_enabled: bool
+    screen_share_enabled: bool = False
     face_presence_detection: bool
     multiple_person_detection: bool
     head_position_detection: bool

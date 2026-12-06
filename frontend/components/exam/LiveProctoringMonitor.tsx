@@ -35,6 +35,7 @@ interface LiveProctoringMonitorProps {
   attemptId: string;
   quizId?: string;
   policy: ProctoringPolicy & {
+    screen_share_enabled?: boolean;
     recording_storage_enabled?: boolean;
     webcam_recording_enabled?: boolean;
     microphone_recording_enabled?: boolean;
@@ -65,15 +66,13 @@ export function LiveProctoringMonitor({
       policy.microphone_recording_enabled ||
       policy.proctoring_mandatory,
   );
-
-  // If neither webcam nor microphone monitoring/permission is enabled, do not render
-  if (!webcamRequired && !micRequired) {
-    return null;
-  }
+  const screenSharePolicyEnabled = Boolean(policy.screen_share_enabled);
+  const proctoringActive = webcamRequired || micRequired || screenSharePolicyEnabled;
 
   const [sessionId, setSessionId] = useState<string | null>(initialSessionId || null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [mediaInitialized, setMediaInitialized] = useState<boolean>(false);
+  const [mediaRetryCounter, setMediaRetryCounter] = useState<number>(0);
   const [isMinimized, setIsMinimized] = useState<boolean>(true); // start minimized as a gentle pill
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [micActive, setMicActive] = useState<boolean>(false);
@@ -83,6 +82,7 @@ export function LiveProctoringMonitor({
   const [screenShareSupported, setScreenShareSupported] = useState<boolean>(false);
   const [screenSharingActive, setScreenSharingActive] = useState<boolean>(false);
   const [screenRequestFromPeer, setScreenRequestFromPeer] = useState<string | null>(null);
+  const [screenPolicyDismissed, setScreenPolicyDismissed] = useState<boolean>(false);
   const [screenShareError, setScreenShareError] = useState<string | null>(null);
 
   // Live Analysis States
@@ -449,6 +449,7 @@ export function LiveProctoringMonitor({
       scheduleSignalFlushRef.current?.(80);
     }
     setScreenRequestFromPeer(null);
+    setScreenPolicyDismissed(true);
     if (mediaSessionTokenRef.current) {
       monitoringService
         .reportMediaEvent(mediaSessionTokenRef.current, {
@@ -463,8 +464,8 @@ export function LiveProctoringMonitor({
 
   // 1. Session Initialization if not provided via props
   useEffect(() => {
-    if (initialSessionId) {
-      setSessionId(initialSessionId);
+    if (!proctoringActive || initialSessionId) {
+      if (initialSessionId) setSessionId(initialSessionId);
       return;
     }
 
@@ -489,10 +490,15 @@ export function LiveProctoringMonitor({
     return () => {
       isMounted = false;
     };
-  }, [attemptId, initialSessionId, policy, isAccommodated]);
+  }, [attemptId, initialSessionId, policy, isAccommodated, proctoringActive]);
 
   // 2. Acquire media streams (with resilient single-device fallback)
   useEffect(() => {
+    if (!proctoringActive) return;
+    if (!webcamRequired && !micRequired) {
+      setMediaInitialized(true);
+      return;
+    }
     let isMounted = true;
     let activeStream: MediaStream | null = null;
 
@@ -693,7 +699,7 @@ export function LiveProctoringMonitor({
       }
       stopAllMediaHardware(true);
     };
-  }, [attemptId, webcamRequired, micRequired, isAccommodated, stopAllMediaHardware]);
+  }, [attemptId, webcamRequired, micRequired, isAccommodated, proctoringActive, mediaRetryCounter, stopAllMediaHardware]);
 
   // 2.1. Phase 32: Candidate Stream Recording & Private Storage
   useEffect(() => {
@@ -951,34 +957,40 @@ export function LiveProctoringMonitor({
     };
 
     const startMediaSessionAndSignalLoop = async () => {
-      try {
-        const videoTrack = stream?.getVideoTracks()[0];
-        const audioTrack = stream?.getAudioTracks()[0];
-        const hasCam = Boolean(videoTrack && videoTrack.readyState === 'live');
-        const hasMic = Boolean(audioTrack && audioTrack.readyState === 'live');
-        const sess = await monitoringService.initMediaSession(studentToken, quizId, {
-          peer_id: peerId,
-          role: 'student',
-          attempt_id: attemptId,
-          camera_status: hasCam ? 'Connected' : 'Disconnected',
-          microphone_status: hasMic ? 'Connected' : 'Disconnected',
-          device_info: {
-            camera_label: videoTrack?.label || undefined,
-            microphone_label: audioTrack?.label || undefined,
-            device_platform: isMobileDevice ? 'mobile' : 'desktop',
-            screen_share_supported: screenShareSupported,
-            screen_share_active: Boolean(screenStreamRef.current),
-          },
-        });
-        if (!isMounted) return;
-        mediaSessionTokenRef.current = sess.session_token;
-        if (Array.isArray(sess.ice_servers) && sess.ice_servers.length > 0) {
-          iceServersRef.current = sess.ice_servers;
+      let initialized = false;
+      while (isMounted && !initialized) {
+        try {
+          const videoTrack = stream?.getVideoTracks()[0];
+          const audioTrack = stream?.getAudioTracks()[0];
+          const hasCam = Boolean(videoTrack && videoTrack.readyState === 'live');
+          const hasMic = Boolean(audioTrack && audioTrack.readyState === 'live');
+          const sess = await monitoringService.initMediaSession(studentToken, quizId, {
+            peer_id: peerId,
+            role: 'student',
+            attempt_id: attemptId,
+            camera_status: hasCam ? 'Connected' : 'Disconnected',
+            microphone_status: hasMic ? 'Connected' : 'Disconnected',
+            device_info: {
+              camera_label: videoTrack?.label || undefined,
+              microphone_label: audioTrack?.label || undefined,
+              device_platform: isMobileDevice ? 'mobile' : 'desktop',
+              screen_share_supported: screenShareSupported,
+              screen_share_active: Boolean(screenStreamRef.current),
+              screen_share_required: screenSharePolicyEnabled && !isMobileDevice && screenShareSupported,
+            },
+          });
+          if (!isMounted) return;
+          mediaSessionTokenRef.current = sess.session_token;
+          if (Array.isArray(sess.ice_servers) && sess.ice_servers.length > 0) {
+            iceServersRef.current = sess.ice_servers;
+          }
+          initialized = true;
+        } catch (e) {
+          console.warn('Student live media session init retrying in 4s:', e);
+          await new Promise((resolve) => setTimeout(resolve, 4000));
         }
-      } catch (e) {
-        console.warn('Student live media session init deferred:', e);
-        return;
       }
+      if (!isMounted || !initialized) return;
 
       const pollSignals = async () => {
         const sessTok = mediaSessionTokenRef.current;
@@ -1152,7 +1164,7 @@ export function LiveProctoringMonitor({
       screenPeerConnectionsRef.current.forEach((pc) => pc.close());
       screenPeerConnectionsRef.current.clear();
     };
-  }, [quizId, studentToken, attemptId, stream, mediaInitialized, isMobileDevice, screenShareSupported, sendScreenOfferToPeer, stopScreenShare]);
+  }, [quizId, studentToken, attemptId, stream, mediaInitialized, isMobileDevice, screenShareSupported, screenSharePolicyEnabled, sendScreenOfferToPeer, stopScreenShare]);
 
   // 3. Periodic On-Device Inference & Telemetry Dispatch Loop
   const performCycle = useCallback(async () => {
@@ -1296,6 +1308,10 @@ export function LiveProctoringMonitor({
     };
   }, [performCycle, policy.monitoring_interval_seconds]);
 
+  if (!proctoringActive) {
+    return null;
+  }
+
   return (
     <>
       {/* Hidden capture video & processing canvas so frame telemetry works even when UI pill is minimized */}
@@ -1305,15 +1321,22 @@ export function LiveProctoringMonitor({
 
       {/* Floating Proctoring Interface (Bottom-Right, lifted above mobile bottom action dock) */}
       <div className="fixed bottom-[4.5rem] right-3 sm:right-4 lg:bottom-5 lg:right-5 z-40 select-none print:hidden max-w-[calc(100vw-1.5rem)] flex flex-col items-end gap-2">
-        {/* Desktop Screen Share Request Banner (never shown on mobile; user-gesture prompt for getDisplayMedia) */}
-        {screenRequestFromPeer && !screenSharingActive && !isMobileDevice && screenShareSupported && (
+        {/* Desktop Screen Share Request / Policy Banner (never shown on mobile; user-gesture prompt for getDisplayMedia) */}
+        {(screenRequestFromPeer || (screenSharePolicyEnabled && !screenPolicyDismissed)) &&
+          !screenSharingActive &&
+          !isMobileDevice &&
+          screenShareSupported && (
           <div className="w-[min(19rem,calc(100vw-1.5rem))] p-3 rounded-2xl bg-slate-900/95 border border-cyan-500/50 text-white shadow-2xl backdrop-blur-md space-y-2">
             <div className="flex items-start gap-2">
               <Monitor className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
               <div className="text-[11px] leading-snug">
-                <p className="font-bold text-cyan-300">Screen Share Requested</p>
+                <p className="font-bold text-cyan-300">
+                  {screenRequestFromPeer ? 'Screen Share Requested' : 'Desktop Screen Share Enabled'}
+                </p>
                 <p className="text-slate-300 mt-0.5">
-                  Your invigilator requested an optional live view of your desktop screen (capped at 4 FPS).
+                  {screenRequestFromPeer
+                    ? 'Your invigilator requested an optional live view of your desktop screen (capped at 4 FPS).'
+                    : 'Screen sharing is enabled for desktop candidates. Click Share Screen when ready (capped at 4 FPS).'}
                 </p>
               </div>
             </div>
@@ -1485,6 +1508,19 @@ export function LiveProctoringMonitor({
               )}
 
               {/* Optional Desktop Screen Share Control (Hidden on Mobile Devices) */}
+              {((webcamRequired && !cameraActive) || (micRequired && !micActive)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMediaInitialized(false);
+                    setMediaRetryCounter((c) => c + 1);
+                  }}
+                  className="w-full py-1.5 px-2.5 rounded-xl text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition-colors cursor-pointer"
+                >
+                  Reconnect Camera / Microphone
+                </button>
+              )}
+
               {!isMobileDevice && screenShareSupported && (
                 <div className="pt-1 space-y-1">
                   <button

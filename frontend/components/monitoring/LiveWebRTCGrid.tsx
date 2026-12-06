@@ -98,14 +98,18 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   const [streamVersion, setStreamVersion] = useState(0);
   const localPeerIdRef = useRef<string>(`admin-peer-${Math.random().toString(36).substring(2, 9)}`);
   const sessionTokenRef = useRef<string | null>(null);
+  const lastSessionInitAttemptRef = useRef<number>(0);
   const iceServersRef = useRef<RTCIceServer[] | null>(null);
   const audioOutputRef = useRef<HTMLAudioElement | null>(null);
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const signalIntervalRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // 1. Initialize invigilator media session
+  // 1. Initialize invigilator media session (with retry guard)
   const initInvigilatorSession = useCallback(async () => {
-    if (!token || !quizId) return;
+    if (!token || !quizId || sessionTokenRef.current) return;
+    const nowMs = Date.now();
+    if (nowMs - lastSessionInitAttemptRef.current < 5000) return;
+    lastSessionInitAttemptRef.current = nowMs;
     try {
       const sess = await monitoringService.initMediaSession(token, quizId, {
         peer_id: localPeerIdRef.current,
@@ -321,8 +325,11 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
           }
         }
       }
-    } catch {
-      // Ignore transient signaling poll errors
+    } catch (err: any) {
+      const msg = String(err?.message || '').toLowerCase();
+      if (msg.includes('invalid') || msg.includes('expired') || msg.includes('401')) {
+        sessionTokenRef.current = null;
+      }
     } finally {
       isExchangingSignalsRef.current = false;
       if (needsSignalResyncRef.current) {
@@ -336,9 +343,12 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   const fetchFeed = useCallback(async (isManual = false) => {
     if (!token || !quizId) return;
     if (isManual) setRefreshing(true);
-    setError(null);
     try {
+      if (!sessionTokenRef.current) {
+        await initInvigilatorSession();
+      }
       const data = await monitoringService.getMediaFeed(token, quizId);
+      setError(null);
       setFeed(data);
       const list = data.participants || [];
       setParticipants(list);
@@ -375,12 +385,12 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
         }
       }
     } catch (err: any) {
-      setError(err.message || 'Failed to load media telemetry');
+      setError(err.message || 'Unable to load media telemetry');
     } finally {
       setLoading(false);
       if (isManual) setRefreshing(false);
     }
-  }, [token, quizId, exchangeInvigilatorSignals]);
+  }, [token, quizId, exchangeInvigilatorSignals, initInvigilatorSession]);
 
   useEffect(() => {
     let active = true;

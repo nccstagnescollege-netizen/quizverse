@@ -97,6 +97,7 @@ def _serialize_cfg(cfg: Any) -> Optional[Dict[str, Any]]:
         # Phase 26 AI proctoring + Phase 32 recording
         "webcam_monitoring_enabled": bool(getattr(cfg, "webcam_monitoring_enabled", False)),
         "microphone_monitoring_enabled": bool(getattr(cfg, "microphone_monitoring_enabled", False)),
+        "screen_share_enabled": bool(getattr(cfg, "screen_share_enabled", False)),
         "face_presence_detection": bool(getattr(cfg, "face_presence_detection", False)),
         "multiple_person_detection": bool(getattr(cfg, "multiple_person_detection", False)),
         "head_position_detection": bool(getattr(cfg, "head_position_detection", False)),

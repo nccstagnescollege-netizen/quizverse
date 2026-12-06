@@ -384,3 +384,75 @@ def test_unauthorized_monitoring_access(sample_quiz):
     quiz = sample_quiz["quiz"]
     resp = client.get(f"/api/v1/monitoring/examinations/{quiz.id}/media-feed")
     assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_hot_webrtc_signal_exchange_drains_db_signals_cleanly(db_session: Session, sample_quiz):
+    """10. Regression test: async hot-path WebRTC signaling uses MediaDeviceStatusEvent.created_at cleanly."""
+    from backend.app.services.async_hot_path_service import exchange_webrtc_signals_hot
+
+    quiz = sample_quiz["quiz"]
+    s1 = sample_quiz["student1"]
+    stu_res = LiveMediaMonitoringService.initialize_media_session(
+        db=db_session,
+        quiz_id=quiz.id,
+        peer_id="hot-student-peer",
+        role="student",
+        candidate_id=s1.id,
+        camera_status="Connected",
+        microphone_status="Connected",
+    )
+    inv_res = LiveMediaMonitoringService.initialize_media_session(
+        db=db_session,
+        quiz_id=quiz.id,
+        peer_id="hot-invigilator-peer",
+        role="invigilator",
+    )
+
+    resp = await exchange_webrtc_signals_hot(
+        db=db_session,
+        session_token=inv_res["session_token"],
+        incoming_signals=[
+            WebRTCSignalMessage(
+                type="screen_request",
+                sender_peer_id="hot-invigilator-peer",
+                target_peer_id="hot-student-peer",
+                metadata={"channel": "screen"},
+            )
+        ],
+    )
+    assert resp.success is True
+    assert resp.delivered_count == 1
+
+    stu_resp = await exchange_webrtc_signals_hot(
+        db=db_session,
+        session_token=stu_res["session_token"],
+        incoming_signals=[],
+    )
+    assert stu_resp.success is True
+    assert any(s.type == "screen_request" for s in stu_resp.signals)
+
+
+def test_proctoring_policy_cam_mic_and_screen_share_toggle(sample_quiz, super_admin_auth):
+    """11. Verify webcam, microphone, and screen_share_enabled toggles persist cleanly."""
+    quiz = sample_quiz["quiz"]
+    headers = super_admin_auth["headers"]
+
+    put_resp = client.put(
+        f"/api/v1/proctoring/quizzes/{quiz.id}/config",
+        json={
+            "webcam_monitoring_enabled": True,
+            "microphone_monitoring_enabled": True,
+            "screen_share_enabled": True,
+        },
+        headers=headers,
+    )
+    assert put_resp.status_code == 200
+    body = put_resp.json()
+    assert body["webcam_monitoring_enabled"] is True
+    assert body["microphone_monitoring_enabled"] is True
+    assert body["screen_share_enabled"] is True
+
+    get_resp = client.get(f"/api/v1/proctoring/quizzes/{quiz.id}/config", headers=headers)
+    assert get_resp.status_code == 200
+    assert get_resp.json()["screen_share_enabled"] is True

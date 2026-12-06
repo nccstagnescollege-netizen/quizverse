@@ -473,6 +473,7 @@ class StudentExamService:
             proctoring_policy={
                 "webcam_monitoring_enabled": bool(getattr(cfg, "webcam_monitoring_enabled", False)),
                 "microphone_monitoring_enabled": bool(getattr(cfg, "microphone_monitoring_enabled", False)),
+                "screen_share_enabled": bool(getattr(cfg, "screen_share_enabled", False)),
                 "face_presence_detection": bool(getattr(cfg, "face_presence_detection", False)),
                 "multiple_person_detection": bool(getattr(cfg, "multiple_person_detection", False)),
                 "head_position_detection": bool(getattr(cfg, "head_position_detection", False)),
@@ -1076,6 +1077,7 @@ class StudentExamService:
             # Phase 26 Advanced AI Proctoring Settings
             "webcam_monitoring_enabled": bool(getattr(cfg, "webcam_monitoring_enabled", False)),
             "microphone_monitoring_enabled": bool(getattr(cfg, "microphone_monitoring_enabled", False)),
+            "screen_share_enabled": bool(getattr(cfg, "screen_share_enabled", False)),
             "face_presence_detection": bool(getattr(cfg, "face_presence_detection", False)),
             "multiple_person_detection": bool(getattr(cfg, "multiple_person_detection", False)),
             "head_position_detection": bool(getattr(cfg, "head_position_detection", False)),
@@ -1093,6 +1095,7 @@ class StudentExamService:
         proctoring_dict = {
             "webcam_monitoring_enabled": bool(getattr(cfg, "webcam_monitoring_enabled", False)),
             "microphone_monitoring_enabled": bool(getattr(cfg, "microphone_monitoring_enabled", False)),
+            "screen_share_enabled": bool(getattr(cfg, "screen_share_enabled", False)),
             "face_presence_detection": bool(getattr(cfg, "face_presence_detection", False)),
             "multiple_person_detection": bool(getattr(cfg, "multiple_person_detection", False)),
             "head_position_detection": bool(getattr(cfg, "head_position_detection", False)),

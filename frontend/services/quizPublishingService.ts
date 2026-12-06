@@ -112,6 +112,7 @@ export interface QuizConfiguration {
   // Phase 26 Advanced AI-Assisted Live Proctoring
   webcam_monitoring_enabled?: boolean;
   microphone_monitoring_enabled?: boolean;
+  screen_share_enabled?: boolean;
   face_presence_detection?: boolean;
   multiple_person_detection?: boolean;
   head_position_detection?: boolean;

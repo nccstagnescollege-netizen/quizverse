@@ -268,6 +268,97 @@ export function QuizConfigurationWizard({ quizId, basePath, token }: QuizConfigu
                 />
               </div>
             </div>
+
+            {/* Quick Live Proctoring & Media Controls (Camera, Microphone & Screen Share) */}
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-950/30 via-surface-elevated to-purple-950/30 border border-cyan-500/30 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-white flex items-center gap-2">
+                    <Video className="w-4 h-4 text-cyan-400" />
+                    <span>Live Monitoring &amp; Proctoring Media</span>
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Enable student camera, microphone, and desktop screen share before publishing.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await handleSave(true);
+                    setCurrentStep(9);
+                  }}
+                  className="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 underline underline-offset-2 self-start sm:self-center cursor-pointer"
+                >
+                  Open Step 9 Security Controls →
+                </button>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {[
+                  {
+                    field: 'webcam_monitoring_enabled' as keyof QuizConfiguration,
+                    permField: 'webcam_permission_required' as keyof QuizConfiguration,
+                    title: 'Camera (Webcam)',
+                    desc: 'Live candidate video stream & face monitoring.',
+                    icon: Camera,
+                    color: 'text-emerald-400',
+                  },
+                  {
+                    field: 'microphone_monitoring_enabled' as keyof QuizConfiguration,
+                    permField: 'microphone_permission_required' as keyof QuizConfiguration,
+                    title: 'Microphone Audio',
+                    desc: 'Live ambient audio level & invigilator listen-in.',
+                    icon: Mic,
+                    color: 'text-blue-400',
+                  },
+                  {
+                    field: 'screen_share_enabled' as keyof QuizConfiguration,
+                    permField: null,
+                    title: 'Desktop Screen Share',
+                    desc: 'Prompt desktop screen capture (mobile stays camera-only).',
+                    icon: Monitor,
+                    color: 'text-cyan-400',
+                  },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const checked = Boolean(config[item.field]);
+                  return (
+                    <label
+                      key={String(item.field)}
+                      className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-all ${
+                        checked
+                          ? 'bg-cyan-500/10 border-cyan-500/50'
+                          : 'bg-surface-base/70 border-surface-border hover:border-slate-600'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setConfig((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  [item.field]: on,
+                                  ...(item.permField ? { [item.permField]: on } : {}),
+                                }
+                              : null,
+                          );
+                        }}
+                        className="mt-0.5 rounded border-slate-700 text-cyan-500 focus:ring-cyan-500 w-4 h-4 cursor-pointer"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <Icon className={`w-3.5 h-3.5 shrink-0 ${item.color}`} />
+                          <span>{item.title}</span>
+                        </div>
+                        <p className="text-[11px] text-slate-400 mt-0.5">{item.desc}</p>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 
@@ -658,11 +749,80 @@ export function QuizConfigurationWizard({ quizId, basePath, token }: QuizConfigu
             <div className="flex items-center justify-between border-b border-surface-border pb-3">
               <h2 className="text-base font-bold text-white flex items-center gap-2">
                 <ShieldCheck className="w-5 h-5 text-primary-400" />
-                <span>Step 9: Advanced Browser Examination Lockdown</span>
+                <span>Step 9: Security, Live Proctoring &amp; Browser Lockdown</span>
               </h2>
               <span className="text-[11px] font-mono uppercase px-2 py-0.5 rounded bg-primary-500/10 text-primary-400 border border-primary-500/20">
-                Phase 22 Compliant
+                Live Media + Lockdown
               </span>
+            </div>
+
+            {/* Quick Live Proctoring Strip at Top of Step 9 */}
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-950/35 via-surface-elevated to-purple-950/35 border border-cyan-500/35 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-white flex items-center gap-2">
+                  <Video className="w-4 h-4 text-cyan-400" />
+                  <span>Quick Toggle: Camera, Microphone &amp; Screen Share</span>
+                </span>
+                <span className="text-[10px] text-cyan-300 font-mono uppercase">Live Monitoring</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {[
+                  {
+                    field: 'webcam_monitoring_enabled' as keyof QuizConfiguration,
+                    permField: 'webcam_permission_required' as keyof QuizConfiguration,
+                    title: 'Turn ON Camera (Webcam)',
+                    icon: Camera,
+                    color: 'text-emerald-400',
+                  },
+                  {
+                    field: 'microphone_monitoring_enabled' as keyof QuizConfiguration,
+                    permField: 'microphone_permission_required' as keyof QuizConfiguration,
+                    title: 'Turn ON Microphone',
+                    icon: Mic,
+                    color: 'text-blue-400',
+                  },
+                  {
+                    field: 'screen_share_enabled' as keyof QuizConfiguration,
+                    permField: null,
+                    title: 'Turn ON Desktop Screen Share',
+                    icon: Monitor,
+                    color: 'text-cyan-400',
+                  },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  const checked = Boolean(config[item.field]);
+                  return (
+                    <label
+                      key={`top-${String(item.field)}`}
+                      className={`flex items-center gap-2.5 p-3 rounded-xl border cursor-pointer transition-all ${
+                        checked
+                          ? 'bg-cyan-500/15 border-cyan-500/50 text-white'
+                          : 'bg-surface-base/70 border-surface-border text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const on = e.target.checked;
+                          setConfig((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  [item.field]: on,
+                                  ...(item.permField ? { [item.permField]: on } : {}),
+                                }
+                              : null,
+                          );
+                        }}
+                        className="rounded border-slate-700 text-cyan-500 focus:ring-cyan-500 w-4 h-4 cursor-pointer"
+                      />
+                      <Icon className={`w-4 h-4 shrink-0 ${item.color}`} />
+                      <span className="text-xs font-semibold">{item.title}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Technical Limitation Advisory */}
@@ -1201,6 +1361,11 @@ export function QuizConfigurationWizard({ quizId, basePath, token }: QuizConfigu
                     field: 'microphone_monitoring_enabled',
                     title: 'Microphone Ambient Audio Monitoring',
                     desc: 'Analyzes root-mean-square audio energy and detects elevated speech levels.',
+                  },
+                  {
+                    field: 'screen_share_enabled',
+                    title: 'Desktop Screen Share Monitoring',
+                    desc: 'Prompts desktop candidates for optional live screen sharing (mobile devices remain camera-only).',
                   },
                   {
                     field: 'face_presence_detection',

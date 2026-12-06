@@ -94,6 +94,32 @@ export function QuizDetailsOverview({ quizId, basePath, token }: QuizDetailsOver
     }
   };
 
+  const handleToggleMediaOption = async (
+    field: 'webcam_monitoring_enabled' | 'microphone_monitoring_enabled' | 'screen_share_enabled',
+    value: boolean,
+  ) => {
+    setTogglingAI(true);
+    setAiSuccessMsg(null);
+    try {
+      const payload: Record<string, any> = { [field]: value };
+      if (field === 'webcam_monitoring_enabled') payload.webcam_permission_required = value;
+      if (field === 'microphone_monitoring_enabled') payload.microphone_permission_required = value;
+      const updated = await aiProctoringService.updateProctoringPolicy(token, quizId, payload);
+      setProctoringPolicy(updated);
+      const labels: Record<string, string> = {
+        webcam_monitoring_enabled: 'Camera (Webcam)',
+        microphone_monitoring_enabled: 'Microphone',
+        screen_share_enabled: 'Desktop Screen Share',
+      };
+      setAiSuccessMsg(`${labels[field]} turned ${value ? 'ON' : 'OFF'}.`);
+      setTimeout(() => setAiSuccessMsg(null), 3500);
+    } catch (err: any) {
+      alert(err.message || 'Failed to update proctoring setting');
+    } finally {
+      setTogglingAI(false);
+    }
+  };
+
   useEffect(() => {
     loadData();
   }, [loadData]);
@@ -634,20 +660,54 @@ export function QuizDetailsOverview({ quizId, basePath, token }: QuizDetailsOver
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 pt-2 border-t border-purple-900/40 text-[11px]">
-                  <div className="flex items-center gap-1.5 text-slate-300">
-                    <Video className={`w-3.5 h-3.5 ${proctoringPolicy?.webcam_monitoring_enabled ? 'text-emerald-400' : 'text-slate-500'}`} />
-                    <span>Webcam Video: {proctoringPolicy?.webcam_monitoring_enabled ? 'ON' : 'OFF'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-slate-300">
-                    <Mic className={`w-3.5 h-3.5 ${proctoringPolicy?.microphone_monitoring_enabled ? 'text-emerald-400' : 'text-slate-500'}`} />
-                    <span>Microphone: {proctoringPolicy?.microphone_monitoring_enabled ? 'ON' : 'OFF'}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-slate-300">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 pt-2 border-t border-purple-900/40 text-[11px]">
+                  <button
+                    type="button"
+                    disabled={togglingAI}
+                    onClick={() => handleToggleMediaOption('webcam_monitoring_enabled', !proctoringPolicy?.webcam_monitoring_enabled)}
+                    className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Video className={`w-3.5 h-3.5 ${proctoringPolicy?.webcam_monitoring_enabled ? 'text-emerald-400' : 'text-slate-500'}`} />
+                      <span>Webcam</span>
+                    </span>
+                    <span className={`font-bold ${proctoringPolicy?.webcam_monitoring_enabled ? 'text-emerald-400' : 'text-slate-400'}`}>
+                      {proctoringPolicy?.webcam_monitoring_enabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={togglingAI}
+                    onClick={() => handleToggleMediaOption('microphone_monitoring_enabled', !proctoringPolicy?.microphone_monitoring_enabled)}
+                    className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Mic className={`w-3.5 h-3.5 ${proctoringPolicy?.microphone_monitoring_enabled ? 'text-emerald-400' : 'text-slate-500'}`} />
+                      <span>Mic</span>
+                    </span>
+                    <span className={`font-bold ${proctoringPolicy?.microphone_monitoring_enabled ? 'text-emerald-400' : 'text-slate-400'}`}>
+                      {proctoringPolicy?.microphone_monitoring_enabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={togglingAI}
+                    onClick={() => handleToggleMediaOption('screen_share_enabled', !proctoringPolicy?.screen_share_enabled)}
+                    className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900/70 hover:bg-slate-800 border border-slate-700/80 text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Monitor className={`w-3.5 h-3.5 ${proctoringPolicy?.screen_share_enabled ? 'text-cyan-400' : 'text-slate-500'}`} />
+                      <span>Screen</span>
+                    </span>
+                    <span className={`font-bold ${proctoringPolicy?.screen_share_enabled ? 'text-cyan-400' : 'text-slate-400'}`}>
+                      {proctoringPolicy?.screen_share_enabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                  <div className="flex items-center gap-1.5 px-2 py-1.5 text-slate-300">
                     <Eye className={`w-3.5 h-3.5 ${proctoringPolicy?.face_presence_detection ? 'text-emerald-400' : 'text-slate-500'}`} />
                     <span>Face Presence: {proctoringPolicy?.face_presence_detection ? 'ON' : 'OFF'}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-slate-300">
+                  <div className="flex items-center gap-1.5 px-2 py-1.5 text-slate-300">
                     <ShieldCheck className={`w-3.5 h-3.5 ${proctoringPolicy?.multiple_person_detection ? 'text-emerald-400' : 'text-slate-500'}`} />
                     <span>Multi-Person: {proctoringPolicy?.multiple_person_detection ? 'ON' : 'OFF'}</span>
                   </div>

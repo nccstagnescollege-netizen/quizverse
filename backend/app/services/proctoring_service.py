@@ -95,6 +95,7 @@ class AIProctoringService:
             quiz_id=quiz.id,
             webcam_monitoring_enabled=bool(getattr(cfg, "webcam_monitoring_enabled", False)),
             microphone_monitoring_enabled=bool(getattr(cfg, "microphone_monitoring_enabled", False)),
+            screen_share_enabled=bool(getattr(cfg, "screen_share_enabled", False)),
             face_presence_detection=bool(getattr(cfg, "face_presence_detection", False)),
             multiple_person_detection=bool(getattr(cfg, "multiple_person_detection", False)),
             head_position_detection=bool(getattr(cfg, "head_position_detection", False)),
@@ -133,6 +134,8 @@ class AIProctoringService:
 
         db.commit()
         db.refresh(cfg)
+        from backend.app.services.exam_cache_service import invalidate_quiz_cache
+        invalidate_quiz_cache(quiz_id)
         return AIProctoringService.get_quiz_proctoring_policy(db, quiz_id, admin)
 
     # -------------------------------------------------------------------------
