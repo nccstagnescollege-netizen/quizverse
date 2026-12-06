@@ -49,13 +49,27 @@ export function LiveProctoringMonitor({
   isAccommodated = false,
   studentToken,
 }: LiveProctoringMonitorProps) {
-  // If neither webcam nor microphone monitoring is enabled, do not render
-  if (!policy.webcam_monitoring_enabled && !policy.microphone_monitoring_enabled) {
+  const webcamRequired = Boolean(
+    policy.webcam_monitoring_enabled ||
+      policy.webcam_permission_required ||
+      policy.webcam_recording_enabled ||
+      policy.proctoring_mandatory,
+  );
+  const micRequired = Boolean(
+    policy.microphone_monitoring_enabled ||
+      policy.microphone_permission_required ||
+      policy.microphone_recording_enabled ||
+      policy.proctoring_mandatory,
+  );
+
+  // If neither webcam nor microphone monitoring/permission is enabled, do not render
+  if (!webcamRequired && !micRequired) {
     return null;
   }
 
   const [sessionId, setSessionId] = useState<string | null>(initialSessionId || null);
   const [stream, setStream] = useState<MediaStream | null>(null);
+  const [mediaInitialized, setMediaInitialized] = useState<boolean>(false);
   const [isMinimized, setIsMinimized] = useState<boolean>(true); // start minimized as a gentle pill
   const [cameraActive, setCameraActive] = useState<boolean>(false);
   const [micActive, setMicActive] = useState<boolean>(false);
@@ -108,8 +122,8 @@ export function LiveProctoringMonitor({
     async function initSession() {
       try {
         const sess = await aiProctoringService.initializeSession(attemptId, {
-          camera_status: policy.webcam_monitoring_enabled ? 'initializing' : 'disabled',
-          microphone_status: policy.microphone_monitoring_enabled ? 'initializing' : 'disabled',
+          camera_status: webcamRequired ? 'initializing' : 'disabled',
+          microphone_status: micRequired ? 'initializing' : 'disabled',
           is_accommodated_exempt: isAccommodated,
           recording_consent_given: true,
         });
@@ -127,45 +141,130 @@ export function LiveProctoringMonitor({
     };
   }, [attemptId, initialSessionId, policy, isAccommodated]);
 
-  // 2. Acquire media streams
+  // 2. Acquire media streams (with resilient single-device fallback)
   useEffect(() => {
+    let isMounted = true;
     let activeStream: MediaStream | null = null;
+
+    async function acquireStreamWithFallback(): Promise<MediaStream | null> {
+      const videoConstraint: MediaTrackConstraints | boolean = webcamRequired
+        ? { width: { ideal: 320 }, height: { ideal: 240 } }
+        : false;
+      const audioConstraint: boolean = micRequired;
+
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: videoConstraint,
+          audio: audioConstraint,
+        });
+      } catch (err) {
+        // Fallback: if one hardware device (cam or mic) fails/missing, still capture the other
+        if (webcamRequired && micRequired) {
+          const combined = new MediaStream();
+          if (webcamRequired) {
+            try {
+              const vStream = await navigator.mediaDevices.getUserMedia({ video: videoConstraint, audio: false });
+              vStream.getVideoTracks().forEach((t) => combined.addTrack(t));
+            } catch {}
+          }
+          if (micRequired) {
+            try {
+              const aStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+              aStream.getAudioTracks().forEach((t) => combined.addTrack(t));
+            } catch {}
+          }
+          if (combined.getTracks().length > 0) {
+            return combined;
+          }
+        }
+        throw err;
+      }
+    }
 
     async function startMedia() {
       try {
-        const constraints: MediaStreamConstraints = {
-          video: policy.webcam_monitoring_enabled ? { width: { ideal: 320 }, height: { ideal: 240 } } : false,
-          audio: policy.microphone_monitoring_enabled ? true : false,
-        };
-
-        const media = await navigator.mediaDevices.getUserMedia(constraints);
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('MediaDevices unavailable');
+        }
+        const media = await acquireStreamWithFallback();
+        if (!media) {
+          throw new Error('No media tracks captured');
+        }
+        if (!isMounted) {
+          media.getTracks().forEach((t) => t.stop());
+          return;
+        }
         activeStream = media;
         setStream(media);
 
-        if (media.getVideoTracks().length > 0) {
-          const vTrack = media.getVideoTracks()[0];
-          setCameraActive(true);
+        const videoTracks = media.getVideoTracks();
+        const audioTracks = media.getAudioTracks();
+        const hasCam = videoTracks.some((t) => t.readyState === 'live');
+        const hasMic = audioTracks.some((t) => t.readyState === 'live');
+
+        if (videoTracks.length > 0) {
+          const vTrack = videoTracks[0];
+          setCameraActive(hasCam);
           vTrack.onended = () => {
             setCameraActive(false);
+            if (mediaSessionTokenRef.current) {
+              monitoringService.reportMediaEvent(mediaSessionTokenRef.current, {
+                event_type: 'CAMERA_TRACK_ENDED',
+                new_status: 'Disconnected',
+              }).catch(() => {});
+            }
           };
           vTrack.onmute = () => {
             setCameraActive(false);
+            if (mediaSessionTokenRef.current) {
+              monitoringService.reportMediaEvent(mediaSessionTokenRef.current, {
+                event_type: 'CAMERA_DISCONNECTED',
+                new_status: 'Disconnected',
+              }).catch(() => {});
+            }
           };
           vTrack.onunmute = () => {
             setCameraActive(true);
+            if (mediaSessionTokenRef.current) {
+              monitoringService.reportMediaEvent(mediaSessionTokenRef.current, {
+                event_type: 'CAMERA_DISCONNECTED',
+                new_status: 'Connected',
+              }).catch(() => {});
+            }
           };
+        } else {
+          setCameraActive(false);
         }
-        if (media.getAudioTracks().length > 0) {
-          const aTrack = media.getAudioTracks()[0];
-          setMicActive(true);
+
+        if (audioTracks.length > 0) {
+          const aTrack = audioTracks[0];
+          setMicActive(hasMic);
           aTrack.onended = () => {
             setMicActive(false);
+            if (mediaSessionTokenRef.current) {
+              monitoringService.reportMediaEvent(mediaSessionTokenRef.current, {
+                event_type: 'MICROPHONE_TRACK_ENDED',
+                new_status: 'Disconnected',
+              }).catch(() => {});
+            }
           };
           aTrack.onmute = () => {
             setMicActive(false);
+            if (mediaSessionTokenRef.current) {
+              monitoringService.reportMediaEvent(mediaSessionTokenRef.current, {
+                event_type: 'MICROPHONE_DISCONNECTED',
+                new_status: 'Disconnected',
+              }).catch(() => {});
+            }
           };
           aTrack.onunmute = () => {
             setMicActive(true);
+            if (mediaSessionTokenRef.current) {
+              monitoringService.reportMediaEvent(mediaSessionTokenRef.current, {
+                event_type: 'MICROPHONE_DISCONNECTED',
+                new_status: 'Connected',
+              }).catch(() => {});
+            }
           };
           try {
             const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
@@ -177,22 +276,53 @@ export function LiveProctoringMonitor({
             audioContextRef.current = audioCtx;
             analyserRef.current = analyser;
           } catch {}
+        } else {
+          setMicActive(false);
         }
 
         if (videoRef.current) {
           videoRef.current.srcObject = media;
           videoRef.current.play().catch(() => {});
         }
+
+        // Sync live camera & microphone hardware state to ProctoringSession immediately
+        if (attemptId) {
+          aiProctoringService.initializeSession(attemptId, {
+            camera_status: hasCam ? 'granted' : (webcamRequired ? 'denied' : 'disabled'),
+            microphone_status: hasMic ? 'granted' : (micRequired ? 'denied' : 'disabled'),
+            camera_label: videoTracks[0]?.label || undefined,
+            microphone_label: audioTracks[0]?.label || undefined,
+            is_accommodated_exempt: isAccommodated,
+            recording_consent_given: true,
+          }).then((sess) => {
+            if (isMounted && sess?.id && !sessionId) {
+              setSessionId(sess.id);
+            }
+          }).catch(() => {});
+        }
       } catch (err: any) {
-        console.warn('Live proctoring media access:', err?.name);
+        console.warn('Live proctoring media access:', err?.name || err?.message);
         setCameraActive(false);
         setMicActive(false);
+        if (attemptId) {
+          const errStatus = (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') ? 'denied' : 'unavailable';
+          aiProctoringService.initializeSession(attemptId, {
+            camera_status: webcamRequired ? errStatus : 'disabled',
+            microphone_status: micRequired ? errStatus : 'disabled',
+            is_accommodated_exempt: isAccommodated,
+          }).catch(() => {});
+        }
+      } finally {
+        if (isMounted) {
+          setMediaInitialized(true);
+        }
       }
     }
 
     startMedia();
 
     return () => {
+      isMounted = false;
       if (activeStream) {
         activeStream.getTracks().forEach((t) => t.stop());
       }
@@ -200,7 +330,7 @@ export function LiveProctoringMonitor({
         audioContextRef.current.close().catch(() => {});
       }
     };
-  }, [policy]);
+  }, [attemptId, webcamRequired, micRequired, isAccommodated]);
 
   // 2.1. Phase 32: Candidate Stream Recording & Private Storage
   useEffect(() => {
@@ -303,7 +433,7 @@ export function LiveProctoringMonitor({
 
   // 2.2. Phase 31: Live WebRTC Media Session Registration, Signaling & Heartbeat
   useEffect(() => {
-    if (!quizId || !studentToken) return;
+    if (!quizId || !studentToken || !mediaInitialized) return;
 
     let isMounted = true;
     const peerId = studentPeerIdRef.current;
@@ -351,14 +481,20 @@ export function LiveProctoringMonitor({
 
     const startMediaSessionAndSignalLoop = async () => {
       try {
-        const hasCam = Boolean(stream && stream.getVideoTracks().some((t) => t.readyState === 'live'));
-        const hasMic = Boolean(stream && stream.getAudioTracks().some((t) => t.readyState === 'live'));
+        const videoTrack = stream?.getVideoTracks()[0];
+        const audioTrack = stream?.getAudioTracks()[0];
+        const hasCam = Boolean(videoTrack && videoTrack.readyState === 'live');
+        const hasMic = Boolean(audioTrack && audioTrack.readyState === 'live');
         const sess = await monitoringService.initMediaSession(studentToken, quizId, {
           peer_id: peerId,
           role: 'student',
           attempt_id: attemptId,
           camera_status: hasCam ? 'Connected' : 'Disconnected',
           microphone_status: hasMic ? 'Connected' : 'Disconnected',
+          device_info: {
+            camera_label: videoTrack?.label || undefined,
+            microphone_label: audioTrack?.label || undefined,
+          },
         });
         if (!isMounted) return;
         mediaSessionTokenRef.current = sess.session_token;
@@ -413,7 +549,7 @@ export function LiveProctoringMonitor({
       peerConnectionsRef.current.forEach((pc) => pc.close());
       peerConnectionsRef.current.clear();
     };
-  }, [quizId, studentToken, attemptId, stream]);
+  }, [quizId, studentToken, attemptId, stream, mediaInitialized]);
 
   // 3. Periodic On-Device Inference & Telemetry Dispatch Loop
   const performCycle = useCallback(async () => {

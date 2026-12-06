@@ -66,6 +66,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
   const outgoingSignalsRef = useRef<WebRTCSignalMessage[]>([]);
+  const lastJoinProbeRef = useRef<Map<string, number>>(new Map());
   const [, setStreamVersion] = useState(0);
   const localPeerIdRef = useRef<string>(`admin-peer-${Math.random().toString(36).substring(2, 9)}`);
   const sessionTokenRef = useRef<string | null>(null);
@@ -115,9 +116,21 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
           peerConnectionsRef.current.set(sender, pc);
 
           pc.ontrack = (ev) => {
-            const incomingStream = ev.streams?.[0];
+            let incomingStream = ev.streams?.[0];
+            if (!incomingStream && ev.track) {
+              incomingStream = remoteStreamsRef.current.get(sender) || new MediaStream();
+              incomingStream.addTrack(ev.track);
+            }
             if (incomingStream) {
               remoteStreamsRef.current.set(sender, incomingStream);
+              setStreamVersion((v) => v + 1);
+            }
+          };
+
+          pc.oniceconnectionstatechange = () => {
+            if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
+              peerConnectionsRef.current.delete(sender);
+              remoteStreamsRef.current.delete(sender);
               setStreamVersion((v) => v + 1);
             }
           };
@@ -162,9 +175,33 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
     try {
       const data = await monitoringService.getMediaFeed(token, quizId);
       setFeed(data);
-      setParticipants(data.participants || []);
+      const list = data.participants || [];
+      setParticipants(list);
       if (data.active_audio_listening_student_id) {
         setActiveListeningStudentId(data.active_audio_listening_student_id);
+      }
+      // Request WebRTC offer from any live student peer without a connected stream
+      if (sessionTokenRef.current) {
+        const nowMs = Date.now();
+        for (const p of list) {
+          if (
+            p.peer_id &&
+            !p.peer_id.startsWith('attempt-') &&
+            (p.stream_status === 'LIVE' || p.camera_status === 'Connected' || p.microphone_status === 'Connected') &&
+            !remoteStreamsRef.current.has(p.peer_id)
+          ) {
+            const lastProbe = lastJoinProbeRef.current.get(p.peer_id) || 0;
+            if (nowMs - lastProbe > 12000) {
+              lastJoinProbeRef.current.set(p.peer_id, nowMs);
+              outgoingSignalsRef.current.push({
+                type: 'join',
+                sender_peer_id: localPeerIdRef.current,
+                target_peer_id: p.peer_id,
+                metadata: { role: 'invigilator' },
+              });
+            }
+          }
+        }
       }
     } catch (err: any) {
       setError(err.message || 'Failed to load media telemetry');

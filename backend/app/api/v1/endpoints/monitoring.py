@@ -469,14 +469,22 @@ def initialize_media_session(
     is_preflight = False
     if not admin_id:
         from backend.app.models.student import Student
+        from backend.app.models.examination import ExaminationAttempt
         try:
             cand_sess = StudentExamService.verify_session_token(raw_token)
-            if "student_id" in cand_sess and cand_sess["student_id"]:
-                parsed_cand_id = uuid.UUID(str(cand_sess["student_id"]))
+            raw_cand_id = cand_sess.get("student_id") or cand_sess.get("sub")
+            if raw_cand_id:
+                parsed_cand_id = uuid.UUID(str(raw_cand_id))
                 if db.query(Student.id).filter(Student.id == parsed_cand_id).first():
                     candidate_id = parsed_cand_id
-            if "attempt_id" in cand_sess and cand_sess["attempt_id"]:
+            if not attempt_id and cand_sess.get("attempt_id"):
                 attempt_id = uuid.UUID(str(cand_sess["attempt_id"]))
+            if not candidate_id and attempt_id:
+                att_row = db.query(ExaminationAttempt.student_id).filter(
+                    ExaminationAttempt.id == attempt_id
+                ).first()
+                if att_row and att_row[0]:
+                    candidate_id = att_row[0]
         except Exception:
             # 3. Check if it is a preflight candidate landing token
             try:
@@ -485,7 +493,7 @@ def initialize_media_session(
                     is_preflight = True
                     if details.candidate:
                         candidate_id = details.candidate.id
-                    if details.active_attempt_id:
+                    if not attempt_id and details.active_attempt_id:
                         attempt_id = details.active_attempt_id
             except Exception:
                 pass

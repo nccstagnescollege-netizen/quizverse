@@ -113,6 +113,8 @@ class LiveMediaMonitoringService:
 
         session_token = uuid.uuid4().hex
 
+        stream_status = "LIVE" if (role != "student" or camera_status == "Connected" or microphone_status == "Connected") else "ONLINE"
+
         new_session = MediaParticipantSession(
             room_id=room.id,
             quiz_id=quiz_id,
@@ -124,7 +126,7 @@ class LiveMediaMonitoringService:
             role=role,
             camera_status=camera_status,
             microphone_status=microphone_status,
-            stream_status="LIVE",
+            stream_status=stream_status,
             audio_level="no_input",
             network_quality="GOOD",
             device_info=device_info,
@@ -134,11 +136,26 @@ class LiveMediaMonitoringService:
             last_heartbeat_at=datetime.now(timezone.utc),
         )
         db.add(new_session)
+
+        # Keep ProctoringSession hardware telemetry aligned if an active session exists
+        if role in ("student", "candidate") and (attempt_id or candidate_id):
+            proct_q = db.query(ProctoringSession).filter(ProctoringSession.quiz_id == quiz_id)
+            if attempt_id:
+                proct_q = proct_q.filter(ProctoringSession.attempt_id == attempt_id)
+            else:
+                proct_q = proct_q.filter(ProctoringSession.student_id == candidate_id)
+            proct_sess = proct_q.first()
+            if proct_sess:
+                proct_sess.camera_status = "granted" if camera_status == "Connected" else camera_status.lower()
+                proct_sess.microphone_status = "granted" if microphone_status == "Connected" else microphone_status.lower()
+                proct_sess.last_heartbeat_at = datetime.now(timezone.utc)
+
         db.commit()
         db.refresh(new_session)
 
-        # Announce joining to other room peers
+        # Announce joining to all active room peers stored in DB
         room_str = str(room.id)
+        _SIGNAL_BUFFER[room_str].setdefault(peer_id, [])
         join_signal = {
             "type": "join",
             "sender_peer_id": peer_id,
@@ -150,10 +167,37 @@ class LiveMediaMonitoringService:
                 "microphone_status": microphone_status,
             }
         }
-        # Push to all existing peers in this room
+        other_active_sessions = (
+            db.query(MediaParticipantSession)
+            .filter(
+                MediaParticipantSession.room_id == room.id,
+                MediaParticipantSession.is_active == True,
+                MediaParticipantSession.peer_id != peer_id,
+            )
+            .all()
+        )
+        notified_peers = set()
+        for other in other_active_sessions:
+            if not other.peer_id or other.peer_id in notified_peers:
+                continue
+            notified_peers.add(other.peer_id)
+            buf = _SIGNAL_BUFFER[room_str][other.peer_id]
+            if len(buf) < 50:
+                buf.append(join_signal)
+            # When a student joins an active room with waiting invigilators, notify the student immediately
+            if role in ("student", "candidate") and other.role in ("invigilator", "admin"):
+                _SIGNAL_BUFFER[room_str][peer_id].append({
+                    "type": "join",
+                    "sender_peer_id": other.peer_id,
+                    "target_peer_id": peer_id,
+                    "metadata": {"role": "invigilator"},
+                })
+        # Also catch any buffered peer_ids not present cleanly
         for target_peer in list(_SIGNAL_BUFFER[room_str].keys()):
-            if target_peer != peer_id:
-                _SIGNAL_BUFFER[room_str][target_peer].append(join_signal)
+            if target_peer != peer_id and target_peer not in notified_peers:
+                buf = _SIGNAL_BUFFER[room_str][target_peer]
+                if len(buf) < 50:
+                    buf.append(join_signal)
 
         return {
             "room_id": room.id,
@@ -264,6 +308,8 @@ class LiveMediaMonitoringService:
             if new_status in ("Disconnected", "Permission denied", "Device unavailable"):
                 session.stream_status = "INTERRUPTED"
                 severity = "warning"
+            elif new_status == "Connected":
+                session.stream_status = "LIVE"
         elif event_type in ("MICROPHONE_DISCONNECTED", "MICROPHONE_TRACK_ENDED", "MICROPHONE_REVOKED"):
             prev_stat = prev_stat or session.microphone_status
             session.microphone_status = new_status
