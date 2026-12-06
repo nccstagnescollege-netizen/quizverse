@@ -1,14 +1,20 @@
 name: Backend Keep-Alive Ping
 
-# Pings /health/live every 10 minutes to reduce Render Free Tier cold starts.
+# Pings /health/live every ~5 minutes (off-peak minute offsets :03/:08/:13...)
+# to reduce GitHub Actions scheduler queue congestion and Render Free Tier cold starts.
 # Uses repository variable BACKEND_KEEPALIVE_URL when set, otherwise defaults
 # to https://quizverse-ymsg.onrender.com/health/live.
-# Note: For strict 5-minute intervals without GitHub cron jitter during exams,
-# pairing this with a free UptimeRobot HTTP monitor on /health/live is recommended.
+# Note: GitHub Actions can still delay or skip `schedule` triggers during heavy load,
+# so pairing this backup workflow with UptimeRobot or cron-job.org on /health/live
+# guarantees consistent 5-minute uptime.
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "3,8,13,18,23,28,33,38,43,48,53,58 * * * *"
   workflow_dispatch:
+
+concurrency:
+  group: backend-keepalive
+  cancel-in-progress: true
 
 jobs:
   ping-backend:
