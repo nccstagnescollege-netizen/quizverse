@@ -32,7 +32,8 @@ def compute_schema_fingerprint() -> str:
     except OSError:
         hasher.update(b"bootstrap_fallback")
     hasher.update(b"|")
-    hasher.update((settings.SUPER_ADMIN_EMAIL or "").strip().lower().encode("utf-8"))
+    admin_email = getattr(settings, "SUPER_ADMIN_DEFAULT_EMAIL", None) or getattr(settings, "SUPER_ADMIN_EMAIL", "") or ""
+    hasher.update(admin_email.strip().lower().encode("utf-8"))
     return hasher.hexdigest()[:24]
 
 

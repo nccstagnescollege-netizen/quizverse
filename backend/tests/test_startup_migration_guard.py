@@ -85,3 +85,11 @@ def test_startup_migrations_do_not_persist_hash_on_error(sqlite_session):
             res3 = startup_migration_guard.run_startup_migrations_if_needed(sqlite_session)
             assert res3["status"] == "SKIPPED_UP_TO_DATE"
             assert calls["count"] == 2
+
+
+def test_compute_schema_fingerprint_uses_real_settings():
+    fp1 = startup_migration_guard.compute_schema_fingerprint()
+    fp2 = startup_migration_guard.compute_schema_fingerprint()
+    assert isinstance(fp1, str)
+    assert len(fp1) == 24
+    assert fp1 == fp2
