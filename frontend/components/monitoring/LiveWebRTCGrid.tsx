@@ -437,15 +437,17 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
     };
     scheduleFeedPoll();
 
-    // Fast WebRTC signaling: 450ms while connecting/handshaking, 10s ±20% jitter steady state
+    // Fast WebRTC signaling: 450ms while connecting/handshaking, 1.5s while receiving relay, 10s ±20% steady state
     const getMonitorSignalDelayMs = (): number => {
       if (outgoingSignalsRef.current.length > 0) return 350;
       const visiblePeers = Array.from(visiblePeerIdsRef.current);
-      const anyHandshaking = visiblePeers.some((pid) => {
+      const anyNeedsFastOffer = visiblePeers.some((pid) => {
         const pc = peerConnectionsRef.current.get(pid);
-        return !pc || pc.iceConnectionState === 'new' || pc.iceConnectionState === 'checking';
+        return (!pc || pc.iceConnectionState === 'new' || pc.iceConnectionState === 'checking') && !relayFramesRef.current.has(pid);
       });
-      return anyHandshaking ? 450 : withJitter(10000);
+      if (anyNeedsFastOffer) return 450;
+      const anyUsingRelay = visiblePeers.some((pid) => !videoReadyPeersRef.current.has(pid));
+      return anyUsingRelay ? 1500 : withJitter(10000);
     };
 
     const scheduleSignalTick = () => {

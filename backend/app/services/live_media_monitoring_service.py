@@ -235,6 +235,9 @@ class LiveMediaMonitoringService:
 
         # Store outgoing signals as append-only MediaDeviceStatusEvent rows ("WEBRTC_SIGNAL")
         # to eliminate JSON read-modify-write overwrite races across concurrent signal polls.
+        # Ignore stale invigilator tabs without a heartbeat in the last 90s so mobile
+        # candidates don't negotiate extra WebRTC offers/relays with closed tabs.
+        invig_fresh_cutoff = datetime.now(timezone.utc) - timedelta(seconds=90)
         other_active_sessions = (
             db.query(MediaParticipantSession)
             .filter(
@@ -259,6 +262,12 @@ class LiveMediaMonitoringService:
         for other in other_active_sessions:
             if not other.peer_id or other.peer_id in seen_peers:
                 continue
+            if other.role in ("invigilator", "admin") and other.last_heartbeat_at:
+                hb = other.last_heartbeat_at
+                if hb.tzinfo is None:
+                    hb = hb.replace(tzinfo=timezone.utc)
+                if hb < invig_fresh_cutoff:
+                    continue
             seen_peers.add(other.peer_id)
             _push_webrtc_signal(db, room.quiz_id, other, join_signal)
 

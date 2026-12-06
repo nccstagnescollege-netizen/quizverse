@@ -869,23 +869,50 @@ export function LiveProctoringMonitor({
     let lastScreenRelaySentAt = 0;
     let lastHandshakeActivityAt = Date.now();
 
-    const captureVideoFrameDataUrl = (
+    const captureVideoFrameDataUrl = async (
       vid: HTMLVideoElement | null,
       targetWidth = 640,
       quality = 0.78,
       targetCanvas?: HTMLCanvasElement | null,
-    ): string | null => {
+      sourceStream?: MediaStream | null,
+    ): Promise<string | null> => {
       try {
-        if (!vid || vid.readyState < 2 || !vid.videoWidth || !vid.videoHeight) return null;
-        if (vid.paused) {
-          vid.play().catch(() => {});
-        }
         const c = targetCanvas || canvasRef.current || document.createElement('canvas');
-        const aspect = vid.videoHeight / vid.videoWidth;
-        c.width = targetWidth;
-        c.height = Math.max(200, Math.round(targetWidth * aspect));
         const ctx = c.getContext('2d');
         if (!ctx) return null;
+
+        // 1. Hardware track ImageCapture (works reliably on Android/Chrome even when minimized or occluded)
+        const track = sourceStream?.getVideoTracks()?.[0];
+        const ImageCaptureCtor = typeof window !== 'undefined' ? (window as any).ImageCapture : undefined;
+        if (track && track.readyState === 'live' && typeof ImageCaptureCtor === 'function') {
+          try {
+            const ic = new ImageCaptureCtor(track);
+            const bitmap: ImageBitmap = await ic.grabFrame();
+            if (bitmap && bitmap.width > 0 && bitmap.height > 0) {
+              const aspect = bitmap.height / bitmap.width;
+              c.width = targetWidth;
+              c.height = Math.max(180, Math.round(targetWidth * aspect));
+              ctx.imageSmoothingEnabled = true;
+              ctx.imageSmoothingQuality = 'high';
+              ctx.drawImage(bitmap, 0, 0, c.width, c.height);
+              bitmap.close?.();
+              return c.toDataURL('image/jpeg', quality);
+            }
+            bitmap?.close?.();
+          } catch {
+            // Fall through to HTMLVideoElement capture
+          }
+        }
+
+        // 2. HTMLVideoElement fallback (iOS Safari / Firefox)
+        if (!vid) return null;
+        if (vid.paused) {
+          await vid.play().catch(() => {});
+        }
+        if (vid.readyState < 2 || !vid.videoWidth || !vid.videoHeight) return null;
+        const aspect = vid.videoHeight / vid.videoWidth;
+        c.width = targetWidth;
+        c.height = Math.max(180, Math.round(targetWidth * aspect));
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(vid, 0, 0, c.width, c.height);
@@ -1045,15 +1072,17 @@ export function LiveProctoringMonitor({
         try {
           // Adaptive HTTPS frame relay fallback when an invigilator is active and WebRTC ICE has not connected yet
           const nowMs = Date.now();
-          if (activeInvigilatorPeers.size > 0 && nowMs - lastRelayFrameSentAt >= 1500) {
+          if (activeInvigilatorPeers.size > 0 && nowMs - lastRelayFrameSentAt >= 1200) {
             const anyIceConnected = Array.from(peerConnectionsRef.current.values()).some(
               (pc) => pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed',
             );
             if (!anyIceConnected) {
-              const frameUrl = captureVideoFrameDataUrl(
+              const frameUrl = await captureVideoFrameDataUrl(
                 captureVideoRef.current || videoRef.current,
                 isMobileDevice ? 400 : 640,
                 isMobileDevice ? 0.68 : 0.78,
+                canvasRef.current,
+                streamRef.current || stream,
               );
               const audioRms = analyserRef.current ? Math.round(aiProctoringService.analyzeAudioLevel(analyserRef.current).rmsLevel) : 0;
               if (frameUrl) {
@@ -1080,11 +1109,12 @@ export function LiveProctoringMonitor({
               (pc) => pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed',
             );
             if (!anyScreenIceConnected) {
-              const screenFrameUrl = captureVideoFrameDataUrl(
+              const screenFrameUrl = await captureVideoFrameDataUrl(
                 screenCaptureVideoRef.current,
                 800,
                 0.72,
                 screenCanvasRef.current,
+                screenStreamRef.current,
               );
               if (screenFrameUrl) {
                 lastScreenRelaySentAt = nowMs;
@@ -1131,10 +1161,12 @@ export function LiveProctoringMonitor({
               await createOfferForPeer(sender);
               // Push an immediate preview frame while WebRTC ICE finishes negotiating (crucial on mobile networks)
               if (nowMs - lastRelayFrameSentAt >= 1000) {
-                const instantFrame = captureVideoFrameDataUrl(
+                const instantFrame = await captureVideoFrameDataUrl(
                   captureVideoRef.current || videoRef.current,
                   isMobileDevice ? 400 : 640,
                   isMobileDevice ? 0.68 : 0.78,
+                  canvasRef.current,
+                  streamRef.current || stream,
                 );
                 if (instantFrame) {
                   lastRelayFrameSentAt = Date.now();
@@ -1205,8 +1237,11 @@ export function LiveProctoringMonitor({
         const anyConnected = pcs.some(
           (pc) => pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed',
         );
-        if (anyChecking || (!anyConnected && activeInvigilatorPeers.size > 0 && Date.now() - lastHandshakeActivityAt < 15000)) {
+        if (anyChecking || (!anyConnected && activeInvigilatorPeers.size > 0 && Date.now() - lastHandshakeActivityAt < 10000)) {
           return 450;
+        }
+        if (!anyConnected && activeInvigilatorPeers.size > 0) {
+          return 1500;
         }
         return withJitter(10000);
       };
@@ -1395,13 +1430,13 @@ export function LiveProctoringMonitor({
 
   return (
     <>
-      {/* Off-screen video & processing canvases (avoid display:none so Chrome continuously decodes live frames) */}
+      {/* Micro in-viewport video elements (avoid display:none / offscreen-0px so mobile browsers decode frames continuously) */}
       <video
         ref={captureVideoRef}
         autoPlay
         playsInline
         muted
-        className="fixed -left-[9999px] top-0 w-[320px] h-[180px] opacity-0 pointer-events-none"
+        className="fixed bottom-1 right-1 w-2 h-2 opacity-[0.02] pointer-events-none z-0"
         aria-hidden="true"
       />
       <video
@@ -1409,7 +1444,7 @@ export function LiveProctoringMonitor({
         autoPlay
         playsInline
         muted
-        className="fixed -left-[9999px] top-0 w-[320px] h-[180px] opacity-0 pointer-events-none"
+        className="fixed bottom-1 right-1 w-2 h-2 opacity-[0.02] pointer-events-none z-0"
         aria-hidden="true"
       />
       <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
