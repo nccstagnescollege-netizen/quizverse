@@ -23,6 +23,7 @@ import {
   StudentReviewSummary,
 } from '@/services/studentExamService';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { FullscreenGate } from '@/components/exam/FullscreenGate';
 
 export default function ExamReviewPage() {
   const params = useParams();
@@ -127,7 +128,8 @@ export default function ExamReviewPage() {
   if (!summary) return null;
 
   return (
-    <div className="min-h-screen bg-surface-base text-foreground py-10 px-4 sm:px-6">
+    <FullscreenGate mode="in_exam">
+      <div className="min-h-screen bg-surface-base text-foreground py-10 px-4 sm:px-6">
       <div className="max-w-4xl mx-auto space-y-6">
         {/* Top Header */}
         <div className="flex items-center justify-between border-b border-surface-border pb-4">
@@ -357,5 +359,6 @@ export default function ExamReviewPage() {
         </button>
       </div>
     </div>
+    </FullscreenGate>
   );
 }

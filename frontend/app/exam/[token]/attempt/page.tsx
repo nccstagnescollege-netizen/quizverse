@@ -47,6 +47,7 @@ import { CaptureCapabilityCheck } from '@/components/exam/CaptureCapabilityCheck
 import { LiveProctoringMonitor } from '@/components/exam/LiveProctoringMonitor';
 import { interruptionService } from '@/services/interruptionService';
 import { InterruptionRecoveryModal, InterruptionType } from '@/components/exam/InterruptionRecoveryModal';
+import { FullscreenGate } from '@/components/exam/FullscreenGate';
 
 export default function ExamAttemptPage() {
   const params = useParams();
@@ -1023,7 +1024,13 @@ export default function ExamAttemptPage() {
     currentQuestionIndex === sectionQuestions.length - 1;
 
   return (
-    <div className="min-h-screen bg-surface-base text-foreground flex flex-col justify-between selection:bg-primary-500/30 relative">
+    <FullscreenGate
+      enabled={!examConcluded && !interruptionModalOpen}
+      mode="in_exam"
+      exitCount={fullscreenExitCount}
+      isPaused={isExamPaused}
+    >
+      <div className="min-h-screen bg-surface-base text-foreground flex flex-col justify-between selection:bg-primary-500/30 relative">
       {/* Phase 23: Dynamic Student Watermark Overlay */}
       {attemptDetail?.watermark_text && (
         <DynamicWatermark
@@ -1711,71 +1718,6 @@ export default function ExamAttemptPage() {
         }
       `}</style>
 
-      {/* Phase 22: Fullscreen Policy: Examination Paused Overlay */}
-      {isExamPaused && (
-        <div className="fixed inset-0 z-50 bg-slate-950/95 backdrop-blur-xl flex items-center justify-center p-6 text-center">
-          <div className="max-w-md w-full glass-card rounded-2xl border border-rose-500/40 p-8 space-y-5 shadow-2xl">
-            <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-400 mx-auto">
-              <AlertTriangle className="w-7 h-7" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-white">Examination Session Paused</h2>
-              <p className="text-xs text-rose-300 font-mono mt-1">Fullscreen exit detected • Policy: Pause on Exit</p>
-            </div>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Your examination has been temporarily paused because full-screen mode was exited. Answers recorded prior to exit are securely saved. Return to full-screen mode to resume your examination.
-            </p>
-            <div className="pt-2">
-              <button
-                onClick={requestFullscreenExplicit}
-                className="w-full py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs transition shadow-lg shadow-rose-600/25 flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Maximize2 className="w-4 h-4" />
-                <span>Return to Fullscreen &amp; Resume</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Phase 22: Fullscreen Exit Recovery Dialog */}
-      {showFullscreenModal && !isExamPaused && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="max-w-md w-full glass-card rounded-2xl border border-purple-500/40 p-6 space-y-4 text-center">
-            <Maximize2 className="w-12 h-12 text-purple-400 mx-auto" />
-            <h3 className="text-base font-bold text-white">Fullscreen Mode Exited</h3>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Fullscreen exit has been logged for invigilator review ({fullscreenExitCount} exits detected). Your answers remain saved safely. Please return to fullscreen mode to continue without further integrity warnings.
-            </p>
-            <button
-              onClick={requestFullscreenExplicit}
-              className="w-full py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs transition shadow-lg shadow-primary-500/25 flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Maximize2 className="w-4 h-4" />
-              <span>Re-enter Full-Screen Mode</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Phase 14: Full-Screen Required Prompt Modal */}
-      {fullscreenRequiredPrompt && !showFullscreenModal && !isExamPaused && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="max-w-md w-full glass-card rounded-2xl border border-primary-500/40 p-6 space-y-4 text-center">
-            <Maximize2 className="w-12 h-12 text-primary-400 mx-auto" />
-            <h3 className="text-base font-bold text-white">Full-Screen Mode Required</h3>
-            <p className="text-xs text-slate-300">
-              This examination configuration requires full-screen continuity. Please click below to resume your examination.
-            </p>
-            <button
-              onClick={requestFullscreenExplicit}
-              className="w-full py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-semibold text-xs transition shadow-lg shadow-primary-500/25 cursor-pointer"
-            >
-              Enter Full-Screen Mode
-            </button>
-          </div>
-        </div>
-      )}
       {/* Phase 27: Interruption & Session Recovery Interface */}
       <InterruptionRecoveryModal
         isOpen={interruptionModalOpen}
@@ -1796,5 +1738,6 @@ export default function ExamAttemptPage() {
         customMessage={interruptionMessage}
       />
     </div>
+    </FullscreenGate>
   );
 }

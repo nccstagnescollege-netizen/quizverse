@@ -27,6 +27,7 @@ import {
 } from '@/services/studentExamService';
 import { securityService } from '@/services/securityService';
 import { BrowserCompatibilityCheck } from '@/components/exam/BrowserCompatibilityCheck';
+import { FullscreenGate } from '@/components/exam/FullscreenGate';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export default function ExamInstructionsPage() {
@@ -124,7 +125,8 @@ export default function ExamInstructionsPage() {
   const canProceed = landingDetails ? (landingDetails.can_start || landingDetails.can_resume) : true;
 
   return (
-    <div className="min-h-screen bg-surface-base text-foreground py-10 px-4 sm:px-6">
+    <FullscreenGate mode="pre_exam">
+      <div className="min-h-screen bg-surface-base text-foreground py-10 px-4 sm:px-6">
       <div className="max-w-4xl mx-auto space-y-6">
         {/* Navigation Breadcrumb & Theme Toggle */}
         <div className="flex items-center justify-between">
@@ -376,5 +378,6 @@ export default function ExamInstructionsPage() {
         </div>
       </div>
     </div>
+    </FullscreenGate>
   );
 }

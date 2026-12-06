@@ -34,6 +34,7 @@ import { SEBCompatibilityCheck } from '@/components/desktop-security/SEBCompatib
 import { PreExamProctoringCheck } from '@/components/exam/PreExamProctoringCheck';
 import { DeviceReadinessVerification } from '@/components/exam/DeviceReadinessVerification';
 import { DevicePreparationCheck } from '@/components/exam/DevicePreparationCheck';
+import { FullscreenGate } from '@/components/exam/FullscreenGate';
 
 export default function ExamLandingPage() {
   const params = useParams();
@@ -237,7 +238,11 @@ export default function ExamLandingPage() {
   const candidateResultCode = regCodeInput.trim() || details?.candidate?.registration_code || '';
 
   return (
-    <div className="min-h-screen bg-surface-base text-foreground py-10 px-4 sm:px-6">
+    <FullscreenGate
+      enabled={!isConcluded && details.availability_status !== 'expired' && details.availability_status !== 'completed'}
+      mode="pre_exam"
+    >
+      <div className="min-h-screen bg-surface-base text-foreground py-10 px-4 sm:px-6">
       <div className="max-w-4xl mx-auto space-y-6">
         {/* Top Header Pill */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-surface-border pb-4">
@@ -626,5 +631,6 @@ export default function ExamLandingPage() {
         </div>
       </div>
     </div>
+    </FullscreenGate>
   );
 }
