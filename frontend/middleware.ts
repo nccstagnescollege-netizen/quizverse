@@ -13,10 +13,10 @@ export function middleware(request: NextRequest) {
     // 1. Custom app cookie: 'quizverse_auth_token'
     // 2. Standard Supabase auth cookies: 'sb-access-token' or 'sb-<ref>-auth-token'
     const hasAuthCookie =
-      request.cookies.has('quizverse_auth_token') ||
-      request.cookies.has('sb-access-token') ||
+      Boolean(request.cookies.get('quizverse_auth_token')?.value) ||
+      Boolean(request.cookies.get('sb-access-token')?.value) ||
       Array.from(request.cookies.getAll()).some(
-        (c) => c.name.startsWith('sb-') && c.name.endsWith('-auth-token')
+        (c) => c.name.startsWith('sb-') && c.name.endsWith('-auth-token') && Boolean(c.value)
       );
 
     if (!hasAuthCookie) {

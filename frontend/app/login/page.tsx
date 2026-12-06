@@ -1,31 +1,48 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Mail, Lock, ArrowRight, ShieldCheck, AlertCircle, Shield, KeyRound, CheckCircle2 } from 'lucide-react';
 import { TopNavbar } from '@/components/layout/TopNavbar';
 import { MobileNavigation } from '@/components/layout/MobileNavigation';
 import { DashboardCard } from '@/components/ui/DashboardCard';
 import { FormField } from '@/components/ui/FormField';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, resolveSafePostLoginPath } from '@/contexts/AuthContext';
 
-export default function LoginPage() {
+function LoginContent() {
+  const searchParams = useSearchParams();
+  const redirectTarget = searchParams?.get('redirect') || null;
+
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const { login } = useAuth();
+  const { login, user, isAuthenticated, isLoading: authLoading } = useAuth();
+
+  // If the user is already authenticated (e.g., valid localStorage session after cookie cleared), forward cleanly
+  useEffect(() => {
+    if (!authLoading && isAuthenticated && user) {
+      const target = resolveSafePostLoginPath(redirectTarget, Boolean(user.is_super_admin));
+      window.location.assign(target);
+    }
+  }, [authLoading, isAuthenticated, user, redirectTarget]);
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
     setIsSubmitting(true);
 
-    const res = await login(email, password);
-    if (!res.success) {
-      setErrorMessage(res.error || 'Authentication failed. Please verify credentials.');
+    try {
+      const res = await login(email, password, redirectTarget);
+      if (!res.success) {
+        setErrorMessage(res.error || 'Authentication failed. Please verify credentials.');
+        setIsSubmitting(false);
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to sign in. Please try again.');
       setIsSubmitting(false);
     }
   };
@@ -57,6 +74,13 @@ export default function LoginPage() {
               Access the Super Admin Control Hub or Scoped User Admin Dashboard.
             </p>
           </div>
+
+          {redirectTarget && (
+            <div className="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center gap-2 text-xs text-cyan-300">
+              <ShieldCheck className="w-4 h-4 text-cyan-400 shrink-0" />
+              <span className="truncate">Sign in to continue to requested portal page.</span>
+            </div>
+          )}
 
           {errorMessage && (
             <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2.5 text-xs text-rose-300 animate-in fade-in duration-200">
@@ -146,5 +170,19 @@ export default function LoginPage() {
         </div>
       </main>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-surface-base text-slate-400 text-xs font-mono">
+          Loading administrative login...
+        </div>
+      }
+    >
+      <LoginContent />
+    </Suspense>
   );
 }

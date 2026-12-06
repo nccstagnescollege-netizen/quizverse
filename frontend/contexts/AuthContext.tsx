@@ -23,7 +23,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isSuperAdmin: boolean;
   hasPermission: (permission: string) => boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  login: (email: string, password: string, redirectTo?: string | null) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -32,15 +32,31 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
+export function resolveSafePostLoginPath(redirectTo: string | null | undefined, isSuperAdmin: boolean): string {
+  const defaultPath = isSuperAdmin ? '/super-admin/dashboard' : '/admin/dashboard';
+  if (!redirectTo) return defaultPath;
+  const trimmed = redirectTo.trim();
+  // Only allow safe internal paths (prevent open redirects or looping back to /login)
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/login')) {
+    return defaultPath;
+  }
+  if (trimmed.startsWith('/super-admin') && !isSuperAdmin) {
+    return '/admin/dashboard';
+  }
+  return trimmed;
+}
+
 function setAuthCookie(token: string) {
   if (typeof document !== 'undefined') {
-    document.cookie = `quizverse_auth_token=${token}; path=/; max-age=604800; SameSite=Lax;`;
+    const secure = typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `quizverse_auth_token=${token}; path=/; max-age=604800; SameSite=Lax${secure}`;
   }
 }
 
 function clearAuthCookie() {
   if (typeof document !== 'undefined') {
-    document.cookie = 'quizverse_auth_token=; path=/; max-age=0; SameSite=Lax;';
+    const secure = typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `quizverse_auth_token=; path=/; max-age=0; SameSite=Lax${secure}`;
   }
 }
 
@@ -51,11 +67,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const fetchProfile = useCallback(async (authToken: string): Promise<AdminProfile | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
     try {
       const res = await fetch(`${API_BASE}/auth/me`, {
         headers: {
           Authorization: `Bearer ${authToken}`,
         },
+        signal: controller.signal,
       });
       if (res.ok) {
         const data = await res.json();
@@ -64,6 +83,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return null;
     } catch {
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   }, []);
 
@@ -174,7 +195,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async (
     email: string,
-    password: string
+    password: string,
+    redirectTo?: string | null
   ): Promise<{ success: boolean; error?: string }> => {
     setIsLoading(true);
     const normalizedEmail = email.trim().toLowerCase();
@@ -185,11 +207,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       let shouldTrySupabase = false;
 
       // 1. Authenticate via QUIZVERSE Backend API Auth first
+      const controller = new AbortController();
+      const loginTimeout = setTimeout(() => controller.abort(), 20000);
       try {
         const res = await fetch(`${API_BASE}/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: normalizedEmail, password }),
+          signal: controller.signal,
         });
 
         const data = await res.json().catch(() => ({}));
@@ -205,9 +230,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             return { success: false, error: errMsg };
           }
         }
-      } catch {
+      } catch (err: any) {
+        if (err?.name === 'AbortError') {
+          setIsLoading(false);
+          return {
+            success: false,
+            error: 'Authentication server took too long to respond. Please try again.',
+          };
+        }
         // Backend unreachable or network error: try Supabase if configured
         shouldTrySupabase = Boolean(supabase);
+      } finally {
+        clearTimeout(loginTimeout);
       }
 
       // 2. Fallback to Supabase Auth only for externally managed / Supabase-authenticated accounts
@@ -261,11 +295,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(adminProfile);
       setIsLoading(false);
 
-      // Role-based redirect
-      if (adminProfile.is_super_admin) {
-        router.push('/super-admin/dashboard');
+      // Navigate cleanly to the safe redirect target (or role-based dashboard)
+      // Full navigation ensures Next.js Edge Middleware receives the newly set cookie immediately
+      const targetPath = resolveSafePostLoginPath(redirectTo, Boolean(adminProfile.is_super_admin));
+      if (typeof window !== 'undefined') {
+        window.location.assign(targetPath);
       } else {
-        router.push('/admin/dashboard');
+        router.replace(targetPath);
       }
 
       return { success: true };
