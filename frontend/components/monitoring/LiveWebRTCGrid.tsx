@@ -65,10 +65,15 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   // WebRTC Peer Connections map: peerId -> RTCPeerConnection
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
+  const iceStatesRef = useRef<Map<string, string>>(new Map());
+  const videoReadyPeersRef = useRef<Set<string>>(new Set());
+  const relayFramesRef = useRef<Map<string, string>>(new Map());
   const outgoingSignalsRef = useRef<WebRTCSignalMessage[]>([]);
   const lastJoinProbeRef = useRef<Map<string, number>>(new Map());
   const pendingIceCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const flushSignalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isExchangingSignalsRef = useRef<boolean>(false);
+  const needsSignalResyncRef = useRef<boolean>(false);
   const [streamVersion, setStreamVersion] = useState(0);
   const localPeerIdRef = useRef<string>(`admin-peer-${Math.random().toString(36).substring(2, 9)}`);
   const sessionTokenRef = useRef<string | null>(null);
@@ -90,39 +95,75 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
     }
   }, [token, quizId]);
 
-  // 1.1 Poll WebRTC signals for incoming student camera/microphone streams
+  // 1.1 Poll WebRTC signals for incoming student camera/microphone streams (serialized)
   const exchangeInvigilatorSignals = useCallback(async () => {
     const sessTok = sessionTokenRef.current;
     if (!sessTok) return;
-    const outgoing = outgoingSignalsRef.current.splice(0);
+    if (isExchangingSignalsRef.current) {
+      needsSignalResyncRef.current = true;
+      return;
+    }
+    isExchangingSignalsRef.current = true;
     try {
+      const getIceServers = (): RTCIceServer[] => {
+        try {
+          if (process.env.NEXT_PUBLIC_WEBRTC_ICE_SERVERS) {
+            const parsed = JSON.parse(process.env.NEXT_PUBLIC_WEBRTC_ICE_SERVERS);
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          }
+        } catch {}
+        const servers: RTCIceServer[] = [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'stun:stun2.l.google.com:19302' },
+          { urls: 'stun:stun.cloudflare.com:3478' },
+        ];
+        if (process.env.NEXT_PUBLIC_TURN_URL) {
+          servers.push({
+            urls: process.env.NEXT_PUBLIC_TURN_URL,
+            username: process.env.NEXT_PUBLIC_TURN_USERNAME || undefined,
+            credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || undefined,
+          });
+        }
+        return servers;
+      };
+
+      const scheduleFlush = (delayMs = 150) => {
+        if (flushSignalTimerRef.current) return;
+        flushSignalTimerRef.current = setTimeout(() => {
+          flushSignalTimerRef.current = null;
+          exchangeInvigilatorSignals();
+        }, delayMs);
+      };
+
+      const outgoing = outgoingSignalsRef.current.splice(0);
       const resp = await monitoringService.sendWebRTCSignals(sessTok, outgoing);
       for (const sig of resp.signals || []) {
         const sender = sig.sender_peer_id;
         if (!sender) continue;
 
-        if (sig.type === 'join' && sig.metadata?.role === 'student') {
+        if (sig.type === 'ping' && sig.metadata?.frame_data_url) {
+          relayFramesRef.current.set(sender, String(sig.metadata.frame_data_url));
+          setStreamVersion((v) => v + 1);
+        } else if (sig.type === 'join' && sig.metadata?.role === 'student') {
           const existingPc = peerConnectionsRef.current.get(sender);
-          if (!existingPc || existingPc.iceConnectionState === 'failed' || existingPc.iceConnectionState === 'closed') {
+          if (!existingPc || existingPc.iceConnectionState === 'failed' || existingPc.iceConnectionState === 'closed' || existingPc.iceConnectionState === 'disconnected') {
             outgoingSignalsRef.current.push({
               type: 'join',
               sender_peer_id: localPeerIdRef.current,
               target_peer_id: sender,
-              metadata: { role: 'invigilator', force: true },
+              metadata: { role: 'invigilator' },
             });
+            scheduleFlush(100);
           }
         } else if (sig.type === 'offer' && sig.sdp) {
           const existing = peerConnectionsRef.current.get(sender);
           if (existing) existing.close();
+          videoReadyPeersRef.current.delete(sender);
 
-          const pc = new RTCPeerConnection({
-            iceServers: [
-              { urls: 'stun:stun.l.google.com:19302' },
-              { urls: 'stun:stun1.l.google.com:19302' },
-              { urls: 'stun:stun.cloudflare.com:3478' },
-            ],
-          });
+          const pc = new RTCPeerConnection({ iceServers: getIceServers() });
           peerConnectionsRef.current.set(sender, pc);
+          iceStatesRef.current.set(sender, pc.iceConnectionState);
 
           pc.ontrack = (ev) => {
             if (!ev.track) return;
@@ -131,15 +172,20 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             tracks.push(ev.track);
             const nextStream = new MediaStream(tracks);
             remoteStreamsRef.current.set(sender, nextStream);
+            ev.track.onunmute = () => {
+              setStreamVersion((v) => v + 1);
+            };
             setStreamVersion((v) => v + 1);
           };
 
           pc.oniceconnectionstatechange = () => {
+            iceStatesRef.current.set(sender, pc.iceConnectionState);
             if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'closed') {
               peerConnectionsRef.current.delete(sender);
               remoteStreamsRef.current.delete(sender);
-              setStreamVersion((v) => v + 1);
+              videoReadyPeersRef.current.delete(sender);
             }
+            setStreamVersion((v) => v + 1);
           };
 
           pc.onicecandidate = (ev) => {
@@ -150,12 +196,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                 target_peer_id: sender,
                 candidate: ev.candidate.toJSON() as Record<string, any>,
               });
-              if (!flushSignalTimerRef.current) {
-                flushSignalTimerRef.current = setTimeout(() => {
-                  flushSignalTimerRef.current = null;
-                  exchangeInvigilatorSignals();
-                }, 200);
-              }
+              scheduleFlush(150);
             }
           };
 
@@ -174,12 +215,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             target_peer_id: sender,
             sdp: answer.sdp,
           });
-          if (!flushSignalTimerRef.current) {
-            flushSignalTimerRef.current = setTimeout(() => {
-              flushSignalTimerRef.current = null;
-              exchangeInvigilatorSignals();
-            }, 150);
-          }
+          scheduleFlush(100);
         } else if (sig.type === 'candidate' && sig.candidate) {
           const cand = sig.candidate as RTCIceCandidateInit;
           const pc = peerConnectionsRef.current.get(sender);
@@ -194,6 +230,12 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       }
     } catch {
       // Ignore transient signaling poll errors
+    } finally {
+      isExchangingSignalsRef.current = false;
+      if (needsSignalResyncRef.current) {
+        needsSignalResyncRef.current = false;
+        setTimeout(() => exchangeInvigilatorSignals(), 80);
+      }
     }
   }, []);
 
@@ -230,7 +272,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                 type: 'join',
                 sender_peer_id: localPeerIdRef.current,
                 target_peer_id: p.peer_id,
-                metadata: { role: 'invigilator', force: true },
+                metadata: { role: 'invigilator' },
               });
               exchangeInvigilatorSignals();
             }
@@ -300,6 +342,22 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   const handleToggleAudio = async (studentId: string) => {
     setAudioUpdating(true);
     const newTarget = activeListeningStudentId === studentId ? null : studentId;
+
+    // Synchronously unlock/bind audio inside user gesture so browser autoplay never blocks playback
+    if (newTarget && audioOutputRef.current) {
+      const targetObj = participants.find(
+        (p) => (p.candidate_id && p.candidate_id === newTarget) || p.id === newTarget
+      );
+      const stream =
+        (targetObj ? remoteStreamsRef.current.get(targetObj.peer_id) : undefined) ||
+        remoteStreamsRef.current.get(newTarget);
+      if (stream && stream.getAudioTracks().length > 0) {
+        audioOutputRef.current.srcObject = stream;
+      }
+      audioOutputRef.current.muted = false;
+      audioOutputRef.current.play().catch(() => {});
+    }
+
     try {
       await monitoringService.setAudioListeningTarget(
         token,
@@ -310,19 +368,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       setActiveListeningStudentId(newTarget);
       setIsAudioMuted(false);
 
-      // Connect remote audio track if stream exists
-      if (newTarget && audioOutputRef.current) {
-        const targetObj = participants.find(
-          (p) => (p.candidate_id && p.candidate_id === newTarget) || p.id === newTarget
-        );
-        const stream =
-          (targetObj ? remoteStreamsRef.current.get(targetObj.peer_id) : undefined) ||
-          remoteStreamsRef.current.get(newTarget);
-        if (stream && stream.getAudioTracks().length > 0) {
-          audioOutputRef.current.srcObject = stream;
-          audioOutputRef.current.play().catch(() => {});
-        }
-      } else if (!newTarget && audioOutputRef.current) {
+      if (!newTarget && audioOutputRef.current) {
         audioOutputRef.current.srcObject = null;
       }
     } catch (err: any) {
@@ -642,40 +688,76 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
               >
                 {/* Video Container (Strictly Muted to prevent audio mixing) */}
                 <div className="relative aspect-video w-full bg-black/95 overflow-hidden flex items-center justify-center">
-                  {p.camera_status === 'Connected' && remoteStream && remoteStream.getVideoTracks().length > 0 ? (
-                    <div className="w-full h-full flex items-center justify-center relative">
-                      <video
-                        ref={(el) => {
-                          if (el && el.srcObject !== remoteStream) {
-                            el.srcObject = remoteStream;
-                            el.play().catch(() => {});
-                          }
-                        }}
-                        autoPlay
-                        playsInline
-                        muted={true} // Strictly muted in multi-grid
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
-                    </div>
-                  ) : p.camera_status === 'Connected' ? (
-                    <div className="flex flex-col items-center justify-center text-center p-4 space-y-1.5">
-                      <Camera className="w-8 h-8 text-emerald-400 animate-pulse" />
-                      <span className="text-[11px] font-mono font-bold text-emerald-400">
-                        Camera Connected
-                      </span>
-                      <span className="text-[10px] text-slate-400">
-                        Connecting WebRTC video track...
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-center p-4 space-y-1">
-                      <CameraOff className="w-8 h-8 text-amber-500 animate-pulse" />
-                      <span className="text-[11px] font-mono font-bold text-amber-400">
-                        {p.stream_status === 'ONLINE' ? 'Online (No Camera)' : p.camera_status}
-                      </span>
-                    </div>
-                  )}
+                  {(() => {
+                    const relayFrame = relayFramesRef.current.get(p.peer_id);
+                    const hasVideoTrack = Boolean(remoteStream && remoteStream.getVideoTracks().length > 0);
+                    const isVideoPlaying = videoReadyPeersRef.current.has(p.peer_id);
+                    const iceState = iceStatesRef.current.get(p.peer_id) || 'new';
+
+                    if (p.camera_status !== 'Connected') {
+                      return (
+                        <div className="flex flex-col items-center justify-center text-center p-4 space-y-1">
+                          <CameraOff className="w-8 h-8 text-amber-500 animate-pulse" />
+                          <span className="text-[11px] font-mono font-bold text-amber-400">
+                            {p.stream_status === 'ONLINE' ? 'Online (No Camera)' : p.camera_status}
+                          </span>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="w-full h-full flex items-center justify-center relative">
+                        {hasVideoTrack && (
+                          <video
+                            ref={(el) => {
+                              if (el && remoteStream && el.srcObject !== remoteStream) {
+                                el.srcObject = remoteStream;
+                                el.muted = true;
+                                el.playsInline = true;
+                                el.autoplay = true;
+                                el.play().catch(() => {});
+                              }
+                            }}
+                            onLoadedData={(e) => {
+                              if ((e.currentTarget as HTMLVideoElement).videoWidth > 0) {
+                                videoReadyPeersRef.current.add(p.peer_id);
+                                setStreamVersion((v) => v + 1);
+                              }
+                            }}
+                            onPlaying={(e) => {
+                              if ((e.currentTarget as HTMLVideoElement).videoWidth > 0) {
+                                videoReadyPeersRef.current.add(p.peer_id);
+                                setStreamVersion((v) => v + 1);
+                              }
+                            }}
+                            autoPlay
+                            playsInline
+                            muted={true}
+                            className={`w-full h-full object-cover ${isVideoPlaying ? 'opacity-100' : 'opacity-0'}`}
+                          />
+                        )}
+                        {!isVideoPlaying && relayFrame && (
+                          <img
+                            src={relayFrame}
+                            alt={`${p.candidate_name} live camera relay`}
+                            className="absolute inset-0 w-full h-full object-cover"
+                          />
+                        )}
+                        {!isVideoPlaying && !relayFrame && (
+                          <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-4 space-y-1.5">
+                            <Camera className="w-8 h-8 text-emerald-400 animate-pulse" />
+                            <span className="text-[11px] font-mono font-bold text-emerald-400">
+                              Camera Connected
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              Connecting video stream ({iceState})...
+                            </span>
+                          </div>
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+                      </div>
+                    );
+                  })()}
 
                   {/* Top Bar Controls on Video */}
                   <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-auto">
@@ -868,37 +950,68 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
 
             {/* Video Viewport */}
             <div className="relative aspect-video w-full bg-black flex items-center justify-center">
-              {enlargedStudent.camera_status === 'Connected' && remoteStreamsRef.current.get(enlargedStudent.peer_id)?.getVideoTracks().length ? (
-                <video
-                  ref={(el) => {
-                    const stream = remoteStreamsRef.current.get(enlargedStudent.peer_id);
-                    if (el && stream && el.srcObject !== stream) {
-                      el.srcObject = stream;
-                      el.play().catch(() => {});
-                    }
-                  }}
-                  autoPlay
-                  playsInline
-                  muted={true}
-                  className="w-full h-full object-contain"
-                />
-              ) : enlargedStudent.camera_status === 'Connected' ? (
-                <div className="text-center space-y-2 p-6">
-                  <Camera className="w-12 h-12 text-emerald-400 mx-auto animate-pulse" />
-                  <p className="text-sm font-bold text-white">Camera Connected</p>
-                  <p className="text-xs text-muted-foreground">
-                    Establishing live WebRTC video stream...
-                  </p>
-                </div>
-              ) : (
-                <div className="text-center space-y-2 p-6">
-                  <CameraOff className="w-12 h-12 text-amber-500 mx-auto animate-pulse" />
-                  <p className="text-sm font-bold text-white">Camera Disconnected</p>
-                  <p className="text-xs text-muted-foreground">
-                    Candidate video track is currently unavailable or interrupted.
-                  </p>
-                </div>
-              )}
+              {(() => {
+                const enlStream = remoteStreamsRef.current.get(enlargedStudent.peer_id);
+                const enlHasVideo = Boolean(enlStream && enlStream.getVideoTracks().length > 0);
+                const enlPlaying = videoReadyPeersRef.current.has(enlargedStudent.peer_id);
+                const enlRelay = relayFramesRef.current.get(enlargedStudent.peer_id);
+                if (enlargedStudent.camera_status !== 'Connected') {
+                  return (
+                    <div className="text-center space-y-2 p-6">
+                      <CameraOff className="w-12 h-12 text-amber-500 mx-auto animate-pulse" />
+                      <p className="text-sm font-bold text-white">Camera Disconnected</p>
+                      <p className="text-xs text-muted-foreground">
+                        Candidate video track is currently unavailable or interrupted.
+                      </p>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="relative w-full h-full flex items-center justify-center">
+                    {enlHasVideo && (
+                      <video
+                        ref={(el) => {
+                          if (el && enlStream && el.srcObject !== enlStream) {
+                            el.srcObject = enlStream;
+                            el.muted = true;
+                            el.playsInline = true;
+                            el.autoplay = true;
+                            el.play().catch(() => {});
+                          }
+                        }}
+                        onLoadedData={(e) => {
+                          if ((e.currentTarget as HTMLVideoElement).videoWidth > 0) {
+                            videoReadyPeersRef.current.add(enlargedStudent.peer_id);
+                            setStreamVersion((v) => v + 1);
+                          }
+                        }}
+                        onPlaying={(e) => {
+                          if ((e.currentTarget as HTMLVideoElement).videoWidth > 0) {
+                            videoReadyPeersRef.current.add(enlargedStudent.peer_id);
+                            setStreamVersion((v) => v + 1);
+                          }
+                        }}
+                        autoPlay
+                        playsInline
+                        muted={true}
+                        className={`w-full h-full object-contain ${enlPlaying ? 'opacity-100' : 'opacity-0'}`}
+                      />
+                    )}
+                    {!enlPlaying && enlRelay && (
+                      <img src={enlRelay} alt={enlargedStudent.candidate_name} className="w-full h-full object-contain" />
+                    )}
+                    {!enlPlaying && !enlRelay && (
+                      <div className="text-center space-y-2 p-6">
+                        <Camera className="w-12 h-12 text-emerald-400 mx-auto animate-pulse" />
+                        <p className="text-sm font-bold text-white">Camera Connected</p>
+                        <p className="text-xs text-muted-foreground">
+                          Establishing live WebRTC video stream...
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Telemetry Footer */}

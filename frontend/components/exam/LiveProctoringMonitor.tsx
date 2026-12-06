@@ -98,6 +98,7 @@ export function LiveProctoringMonitor({
 
   // References
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const captureVideoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -352,6 +353,10 @@ export function LiveProctoringMonitor({
           videoRef.current.srcObject = media;
           videoRef.current.play().catch(() => {});
         }
+        if (captureVideoRef.current) {
+          captureVideoRef.current.srcObject = media;
+          captureVideoRef.current.play().catch(() => {});
+        }
 
         // Sync live camera & microphone hardware state to ProctoringSession immediately
         if (attemptId) {
@@ -505,6 +510,10 @@ export function LiveProctoringMonitor({
       videoRef.current.srcObject = stream;
       videoRef.current.play().catch(() => {});
     }
+    if (captureVideoRef.current && stream) {
+      captureVideoRef.current.srcObject = stream;
+      captureVideoRef.current.play().catch(() => {});
+    }
   }, [stream, isMinimized]);
 
   // 2.2. Phase 31: Live WebRTC Media Session Registration, Signaling & Heartbeat
@@ -514,10 +523,53 @@ export function LiveProctoringMonitor({
     let isMounted = true;
     const peerId = studentPeerIdRef.current;
     const pendingIceMap = new Map<string, RTCIceCandidateInit[]>();
+    const activeInvigilatorPeers = new Set<string>();
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     let pollSignalsFn: (() => Promise<void>) | null = null;
+    let isPolling = false;
+    let needsRepoll = false;
+    let lastRelayFrameSentAt = 0;
 
-    const scheduleSignalFlush = (delayMs = 250) => {
+    const getIceServers = (): RTCIceServer[] => {
+      try {
+        if (process.env.NEXT_PUBLIC_WEBRTC_ICE_SERVERS) {
+          const parsed = JSON.parse(process.env.NEXT_PUBLIC_WEBRTC_ICE_SERVERS);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch {}
+      const servers: RTCIceServer[] = [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+      ];
+      if (process.env.NEXT_PUBLIC_TURN_URL) {
+        servers.push({
+          urls: process.env.NEXT_PUBLIC_TURN_URL,
+          username: process.env.NEXT_PUBLIC_TURN_USERNAME || undefined,
+          credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || undefined,
+        });
+      }
+      return servers;
+    };
+
+    const captureLightweightFrame = (): string | null => {
+      try {
+        const vid = captureVideoRef.current || videoRef.current;
+        if (!vid || vid.readyState < 2 || !vid.videoWidth || !vid.videoHeight) return null;
+        const c = canvasRef.current || document.createElement('canvas');
+        c.width = 240;
+        c.height = 180;
+        const ctx = c.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(vid, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.45);
+      } catch {
+        return null;
+      }
+    };
+
+    const scheduleSignalFlush = (delayMs = 200) => {
       if (!isMounted || flushTimer || !pollSignalsFn) return;
       flushTimer = setTimeout(() => {
         flushTimer = null;
@@ -527,12 +579,12 @@ export function LiveProctoringMonitor({
       }, delayMs);
     };
 
-    const createOfferForPeer = async (targetPeerId: string, force = false) => {
+    const createOfferForPeer = async (targetPeerId: string) => {
+      activeInvigilatorPeers.add(targetPeerId);
       try {
         const existing = peerConnectionsRef.current.get(targetPeerId);
         if (
           existing &&
-          !force &&
           existing.iceConnectionState !== 'failed' &&
           existing.iceConnectionState !== 'closed' &&
           existing.iceConnectionState !== 'disconnected'
@@ -545,13 +597,7 @@ export function LiveProctoringMonitor({
         }
         pendingIceMap.delete(targetPeerId);
 
-        const pc = new RTCPeerConnection({
-          iceServers: [
-            { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' },
-            { urls: 'stun:stun.cloudflare.com:3478' },
-          ],
-        });
+        const pc = new RTCPeerConnection({ iceServers: getIceServers() });
         peerConnectionsRef.current.set(targetPeerId, pc);
 
         if (stream) {
@@ -566,7 +612,7 @@ export function LiveProctoringMonitor({
               target_peer_id: targetPeerId,
               candidate: ev.candidate.toJSON() as Record<string, any>,
             });
-            scheduleSignalFlush(200);
+            scheduleSignalFlush(150);
           }
         };
 
@@ -617,15 +663,43 @@ export function LiveProctoringMonitor({
       const pollSignals = async () => {
         const sessTok = mediaSessionTokenRef.current;
         if (!isMounted || !sessTok) return;
-        const outgoing = outgoingWebRTCSignalsRef.current.splice(0);
+        if (isPolling) {
+          needsRepoll = true;
+          return;
+        }
+        isPolling = true;
         try {
+          // Adaptive HTTPS frame relay fallback when an invigilator is active and WebRTC ICE has not connected yet
+          const nowMs = Date.now();
+          if (activeInvigilatorPeers.size > 0 && nowMs - lastRelayFrameSentAt >= 2200) {
+            const anyIceConnected = Array.from(peerConnectionsRef.current.values()).some(
+              (pc) => pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed',
+            );
+            if (!anyIceConnected) {
+              const frameUrl = captureLightweightFrame();
+              const audioRms = analyserRef.current ? Math.round(aiProctoringService.analyzeAudioLevel(analyserRef.current).rmsLevel) : 0;
+              if (frameUrl) {
+                lastRelayFrameSentAt = nowMs;
+                activeInvigilatorPeers.forEach((invPeer) => {
+                  outgoingWebRTCSignalsRef.current.push({
+                    type: 'ping',
+                    sender_peer_id: peerId,
+                    target_peer_id: invPeer,
+                    metadata: { frame_data_url: frameUrl, audio_rms: audioRms },
+                  });
+                });
+              }
+            }
+          }
+
+          const outgoing = outgoingWebRTCSignalsRef.current.splice(0);
           const resp = await monitoringService.sendWebRTCSignals(sessTok, outgoing);
           if (!isMounted) return;
           for (const sig of resp.signals || []) {
             const sender = sig.sender_peer_id;
             if (!sender) continue;
             if (sig.type === 'join' && sig.metadata?.role === 'invigilator') {
-              await createOfferForPeer(sender, Boolean(sig.metadata?.force));
+              await createOfferForPeer(sender);
             } else if (sig.type === 'answer' && sig.sdp) {
               const pc = peerConnectionsRef.current.get(sender);
               if (pc && pc.signalingState !== 'stable') {
@@ -650,6 +724,12 @@ export function LiveProctoringMonitor({
           }
         } catch {
           // Heartbeat / signaling poll retry on next tick
+        } finally {
+          isPolling = false;
+          if (needsRepoll && isMounted) {
+            needsRepoll = false;
+            scheduleSignalFlush(80);
+          }
         }
       };
 
@@ -806,7 +886,8 @@ export function LiveProctoringMonitor({
 
   return (
     <>
-      {/* Hidden processing canvas for frame analysis */}
+      {/* Hidden capture video & processing canvas so frame telemetry works even when UI pill is minimized */}
+      <video ref={captureVideoRef} autoPlay playsInline muted className="hidden" aria-hidden="true" />
       <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
 
       {/* Floating Proctoring Interface (Bottom-Right) */}

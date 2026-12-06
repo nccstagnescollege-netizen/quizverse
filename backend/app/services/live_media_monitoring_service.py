@@ -150,9 +150,10 @@ class LiveMediaMonitoringService:
                 proct_sess.microphone_status = "granted" if microphone_status == "Connected" else microphone_status.lower()
                 proct_sess.last_heartbeat_at = datetime.now(timezone.utc)
 
-        # Store outgoing signals inside target session.device_info["_webrtc_signals"]
-        # so multi-worker deployments share WebRTC signaling seamlessly without in-memory loss.
-        initial_signals: List[Dict[str, Any]] = []
+        db.flush()
+
+        # Store outgoing signals as append-only MediaDeviceStatusEvent rows ("WEBRTC_SIGNAL")
+        # to eliminate JSON read-modify-write overwrite races across concurrent signal polls.
         other_active_sessions = (
             db.query(MediaParticipantSession)
             .filter(
@@ -178,25 +179,35 @@ class LiveMediaMonitoringService:
             if not other.peer_id or other.peer_id in seen_peers:
                 continue
             seen_peers.add(other.peer_id)
-            other_info = dict(other.device_info or {})
-            other_q = list(other_info.get("_webrtc_signals") or [])
-            if len(other_q) < 50:
-                other_q.append(join_signal)
-            other_info["_webrtc_signals"] = other_q
-            other.device_info = other_info
+            db.add(
+                MediaDeviceStatusEvent(
+                    session_id=other.id,
+                    quiz_id=room.quiz_id,
+                    attempt_id=other.attempt_id,
+                    event_type="WEBRTC_SIGNAL",
+                    new_status="PENDING",
+                    details=join_signal,
+                    severity="info",
+                )
+            )
 
             if role in ("student", "candidate") and other.role in ("invigilator", "admin"):
-                initial_signals.append({
-                    "type": "join",
-                    "sender_peer_id": other.peer_id,
-                    "target_peer_id": peer_id,
-                    "metadata": {"role": "invigilator"},
-                })
-
-        if initial_signals:
-            self_info = dict(new_session.device_info or {})
-            self_info["_webrtc_signals"] = initial_signals
-            new_session.device_info = self_info
+                db.add(
+                    MediaDeviceStatusEvent(
+                        session_id=new_session.id,
+                        quiz_id=room.quiz_id,
+                        attempt_id=new_session.attempt_id,
+                        event_type="WEBRTC_SIGNAL",
+                        new_status="PENDING",
+                        details={
+                            "type": "join",
+                            "sender_peer_id": other.peer_id,
+                            "target_peer_id": peer_id,
+                            "metadata": {"role": "invigilator"},
+                        },
+                        severity="info",
+                    )
+                )
 
         db.commit()
         db.refresh(new_session)
@@ -257,21 +268,38 @@ class LiveMediaMonitoringService:
 
             targets = [peer_sessions[target]] if (target and target in peer_sessions) else ([] if target else list(peer_sessions.values()))
             for target_sess in targets:
-                info = dict(target_sess.device_info or {})
-                q = list(info.get("_webrtc_signals") or [])
-                if len(q) < 50:
-                    q.append(sig_dict)
-                    info["_webrtc_signals"] = q
-                    target_sess.device_info = info
-                    delivered_count += 1
+                db.add(
+                    MediaDeviceStatusEvent(
+                        session_id=target_sess.id,
+                        quiz_id=session.quiz_id,
+                        attempt_id=target_sess.attempt_id,
+                        event_type="WEBRTC_SIGNAL",
+                        new_status="PENDING",
+                        details=sig_dict,
+                        severity="info",
+                    )
+                )
+                delivered_count += 1
 
-        # Retrieve and drain pending signals for this peer from persistent session storage
-        my_info = dict(session.device_info or {})
-        pending_raw = list(my_info.pop("_webrtc_signals", None) or [])
-        session.device_info = my_info
+        # Retrieve and drain only this peer's fetched signal rows cleanly
+        pending_rows = (
+            db.query(MediaDeviceStatusEvent)
+            .filter(
+                MediaDeviceStatusEvent.session_id == session.id,
+                MediaDeviceStatusEvent.event_type == "WEBRTC_SIGNAL",
+                MediaDeviceStatusEvent.new_status == "PENDING",
+            )
+            .order_by(MediaDeviceStatusEvent.created_at.asc())
+            .limit(100)
+            .all()
+        )
+        pending_models: List[WebRTCSignalMessage] = []
+        for row in pending_rows:
+            if isinstance(row.details, dict):
+                pending_models.append(WebRTCSignalMessage(**row.details))
+            db.delete(row)
+
         db.commit()
-
-        pending_models = [WebRTCSignalMessage(**item) for item in pending_raw]
 
         return WebRTCSignalResponse(
             success=True,
