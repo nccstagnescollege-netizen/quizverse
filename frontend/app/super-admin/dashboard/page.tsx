@@ -48,6 +48,7 @@ import { ChartContainer } from '@/components/ui/ChartContainer';
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { cachedAdminFetchJson, cachedAdminFetchLikeResponse, invalidateAdminCache } from '@/lib/adminFetchCache';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
@@ -111,8 +112,8 @@ export default function SuperAdminDashboardPage() {
     };
   }, [token]);
 
-  // Fetch Statistics (Asynchronous & Non-Blocking Revalidation)
-  const fetchOverviewStats = useCallback(async (isInitial = false) => {
+  // Fetch Statistics (Cached for 60s on normal navigation; bypassed on manual Refresh)
+  const fetchOverviewStats = useCallback(async (isInitial = false, forceRefresh = false) => {
     if (isInitial) {
       setLoadingStats(true);
     } else {
@@ -120,11 +121,12 @@ export default function SuperAdminDashboardPage() {
     }
     setStatsError(null);
     try {
-      const res = await fetch(`${API_BASE}/super-admin/dashboard/overview`, {
+      const data = await cachedAdminFetchJson<OverviewStats>(`${API_BASE}/super-admin/dashboard/overview`, {
         headers: authHeaders(),
+        ttlMs: 60_000,
+        forceRefresh,
+        errorMessage: 'Failed to retrieve overview statistics',
       });
-      if (!res.ok) throw new Error('Failed to retrieve overview statistics');
-      const data = await res.json();
       setStats(data);
     } catch (err: any) {
       setStatsError(err.message || 'Unable to connect to database');
@@ -135,7 +137,7 @@ export default function SuperAdminDashboardPage() {
   }, [authHeaders]);
 
   // Fetch Charts in Parallel Asynchronously via Promise.allSettled
-  const fetchChartData = useCallback(async () => {
+  const fetchChartData = useCallback(async (forceRefresh = false) => {
     try {
       const headers = authHeaders();
 
@@ -150,15 +152,15 @@ export default function SuperAdminDashboardPage() {
         actRes,
         recentRes,
       ] = await Promise.allSettled([
-        fetch(`${API_BASE}/super-admin/dashboard/quiz-trends?period=${quizPeriod}`, { headers }),
-        fetch(`${API_BASE}/super-admin/dashboard/student-trends?period=${studentPeriod}`, { headers }),
-        fetch(`${API_BASE}/super-admin/dashboard/examination-statistics?period=${examPeriod}`, { headers }),
-        fetch(`${API_BASE}/super-admin/dashboard/examination-completion`, { headers }),
-        fetch(`${API_BASE}/super-admin/dashboard/score-distribution`, { headers }),
-        fetch(`${API_BASE}/super-admin/dashboard/question-distribution`, { headers }),
-        fetch(`${API_BASE}/super-admin/dashboard/quiz-status-distribution`, { headers }),
-        fetch(`${API_BASE}/super-admin/dashboard/admin-activity`, { headers }),
-        fetch(`${API_BASE}/super-admin/dashboard/recent-activity`, { headers }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/quiz-trends?period=${quizPeriod}`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/student-trends?period=${studentPeriod}`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/examination-statistics?period=${examPeriod}`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/examination-completion`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/score-distribution`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/question-distribution`, { headers, ttlMs: 120_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/quiz-status-distribution`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/admin-activity`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/super-admin/dashboard/recent-activity`, { headers, ttlMs: 30_000, forceRefresh }),
       ]);
 
       if (quizRes.status === 'fulfilled' && quizRes.value.ok) setQuizTrends(await quizRes.value.json());
@@ -257,8 +259,9 @@ export default function SuperAdminDashboardPage() {
 
               <button
                 onClick={() => {
-                  fetchOverviewStats(false);
-                  fetchChartData();
+                  invalidateAdminCache('/super-admin/dashboard');
+                  fetchOverviewStats(false, true);
+                  fetchChartData(true);
                 }}
                 disabled={isRefreshing}
                 className="p-2 rounded-xl bg-surface-elevated border border-surface-border text-slate-400 hover:text-white transition-all disabled:opacity-60"

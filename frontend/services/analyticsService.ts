@@ -2,6 +2,8 @@
  * Phase 16: Admin Analytics Dashboard & Examination Reports Service
  */
 
+import { cachedAdminFetchJson, invalidateAdminCache } from '@/lib/adminFetchCache';
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 export interface AnalyticsFilterParams {
@@ -274,149 +276,71 @@ function buildQueryString(params?: Record<string, any>): string {
   return str ? `?${str}` : '';
 }
 
+function analyticsGet<T>(
+  path: string,
+  token: string,
+  errorMessage: string,
+  ttlMs: number = 90_000
+): Promise<T> {
+  return cachedAdminFetchJson<T>(`${API_BASE_URL}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    ttlMs,
+    errorMessage,
+  });
+}
+
 export const analyticsService = {
-  async getOverview(token: string, filters?: AnalyticsFilterParams): Promise<AnalyticsOverviewResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/overview${buildQueryString(filters)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load analytics overview');
-    }
-    return res.json();
+  getOverview(token: string, filters?: AnalyticsFilterParams): Promise<AnalyticsOverviewResponse> {
+    return analyticsGet(`/analytics/overview${buildQueryString(filters)}`, token, 'Failed to load analytics overview');
   },
 
-  async getExaminationStats(token: string, filters?: AnalyticsFilterParams): Promise<ExaminationStatsResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/examinations${buildQueryString(filters)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load examination statistics');
-    }
-    return res.json();
+  getExaminationStats(token: string, filters?: AnalyticsFilterParams): Promise<ExaminationStatsResponse> {
+    return analyticsGet(`/analytics/examinations${buildQueryString(filters)}`, token, 'Failed to load examination statistics');
   },
 
-  async getParticipation(token: string, filters?: AnalyticsFilterParams): Promise<ParticipationAnalyticsResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/participation${buildQueryString(filters)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load participation analytics');
-    }
-    return res.json();
+  getParticipation(token: string, filters?: AnalyticsFilterParams): Promise<ParticipationAnalyticsResponse> {
+    return analyticsGet(`/analytics/participation${buildQueryString(filters)}`, token, 'Failed to load participation analytics');
   },
 
-  async getPerformance(token: string, filters?: AnalyticsFilterParams): Promise<PerformanceAnalyticsResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/performance${buildQueryString(filters)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load performance analytics');
-    }
-    return res.json();
+  getPerformance(token: string, filters?: AnalyticsFilterParams): Promise<PerformanceAnalyticsResponse> {
+    return analyticsGet(`/analytics/performance${buildQueryString(filters)}`, token, 'Failed to load performance analytics');
   },
 
-  async getPassFail(token: string, filters?: AnalyticsFilterParams): Promise<PassFailAnalyticsResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/pass-rates${buildQueryString(filters)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load pass/fail analytics');
-    }
-    return res.json();
+  getPassFail(token: string, filters?: AnalyticsFilterParams): Promise<PassFailAnalyticsResponse> {
+    return analyticsGet(`/analytics/pass-rates${buildQueryString(filters)}`, token, 'Failed to load pass/fail analytics');
   },
 
-  async getScoreDistribution(token: string, filters?: AnalyticsFilterParams): Promise<ScoreDistributionResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/score-distribution${buildQueryString(filters)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load score distribution');
-    }
-    return res.json();
+  getScoreDistribution(token: string, filters?: AnalyticsFilterParams): Promise<ScoreDistributionResponse> {
+    return analyticsGet(`/analytics/score-distribution${buildQueryString(filters)}`, token, 'Failed to load score distribution');
   },
 
-  async getAcademicPerformance(token: string, filters?: AnalyticsFilterParams): Promise<AcademicPerformanceResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/academic-performance${buildQueryString(filters)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load academic performance');
-    }
-    return res.json();
+  getAcademicPerformance(token: string, filters?: AnalyticsFilterParams): Promise<AcademicPerformanceResponse> {
+    return analyticsGet(`/analytics/academic-performance${buildQueryString(filters)}`, token, 'Failed to load academic performance');
   },
 
-  async getExaminationTrends(token: string, filters?: AnalyticsFilterParams, interval: string = 'day'): Promise<ExaminationTrendsResponse> {
+  getExaminationTrends(token: string, filters?: AnalyticsFilterParams, interval: string = 'day'): Promise<ExaminationTrendsResponse> {
     const params = { ...(filters || {}), interval };
-    const res = await fetch(`${API_BASE_URL}/analytics/trends${buildQueryString(params)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load examination trends');
-    }
-    return res.json();
+    return analyticsGet(`/analytics/trends${buildQueryString(params)}`, token, 'Failed to load examination trends');
   },
 
-  async getEvaluations(token: string, filters?: AnalyticsFilterParams): Promise<EvaluationAnalyticsResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/evaluation${buildQueryString(filters)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load evaluation analytics');
-    }
-    return res.json();
+  getEvaluations(token: string, filters?: AnalyticsFilterParams): Promise<EvaluationAnalyticsResponse> {
+    return analyticsGet(`/analytics/evaluation${buildQueryString(filters)}`, token, 'Failed to load evaluation analytics');
   },
 
-  async getQuestionBankAnalytics(token: string, filters?: AnalyticsFilterParams): Promise<QuestionBankAnalyticsResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/question-bank${buildQueryString(filters)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load question bank analytics');
-    }
-    return res.json();
+  getQuestionBankAnalytics(token: string, filters?: AnalyticsFilterParams): Promise<QuestionBankAnalyticsResponse> {
+    return analyticsGet(`/analytics/question-bank${buildQueryString(filters)}`, token, 'Failed to load question bank analytics');
   },
 
-  async getQuestionEffectiveness(token: string, filters?: AnalyticsFilterParams): Promise<QuestionEffectivenessResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/question-effectiveness${buildQueryString(filters)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load question effectiveness');
-    }
-    return res.json();
+  getQuestionEffectiveness(token: string, filters?: AnalyticsFilterParams): Promise<QuestionEffectivenessResponse> {
+    return analyticsGet(`/analytics/question-effectiveness${buildQueryString(filters)}`, token, 'Failed to load question effectiveness');
   },
 
-  async getFilterOptions(token: string): Promise<FilterOptionsResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/filter-options`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load filter options');
-    }
-    return res.json();
+  getFilterOptions(token: string): Promise<FilterOptionsResponse> {
+    return analyticsGet('/analytics/filter-options', token, 'Failed to load filter options', 300_000);
   },
 
-  async listReports(token: string, limit: number = 50): Promise<ReportExportListResponse> {
-    const res = await fetch(`${API_BASE_URL}/analytics/reports?limit=${limit}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load reports');
-    }
-    return res.json();
+  listReports(token: string, limit: number = 50): Promise<ReportExportListResponse> {
+    return analyticsGet(`/analytics/reports?limit=${limit}`, token, 'Failed to load reports', 20_000);
   },
 
   async generateReport(token: string, payload: ReportGenerateRequest): Promise<ReportExportItem> {
@@ -432,6 +356,7 @@ export const analyticsService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error?.message || err.detail || 'Failed to generate report');
     }
+    invalidateAdminCache('/analytics/reports');
     return res.json();
   },
 

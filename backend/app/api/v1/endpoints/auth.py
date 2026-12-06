@@ -24,6 +24,7 @@ from backend.app.services.auth_service import (
 )
 from backend.app.services.rbac_service import get_current_admin, get_admin_effective_permissions
 from backend.app.services.audit_service import log_audit_event
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 from backend.app.core.config import settings
 
 router = APIRouter()
@@ -147,6 +148,7 @@ async def login(
 
 
 @router.post("/logout", summary="Administrator logout & session invalidation")
+@redis_invalidate_after("auth_profile")
 async def logout(
     request: Request,
     current_admin: Admin = Depends(get_current_admin),
@@ -181,6 +183,7 @@ async def logout(
 
 
 @router.get("/me", response_model=AdminProfileResponse, summary="Get current administrator profile")
+@redis_cached_route("auth_profile", ttl_seconds=120, scope="admin")
 async def get_me(
     current_admin: Admin = Depends(get_current_admin),
     db: Session = Depends(get_db),
@@ -209,6 +212,7 @@ async def get_me(
     response_model=ChangePasswordResponse,
     summary="Change current administrator password",
 )
+@redis_invalidate_after("auth_profile")
 async def change_own_password(
     request: Request,
     payload: ChangePasswordRequest,

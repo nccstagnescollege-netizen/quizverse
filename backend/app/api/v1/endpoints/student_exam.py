@@ -13,6 +13,7 @@ from backend.app.services.async_hot_path_service import (
     save_attempt_answer_hot,
 )
 from backend.app.services.student_exam_service import StudentExamService
+from backend.app.services.admin_cache_service import redis_invalidate_after
 from backend.app.schemas.student_exam import (
     StudentExamLandingResponse,
     StudentExamInstructionsResponse,
@@ -135,6 +136,7 @@ def get_public_exam_result(
 
 
 @router.post("/exams/{token}/start", response_model=StudentExamStartResponse, status_code=status.HTTP_200_OK)
+@redis_invalidate_after("dashboard", "analytics")
 def start_or_resume_exam(
     token: str = Path(..., description="Cryptographic invitation token"),
     req: StudentExamStartRequest = ...,
@@ -373,6 +375,7 @@ def get_attempt_review_summary(
 
 
 @router.post("/attempts/{attempt_id}/submit", response_model=StudentSubmitResponse)
+@redis_invalidate_after("dashboard", "analytics")
 def submit_attempt(
     attempt_id: uuid.UUID = Path(..., description="Active Examination Attempt ID"),
     req: Optional[StudentSubmitRequest] = None,

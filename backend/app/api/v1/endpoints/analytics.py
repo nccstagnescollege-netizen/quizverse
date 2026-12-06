@@ -10,6 +10,7 @@ from backend.app.models.auth_rbac import Admin
 from backend.app.services.rbac_service import get_current_admin
 from backend.app.services.analytics_service import AnalyticsService
 from backend.app.services.report_service import ReportService
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 from backend.app.schemas.analytics import (
     AnalyticsFilterParams,
     AnalyticsOverviewResponse,
@@ -61,6 +62,7 @@ def _parse_filter_params(
 # -------------------------------------------------------------
 
 @router.get("/overview", response_model=AnalyticsOverviewResponse)
+@redis_cached_route("analytics", ttl_seconds=120, scope="auto")
 def get_analytics_overview(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),
@@ -71,6 +73,7 @@ def get_analytics_overview(
 
 
 @router.get("/examinations", response_model=ExaminationStatsResponse)
+@redis_cached_route("analytics", ttl_seconds=120, scope="auto")
 def get_examination_stats(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),
@@ -81,6 +84,7 @@ def get_examination_stats(
 
 
 @router.get("/participation", response_model=ParticipationAnalyticsResponse)
+@redis_cached_route("analytics", ttl_seconds=120, scope="auto")
 def get_participation_analytics(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),
@@ -91,6 +95,7 @@ def get_participation_analytics(
 
 
 @router.get("/performance", response_model=PerformanceAnalyticsResponse)
+@redis_cached_route("analytics", ttl_seconds=120, scope="auto")
 def get_performance_analytics(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),
@@ -102,6 +107,7 @@ def get_performance_analytics(
 
 @router.get("/pass-rates", response_model=PassFailAnalyticsResponse)
 @router.get("/pass-fail", response_model=PassFailAnalyticsResponse, include_in_schema=False)
+@redis_cached_route("analytics", ttl_seconds=120, scope="auto")
 def get_pass_rates(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),
@@ -112,6 +118,7 @@ def get_pass_rates(
 
 
 @router.get("/score-distribution", response_model=ScoreDistributionResponse)
+@redis_cached_route("analytics", ttl_seconds=120, scope="auto")
 def get_score_distribution(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),
@@ -122,6 +129,7 @@ def get_score_distribution(
 
 
 @router.get("/academic-performance", response_model=AcademicPerformanceResponse)
+@redis_cached_route("analytics", ttl_seconds=120, scope="auto")
 def get_academic_performance(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),
@@ -133,6 +141,7 @@ def get_academic_performance(
 
 @router.get("/trends", response_model=ExaminationTrendsResponse)
 @router.get("/examination-trends", response_model=ExaminationTrendsResponse, include_in_schema=False)
+@redis_cached_route("analytics", ttl_seconds=120, scope="auto")
 def get_examination_trends(
     interval: str = Query("day", description="Interval grouping (day, week, month)"),
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
@@ -145,6 +154,7 @@ def get_examination_trends(
 
 @router.get("/evaluation", response_model=EvaluationAnalyticsResponse)
 @router.get("/evaluations", response_model=EvaluationAnalyticsResponse, include_in_schema=False)
+@redis_cached_route("analytics", ttl_seconds=120, scope="auto")
 def get_evaluation_analytics(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),
@@ -155,6 +165,7 @@ def get_evaluation_analytics(
 
 
 @router.get("/question-bank", response_model=QuestionBankAnalyticsResponse)
+@redis_cached_route("analytics", ttl_seconds=120, scope="auto")
 def get_question_bank_analytics(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),
@@ -165,6 +176,7 @@ def get_question_bank_analytics(
 
 
 @router.get("/question-effectiveness", response_model=QuestionEffectivenessResponse)
+@redis_cached_route("analytics", ttl_seconds=120, scope="auto")
 def get_question_effectiveness(
     filters: AnalyticsFilterParams = Depends(_parse_filter_params),
     db: Session = Depends(get_db),
@@ -175,6 +187,7 @@ def get_question_effectiveness(
 
 
 @router.get("/filter-options", response_model=FilterOptionsResponse)
+@redis_cached_route("analytics", ttl_seconds=300, scope="auto")
 def get_filter_options(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(get_current_admin),
@@ -198,6 +211,7 @@ def list_reports(
 
 
 @router.post("/reports/generate", response_model=ReportExportItem, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("analytics")
 def generate_report(
     req: ReportGenerateRequest,
     db: Session = Depends(get_db),

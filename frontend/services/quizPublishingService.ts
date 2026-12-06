@@ -2,6 +2,7 @@
  * Phase 10: Quiz Configuration, Scoring & Publishing Service
  * Handles unified configuration, validation, publishing, and lifecycle management for both Manual and Automatic Quizzes.
  */
+import { cachedAdminFetchJson, invalidateAdminCache } from '@/lib/adminFetchCache';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
@@ -207,6 +208,32 @@ export interface QuizPublishingHistoryItem {
   created_at: string;
 }
 
+async function mutateQuizConfig<T = any>(
+  url: string,
+  method: 'PATCH' | 'POST',
+  token: string,
+  errorMessage: string,
+  payload?: any
+): Promise<T> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (payload !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const res = await fetch(url, {
+    method,
+    headers,
+    body: payload !== undefined ? JSON.stringify(payload) : undefined,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || errorMessage);
+  }
+  invalidateAdminCache('/quizzes');
+  invalidateAdminCache('/dashboard');
+  invalidateAdminCache('/analytics');
+  return res.json();
+}
+
 export const quizPublishingService = {
   async getQuizzesForManagement(
     token: string,
@@ -219,134 +246,48 @@ export const quizPublishingService = {
     if (params?.limit) url.searchParams.set('limit', String(params.limit));
     if (params?.offset) url.searchParams.set('offset', String(params.offset));
 
-    const res = await fetch(url.toString(), {
+    const data = await cachedAdminFetchJson<any>(url.toString(), {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 45_000,
+      errorMessage: 'Failed to load quizzes for management',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to load quizzes for management');
-    }
-    const data = await res.json();
     return Array.isArray(data) ? data : (data.items || []);
   },
 
-  async getConfiguration(token: string, quizId: string): Promise<QuizConfiguration> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/configuration`, {
+  getConfiguration(token: string, quizId: string): Promise<QuizConfiguration> {
+    return cachedAdminFetchJson<QuizConfiguration>(`${API_BASE_URL}/quizzes/${quizId}/configuration`, {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 90_000,
+      errorMessage: 'Failed to load quiz configuration',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to load quiz configuration');
-    }
-    return res.json();
   },
 
-  async updateConfiguration(token: string, quizId: string, payload: Partial<QuizConfiguration>): Promise<QuizConfiguration> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/configuration`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to update quiz configuration');
-    }
-    return res.json();
+  updateConfiguration(token: string, quizId: string, payload: Partial<QuizConfiguration>): Promise<QuizConfiguration> {
+    return mutateQuizConfig(`${API_BASE_URL}/quizzes/${quizId}/configuration`, 'PATCH', token, 'Failed to update quiz configuration', payload);
   },
 
-  async updateSchedule(token: string, quizId: string, payload: any): Promise<QuizConfiguration> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/schedule`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to update schedule');
-    }
-    return res.json();
+  updateSchedule(token: string, quizId: string, payload: any): Promise<QuizConfiguration> {
+    return mutateQuizConfig(`${API_BASE_URL}/quizzes/${quizId}/schedule`, 'PATCH', token, 'Failed to update schedule', payload);
   },
 
-  async updateScoring(token: string, quizId: string, payload: any): Promise<QuizConfiguration> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/scoring`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to update scoring');
-    }
-    return res.json();
+  updateScoring(token: string, quizId: string, payload: any): Promise<QuizConfiguration> {
+    return mutateQuizConfig(`${API_BASE_URL}/quizzes/${quizId}/scoring`, 'PATCH', token, 'Failed to update scoring', payload);
   },
 
-  async updateNavigation(token: string, quizId: string, payload: any): Promise<QuizConfiguration> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/navigation`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to update navigation settings');
-    }
-    return res.json();
+  updateNavigation(token: string, quizId: string, payload: any): Promise<QuizConfiguration> {
+    return mutateQuizConfig(`${API_BASE_URL}/quizzes/${quizId}/navigation`, 'PATCH', token, 'Failed to update navigation settings', payload);
   },
 
-  async updateResultVisibility(token: string, quizId: string, payload: any): Promise<QuizConfiguration> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/result-visibility`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to update result visibility');
-    }
-    return res.json();
+  updateResultVisibility(token: string, quizId: string, payload: any): Promise<QuizConfiguration> {
+    return mutateQuizConfig(`${API_BASE_URL}/quizzes/${quizId}/result-visibility`, 'PATCH', token, 'Failed to update result visibility', payload);
   },
 
-  async updateSecurity(token: string, quizId: string, payload: any): Promise<QuizConfiguration> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/security`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to update security settings');
-    }
-    return res.json();
+  updateSecurity(token: string, quizId: string, payload: any): Promise<QuizConfiguration> {
+    return mutateQuizConfig(`${API_BASE_URL}/quizzes/${quizId}/security`, 'PATCH', token, 'Failed to update security settings', payload);
   },
 
-  async validateQuiz(token: string, quizId: string): Promise<QuizValidationReport> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/validate`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to validate examination');
-    }
-    return res.json();
+  validateQuiz(token: string, quizId: string): Promise<QuizValidationReport> {
+    return mutateQuizConfig(`${API_BASE_URL}/quizzes/${quizId}/validate`, 'POST', token, 'Failed to validate examination');
   },
 
   async getValidationReport(token: string, quizId: string): Promise<QuizValidationReport> {
@@ -371,68 +312,20 @@ export const quizPublishingService = {
     return res.json();
   },
 
-  async publishQuiz(token: string, quizId: string, payload?: { change_log?: string; force_immediate?: boolean }): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/publish`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload || {}),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to publish examination');
-    }
-    return res.json();
+  publishQuiz(token: string, quizId: string, payload?: { change_log?: string; force_immediate?: boolean }): Promise<any> {
+    return mutateQuizConfig(`${API_BASE_URL}/quizzes/${quizId}/publish`, 'POST', token, 'Failed to publish examination', payload || {});
   },
 
-  async scheduleQuiz(token: string, quizId: string, payload: { start_time: string; end_time: string; timezone: string; change_log?: string }): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/schedule`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to schedule examination');
-    }
-    return res.json();
+  scheduleQuiz(token: string, quizId: string, payload: { start_time: string; end_time: string; timezone: string; change_log?: string }): Promise<any> {
+    return mutateQuizConfig(`${API_BASE_URL}/quizzes/${quizId}/schedule`, 'POST', token, 'Failed to schedule examination', payload);
   },
 
-  async unpublishQuiz(token: string, quizId: string, payload?: { reason?: string }): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/unpublish`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload || {}),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to unpublish examination');
-    }
-    return res.json();
+  unpublishQuiz(token: string, quizId: string, payload?: { reason?: string }): Promise<any> {
+    return mutateQuizConfig(`${API_BASE_URL}/quizzes/${quizId}/unpublish`, 'POST', token, 'Failed to unpublish examination', payload || {});
   },
 
-  async archiveQuiz(token: string, quizId: string, payload?: { reason?: string }): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/quizzes/${quizId}/archive`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload || {}),
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to archive examination');
-    }
-    return res.json();
+  archiveQuiz(token: string, quizId: string, payload?: { reason?: string }): Promise<any> {
+    return mutateQuizConfig(`${API_BASE_URL}/quizzes/${quizId}/archive`, 'POST', token, 'Failed to archive examination', payload || {});
   },
 
   async getPublishingHistory(token: string, quizId: string): Promise<QuizPublishingHistoryItem[]> {

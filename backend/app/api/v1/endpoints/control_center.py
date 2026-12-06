@@ -7,6 +7,7 @@ from backend.app.core.database import get_db
 from backend.app.services.rbac_service import get_current_admin
 from backend.app.models.auth_rbac import Admin
 from backend.app.services.control_center_service import AntiCheatingControlCenterService
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 from backend.app.schemas.control_center import (
     SecurityOverviewStatsResponse,
     SecurityHealthResponse,
@@ -66,6 +67,7 @@ def get_security_health(
 # ---------------------------------------------------------------------------
 
 @router.get("/policies", response_model=List[SecurityPolicyTemplateResponse])
+@redis_cached_route("security", ttl_seconds=300, scope="global")
 def list_policy_templates(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -78,6 +80,7 @@ def list_policy_templates(
 
 
 @router.post("/policies", response_model=SecurityPolicyTemplateResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("security")
 def create_policy_template(
     req: SecurityPolicyTemplateCreateRequest,
     db: Session = Depends(get_db),
@@ -103,6 +106,7 @@ def validate_policy(
 
 
 @router.post("/policies/assign", response_model=PolicyAssignResponse)
+@redis_invalidate_after("security", "quizzes")
 def assign_policy_to_quiz(
     req: PolicyAssignRequest,
     db: Session = Depends(get_db),
@@ -120,6 +124,7 @@ def assign_policy_to_quiz(
 # -----------------------------------------------------------------------
 
 @router.get("/device-capabilities", response_model=DeviceCapabilityMatrixResponse)
+@redis_cached_route("security", ttl_seconds=300, scope="global")
 def get_device_capabilities(
     admin: Admin = Depends(get_current_admin),
 ):
@@ -206,6 +211,7 @@ def get_security_reports(
 # ---------------------------------------------------------------------------
 
 @router.get("/privacy", response_model=List[PrivacyRetentionPolicyResponse])
+@redis_cached_route("security", ttl_seconds=300, scope="global")
 def get_privacy_policies(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -217,6 +223,7 @@ def get_privacy_policies(
 
 
 @router.put("/privacy/retention/{category}", response_model=PrivacyRetentionPolicyResponse)
+@redis_invalidate_after("security")
 def update_privacy_retention(
     category: str = Path(...),
     req: PrivacyRetentionUpdateRequest = ...,

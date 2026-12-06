@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
+import { cachedAdminFetchJson, invalidateAdminCache } from '@/lib/adminFetchCache';
 
 export interface AdminProfile {
   id: string;
@@ -66,21 +67,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const router = useRouter();
 
-  const fetchProfile = useCallback(async (authToken: string): Promise<AdminProfile | null> => {
+  const fetchProfile = useCallback(async (authToken: string, forceRefresh = false): Promise<AdminProfile | null> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 35000);
     try {
-      const res = await fetch(`${API_BASE}/auth/me`, {
+      return await cachedAdminFetchJson<AdminProfile>(`${API_BASE}/auth/me`, {
         headers: {
           Authorization: `Bearer ${authToken}`,
         },
+        ttlMs: 90_000,
+        forceRefresh,
         signal: controller.signal,
       });
-      if (res.ok) {
-        const data = await res.json();
-        return data;
-      }
-      return null;
     } catch {
       return null;
     } finally {
@@ -90,11 +88,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     if (!token) return;
-    const profile = await fetchProfile(token);
+    const profile = await fetchProfile(token, true);
     if (profile) {
       setUser(profile);
     } else {
       // Token invalid or revoked
+      invalidateAdminCache();
       localStorage.removeItem('quizverse_admin_token');
       clearAuthCookie();
       setToken(null);
@@ -332,6 +331,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
+    invalidateAdminCache();
     localStorage.removeItem('quizverse_admin_token');
     clearAuthCookie();
     setToken(null);

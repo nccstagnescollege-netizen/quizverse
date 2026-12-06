@@ -45,6 +45,7 @@ import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ResponsiveTable, TableColumn } from '@/components/ui/ResponsiveTable';
+import { cachedAdminFetchJson, cachedAdminFetchLikeResponse, invalidateAdminCache } from '@/lib/adminFetchCache';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
@@ -107,8 +108,8 @@ export default function UserAdminDashboardPage() {
     };
   }, [token]);
 
-  // Fetch Scoped Overview Statistics (Asynchronous & Non-Blocking)
-  const fetchOverviewStats = useCallback(async (isInitial = false) => {
+  // Fetch Scoped Overview Statistics (Cached for 60s on normal navigation; bypassed on manual Refresh)
+  const fetchOverviewStats = useCallback(async (isInitial = false, forceRefresh = false) => {
     if (isInitial) {
       setLoadingStats(true);
     } else {
@@ -116,11 +117,12 @@ export default function UserAdminDashboardPage() {
     }
     setStatsError(null);
     try {
-      const res = await fetch(`${API_BASE}/admin/dashboard/overview`, {
+      const data = await cachedAdminFetchJson<UserAdminOverviewStats>(`${API_BASE}/admin/dashboard/overview`, {
         headers: authHeaders(),
+        ttlMs: 60_000,
+        forceRefresh,
+        errorMessage: 'Failed to retrieve operational statistics',
       });
-      if (!res.ok) throw new Error('Failed to retrieve operational statistics');
-      const data = await res.json();
       setStats(data);
     } catch (err: any) {
       setStatsError(err.message || 'Unable to load operational statistics');
@@ -131,7 +133,7 @@ export default function UserAdminDashboardPage() {
   }, [authHeaders]);
 
   // Fetch Visualizations in Parallel Asynchronously via Promise.allSettled
-  const fetchChartData = useCallback(async () => {
+  const fetchChartData = useCallback(async (forceRefresh = false) => {
     try {
       const headers = authHeaders();
       const quizParam = selectedQuizId !== 'all' ? `&quiz_id=${selectedQuizId}` : '';
@@ -146,13 +148,13 @@ export default function UserAdminDashboardPage() {
         diffRes,
         recentRes,
       ] = await Promise.allSettled([
-        fetch(`${API_BASE}/admin/dashboard/quiz-trends?period=${quizPeriod}`, { headers }),
-        fetch(`${API_BASE}/admin/dashboard/student-trends?period=${studentPeriod}${quizParam}`, { headers }),
-        fetch(`${API_BASE}/admin/dashboard/examination-statistics${quizParamOnly}`, { headers }),
-        fetch(`${API_BASE}/admin/dashboard/score-distribution${quizParamOnly}`, { headers }),
-        fetch(`${API_BASE}/admin/dashboard/quiz-performance`, { headers }),
-        fetch(`${API_BASE}/admin/dashboard/question-difficulty${quizParamOnly}`, { headers }),
-        fetch(`${API_BASE}/admin/dashboard/recent-activity`, { headers }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/quiz-trends?period=${quizPeriod}`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/student-trends?period=${studentPeriod}${quizParam}`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/examination-statistics${quizParamOnly}`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/score-distribution${quizParamOnly}`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/quiz-performance`, { headers, ttlMs: 60_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/question-difficulty${quizParamOnly}`, { headers, ttlMs: 120_000, forceRefresh }),
+        cachedAdminFetchLikeResponse(`${API_BASE}/admin/dashboard/recent-activity`, { headers, ttlMs: 30_000, forceRefresh }),
       ]);
 
       if (quizRes.status === 'fulfilled' && quizRes.value.ok) setQuizTrends(await quizRes.value.json());
@@ -298,8 +300,9 @@ export default function UserAdminDashboardPage() {
 
           <button
             onClick={() => {
-              fetchOverviewStats(false);
-              fetchChartData();
+              invalidateAdminCache('/admin/dashboard');
+              fetchOverviewStats(false, true);
+              fetchChartData(true);
             }}
             disabled={isRefreshing}
             className="p-2 rounded-xl bg-surface-elevated border border-surface-border text-slate-400 hover:text-white transition-all disabled:opacity-60"

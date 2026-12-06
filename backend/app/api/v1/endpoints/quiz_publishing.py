@@ -26,11 +26,13 @@ from backend.app.schemas.quiz_publishing import (
 )
 from backend.app.services import quiz_publishing_service as pub_service
 from backend.app.services import quiz_validation_service as val_service
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 
 router = APIRouter()
 
 
 @router.get("/manage", response_model=List[QuizManagementItem])
+@redis_cached_route("quizzes", ttl_seconds=60, scope="auto")
 def list_quizzes_for_management(
     status: Optional[str] = Query(None, description="Filter by quiz status"),
     creation_mode: Optional[str] = Query(None, description="Filter by creation mode: manual, generator, import"),
@@ -45,6 +47,7 @@ def list_quizzes_for_management(
 
 
 @router.get("/{quiz_id}/configuration", response_model=QuizConfigurationResponse)
+@redis_cached_route("quizzes", ttl_seconds=120, scope="auto")
 def get_quiz_configuration(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     db: Session = Depends(get_db),
@@ -55,6 +58,7 @@ def get_quiz_configuration(
 
 
 @router.patch("/{quiz_id}/configuration", response_model=QuizConfigurationResponse)
+@redis_invalidate_after("quizzes")
 def update_quiz_configuration(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     payload: QuizConfigurationUpdateRequest = ...,
@@ -66,6 +70,7 @@ def update_quiz_configuration(
 
 
 @router.patch("/{quiz_id}/schedule", response_model=QuizConfigurationResponse)
+@redis_invalidate_after("quizzes", "dashboard", "analytics")
 def update_quiz_schedule_settings(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     payload: QuizScheduleUpdateRequest = ...,
@@ -87,6 +92,7 @@ def update_quiz_schedule_settings(
 
 
 @router.patch("/{quiz_id}/scoring", response_model=QuizConfigurationResponse)
+@redis_invalidate_after("quizzes")
 def update_quiz_scoring_settings(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     payload: QuizScoringUpdateRequest = ...,
@@ -109,6 +115,7 @@ def update_quiz_scoring_settings(
 
 
 @router.patch("/{quiz_id}/navigation", response_model=QuizConfigurationResponse)
+@redis_invalidate_after("quizzes")
 def update_quiz_navigation_settings(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     payload: QuizNavigationUpdateRequest = ...,
@@ -129,6 +136,7 @@ def update_quiz_navigation_settings(
 
 
 @router.patch("/{quiz_id}/access", response_model=QuizConfigurationResponse)
+@redis_invalidate_after("quizzes")
 def update_quiz_access_settings(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     payload: QuizAccessUpdateRequest = ...,
@@ -149,6 +157,7 @@ def update_quiz_access_settings(
 
 
 @router.patch("/{quiz_id}/result-visibility", response_model=QuizConfigurationResponse)
+@redis_invalidate_after("quizzes", "analytics")
 def update_quiz_result_visibility_settings(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     payload: QuizResultVisibilityUpdateRequest = ...,
@@ -169,6 +178,7 @@ def update_quiz_result_visibility_settings(
 
 
 @router.patch("/{quiz_id}/security", response_model=QuizConfigurationResponse)
+@redis_invalidate_after("quizzes", "security")
 def update_quiz_security_settings(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     payload: QuizSecurityUpdateRequest = ...,
@@ -251,6 +261,7 @@ def get_final_examination_review(
 
 
 @router.post("/{quiz_id}/publish")
+@redis_invalidate_after("quizzes", "dashboard", "analytics")
 def publish_examination(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     payload: Optional[QuizPublishRequest] = None,
@@ -262,6 +273,7 @@ def publish_examination(
 
 
 @router.post("/{quiz_id}/schedule")
+@redis_invalidate_after("quizzes", "dashboard", "analytics")
 def schedule_examination(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     payload: QuizScheduleRequest = ...,
@@ -273,6 +285,7 @@ def schedule_examination(
 
 
 @router.post("/{quiz_id}/unpublish")
+@redis_invalidate_after("quizzes", "dashboard", "analytics")
 def unpublish_examination(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     payload: QuizUnpublishRequest = ...,
@@ -284,6 +297,7 @@ def unpublish_examination(
 
 
 @router.post("/{quiz_id}/archive")
+@redis_invalidate_after("quizzes", "dashboard", "analytics")
 def archive_examination(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     payload: Optional[QuizArchiveRequest] = None,

@@ -67,6 +67,7 @@ from backend.app.services.rbac_service import (
     get_admin_academic_scopes,
 )
 from backend.app.services.audit_service import log_audit_event
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 
 router = APIRouter()
 
@@ -76,6 +77,7 @@ router = APIRouter()
 # ==============================================================================
 
 @router.get("/institutions", response_model=List[InstitutionResponse])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def list_institutions(
     status_filter: Optional[str] = Query(None, alias="status"),
     db: Session = Depends(get_db),
@@ -127,6 +129,7 @@ async def list_institutions(
 
 
 @router.post("/institutions", response_model=InstitutionResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic", "analytics", "question_stats")
 async def create_institution(
     payload: InstitutionCreate,
     db: Session = Depends(get_db),
@@ -213,6 +216,7 @@ async def get_institution(
 
 
 @router.put("/institutions/{institution_id}", response_model=InstitutionResponse)
+@redis_invalidate_after("academic", "analytics", "question_stats")
 async def update_institution(
     institution_id: uuid.UUID,
     payload: InstitutionUpdate,
@@ -279,6 +283,7 @@ async def update_institution(
 
 
 @router.delete("/institutions/{institution_id}", status_code=status.HTTP_200_OK)
+@redis_invalidate_after("academic", "analytics", "question_stats")
 async def archive_institution(
     institution_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -312,6 +317,7 @@ async def archive_institution(
 # ==============================================================================
 
 @router.get("/programmes", response_model=List[ProgrammeResponse])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def list_programmes(
     institution_id: Optional[uuid.UUID] = None,
     status_filter: Optional[str] = Query(None, alias="status"),
@@ -359,6 +365,7 @@ async def list_programmes(
 
 
 @router.post("/programmes", response_model=ProgrammeResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic", "analytics", "question_stats")
 async def create_programme(
     payload: ProgrammeCreate,
     db: Session = Depends(get_db),
@@ -499,6 +506,7 @@ async def get_programme(
 
 
 @router.put("/programmes/{programme_id}", response_model=ProgrammeResponse)
+@redis_invalidate_after("academic", "analytics", "question_stats")
 async def update_programme(
     programme_id: uuid.UUID,
     payload: ProgrammeUpdate,
@@ -566,6 +574,7 @@ async def update_programme(
 
 
 @router.delete("/programmes/{programme_id}", status_code=status.HTTP_200_OK)
+@redis_invalidate_after("academic", "analytics", "question_stats")
 async def archive_programme(
     programme_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -599,6 +608,7 @@ async def archive_programme(
 # ==============================================================================
 
 @router.get("/sessions", response_model=List[AcademicSessionResponse])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def list_sessions(
     institution_id: Optional[uuid.UUID] = None,
     db: Session = Depends(get_db),
@@ -613,6 +623,7 @@ async def list_sessions(
 
 
 @router.post("/sessions", response_model=AcademicSessionResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic", "analytics")
 async def create_session(
     payload: AcademicSessionCreate,
     db: Session = Depends(get_db),
@@ -641,6 +652,7 @@ async def create_session(
 # ==============================================================================
 
 @router.get("/programmes/{programme_id}/semesters", response_model=List[SemesterResponse])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def list_semesters(
     programme_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -660,6 +672,7 @@ async def list_semesters(
 
 
 @router.post("/semesters", response_model=SemesterResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic", "analytics")
 async def create_semester(
     payload: SemesterCreate,
     db: Session = Depends(get_db),
@@ -695,6 +708,7 @@ async def create_semester(
 # ==============================================================================
 
 @router.get("/categories", response_model=List[SubjectCategoryResponse])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def list_subject_categories(
     db: Session = Depends(get_db),
     admin: Admin = Depends(require_permission("academic.view")),
@@ -704,6 +718,7 @@ async def list_subject_categories(
 
 
 @router.post("/categories", response_model=SubjectCategoryResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic")
 async def create_subject_category(
     payload: SubjectCategoryCreate,
     db: Session = Depends(get_db),
@@ -736,6 +751,7 @@ async def create_subject_category(
 # ==============================================================================
 
 @router.get("/subjects", response_model=List[SubjectResponse])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def list_subjects(
     institution_id: Optional[uuid.UUID] = None,
     subject_type: Optional[str] = None,
@@ -816,6 +832,7 @@ async def list_subjects(
 
 
 @router.post("/subjects", response_model=SubjectResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic", "analytics", "question_stats")
 async def create_subject(
     payload: SubjectCreate,
     db: Session = Depends(get_db),
@@ -905,6 +922,7 @@ async def get_subject(
 
 
 @router.put("/subjects/{subject_id}", response_model=SubjectResponse)
+@redis_invalidate_after("academic", "analytics", "question_stats")
 async def update_subject(
     subject_id: uuid.UUID,
     payload: SubjectUpdate,
@@ -969,6 +987,7 @@ async def update_subject(
 
 
 @router.delete("/subjects/{subject_id}", status_code=status.HTTP_200_OK)
+@redis_invalidate_after("academic", "analytics", "question_stats")
 async def archive_subject(
     subject_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -1002,6 +1021,7 @@ async def archive_subject(
 # ==============================================================================
 
 @router.get("/curricula", response_model=List[CurriculumResponse])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def list_curricula(
     programme_id: Optional[uuid.UUID] = None,
     db: Session = Depends(get_db),
@@ -1043,6 +1063,7 @@ async def list_curricula(
 
 
 @router.post("/curricula", response_model=CurriculumResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic")
 async def create_curriculum(
     payload: CurriculumCreate,
     db: Session = Depends(get_db),
@@ -1102,6 +1123,7 @@ async def create_curriculum(
 
 
 @router.get("/curricula/{curriculum_id}/allocations", response_model=List[CurriculumSubjectResponse])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def list_curriculum_allocations(
     curriculum_id: uuid.UUID,
     semester_id: Optional[uuid.UUID] = None,
@@ -1141,6 +1163,7 @@ async def list_curriculum_allocations(
 
 
 @router.post("/curricula/allocate", response_model=CurriculumSubjectResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic")
 async def allocate_subject_to_curriculum(
     payload: CurriculumSubjectAllocate,
     db: Session = Depends(get_db),
@@ -1253,6 +1276,7 @@ async def allocate_subject_to_curriculum(
 
 
 @router.delete("/curricula/allocate/{allocation_id}", status_code=status.HTTP_200_OK)
+@redis_invalidate_after("academic")
 async def remove_subject_allocation(
     allocation_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -1286,6 +1310,7 @@ async def remove_subject_allocation(
 # ==============================================================================
 
 @router.get("/units", response_model=List[UnitResponse])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def list_units(
     subject_id: Optional[uuid.UUID] = None,
     db: Session = Depends(get_db),
@@ -1326,6 +1351,7 @@ async def list_units(
 
 
 @router.post("/units", response_model=UnitResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic", "dashboard", "question_stats")
 async def create_unit(
     payload: UnitCreate,
     db: Session = Depends(get_db),
@@ -1377,6 +1403,7 @@ async def create_unit(
 
 
 @router.put("/units/{unit_id}", response_model=UnitResponse)
+@redis_invalidate_after("academic", "dashboard", "question_stats")
 async def update_unit(
     unit_id: uuid.UUID,
     payload: UnitUpdate,
@@ -1428,6 +1455,7 @@ async def update_unit(
 
 
 @router.delete("/units/{unit_id}", status_code=status.HTTP_200_OK)
+@redis_invalidate_after("academic", "dashboard", "question_stats")
 async def archive_unit(
     unit_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -1447,6 +1475,7 @@ async def archive_unit(
 
 
 @router.get("/units/{unit_id}/chapters", response_model=List[ChapterResponse])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def list_chapters(
     unit_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -1482,6 +1511,7 @@ async def list_chapters(
 
 
 @router.post("/chapters", response_model=ChapterResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic", "dashboard", "question_stats")
 async def create_chapter(
     payload: ChapterCreate,
     db: Session = Depends(get_db),
@@ -1530,6 +1560,7 @@ async def create_chapter(
 
 
 @router.put("/chapters/{chapter_id}", response_model=ChapterResponse)
+@redis_invalidate_after("academic", "dashboard", "question_stats")
 async def update_chapter(
     chapter_id: uuid.UUID,
     payload: ChapterUpdate,
@@ -1583,6 +1614,7 @@ async def update_chapter(
 
 
 @router.delete("/chapters/{chapter_id}", status_code=status.HTTP_200_OK)
+@redis_invalidate_after("academic", "dashboard", "question_stats")
 async def archive_chapter(
     chapter_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -1602,6 +1634,7 @@ async def archive_chapter(
 
 
 @router.get("/chapters/{chapter_id}/topics", response_model=List[TopicResponse])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def list_topics(
     chapter_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -1625,6 +1658,7 @@ async def list_topics(
 
 
 @router.post("/topics", response_model=TopicResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic", "dashboard", "question_stats")
 async def create_topic(
     payload: TopicCreate,
     db: Session = Depends(get_db),
@@ -1653,6 +1687,7 @@ async def create_topic(
 
 
 @router.put("/topics/{topic_id}", response_model=TopicResponse)
+@redis_invalidate_after("academic", "dashboard", "question_stats")
 async def update_topic(
     topic_id: uuid.UUID,
     payload: TopicUpdate,
@@ -1684,6 +1719,7 @@ async def update_topic(
 
 
 @router.delete("/topics/{topic_id}", status_code=status.HTTP_200_OK)
+@redis_invalidate_after("academic", "dashboard", "question_stats")
 async def archive_topic(
     topic_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -1707,6 +1743,7 @@ async def archive_topic(
 # ==============================================================================
 
 @router.post("/reorder", status_code=status.HTTP_200_OK)
+@redis_invalidate_after("academic")
 async def reorder_academic_items(
     payload: ReorderItemsRequest,
     db: Session = Depends(get_db),
@@ -1735,6 +1772,7 @@ async def reorder_academic_items(
 # ==============================================================================
 
 @router.get("/tree", response_model=List[AcademicTreeNode])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 async def get_academic_hierarchy_tree(
     institution_id: Optional[uuid.UUID] = None,
     programme_id: Optional[uuid.UUID] = None,
@@ -1887,6 +1925,7 @@ async def get_academic_hierarchy_tree(
 # ==============================================================================
 
 @router.post("/scopes", status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("academic", "auth_profile", "question_stats")
 async def assign_academic_scope(
     payload: AssignAcademicScopeRequest,
     db: Session = Depends(get_db),
@@ -1957,6 +1996,7 @@ async def get_admin_scopes(
 
 
 @router.delete("/scopes/{scope_id}", status_code=status.HTTP_200_OK)
+@redis_invalidate_after("academic", "auth_profile", "question_stats")
 async def revoke_academic_scope(
     scope_id: uuid.UUID,
     db: Session = Depends(get_db),

@@ -11,6 +11,7 @@ from backend.app.services.rbac_service import (
     get_admin_effective_permissions,
 )
 from backend.app.services.question_bank_service import QuestionBankService
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 from backend.app.schemas.question_bank import (
     QuestionCreate,
     QuestionUpdate,
@@ -40,6 +41,7 @@ router = APIRouter()
 # ==============================================================================
 
 @router.get("/stats", response_model=QuestionSummaryStats)
+@redis_cached_route("question_stats", ttl_seconds=180, scope="auto")
 def get_question_bank_stats(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -139,6 +141,7 @@ def list_questions(
 # ==============================================================================
 
 @router.post("", response_model=dict, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("question_stats", "dashboard", "analytics")
 def create_question(
     payload: QuestionCreate,
     db: Session = Depends(get_db),
@@ -161,6 +164,7 @@ def create_question(
 # ==============================================================================
 
 @router.post("/bulk-workflow", response_model=BulkQuestionActionResult)
+@redis_invalidate_after("question_stats", "dashboard", "analytics")
 def bulk_workflow_action(
     payload: BulkQuestionActionRequest,
     db: Session = Depends(get_db),
@@ -180,6 +184,7 @@ def bulk_workflow_action(
 
 
 @router.post("/bulk-submit", response_model=BulkQuestionActionResult)
+@redis_invalidate_after("question_stats", "dashboard")
 def bulk_submit_questions(
     payload: BulkQuestionActionRequest,
     db: Session = Depends(get_db),
@@ -198,6 +203,7 @@ def bulk_submit_questions(
 
 
 @router.post("/bulk-approve", response_model=BulkQuestionActionResult)
+@redis_invalidate_after("question_stats", "dashboard", "analytics")
 def bulk_approve_questions(
     payload: BulkQuestionActionRequest,
     db: Session = Depends(get_db),
@@ -216,6 +222,7 @@ def bulk_approve_questions(
 
 
 @router.post("/bulk-reject", response_model=BulkQuestionActionResult)
+@redis_invalidate_after("question_stats", "dashboard")
 def bulk_reject_questions(
     payload: BulkQuestionActionRequest,
     db: Session = Depends(get_db),
@@ -454,6 +461,7 @@ def get_question_answer_key(
 
 @router.patch("/{question_id}", response_model=dict)
 @router.put("/{question_id}", response_model=dict)
+@redis_invalidate_after("question_stats", "dashboard", "analytics")
 def update_question(
     question_id: uuid.UUID,
     payload: QuestionUpdate,
@@ -473,6 +481,7 @@ def update_question(
 
 
 @router.post("/{question_id}/duplicate", response_model=dict, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("question_stats", "dashboard")
 def duplicate_question(
     question_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -491,6 +500,7 @@ def duplicate_question(
 
 
 @router.post("/{question_id}/archive", response_model=dict)
+@redis_invalidate_after("question_stats", "dashboard", "analytics")
 def archive_question(
     question_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -508,6 +518,7 @@ def archive_question(
 
 
 @router.post("/{question_id}/restore", response_model=dict)
+@redis_invalidate_after("question_stats", "dashboard", "analytics")
 def restore_question(
     question_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -525,6 +536,7 @@ def restore_question(
 
 
 @router.delete("/{question_id}", status_code=status.HTTP_204_NO_CONTENT)
+@redis_invalidate_after("question_stats", "dashboard", "analytics")
 def delete_question(
     question_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -559,6 +571,7 @@ def submit_question_for_review(
 
 
 @router.post("/{question_id}/approve", response_model=dict)
+@redis_invalidate_after("question_stats", "dashboard", "analytics")
 def approve_question(
     question_id: uuid.UUID,
     payload: Optional[QuestionReviewCreate] = None,
@@ -627,6 +640,7 @@ def get_question_history(
 
 @router.get("/tags/all", response_model=dict)
 @router.get("/tags/list", response_model=dict)
+@redis_cached_route("question_stats", ttl_seconds=300, scope="global")
 def list_tags(
     search: Optional[str] = None,
     db: Session = Depends(get_db),
@@ -649,6 +663,7 @@ def list_tags(
 
 
 @router.post("/tags", response_model=dict, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("question_stats")
 def create_tag(
     payload: QuestionTagCreate,
     db: Session = Depends(get_db),
@@ -663,6 +678,7 @@ def create_tag(
 
 
 @router.delete("/tags/{tag_id}", status_code=status.HTTP_204_NO_CONTENT)
+@redis_invalidate_after("question_stats")
 def delete_tag(
     tag_id: uuid.UUID,
     db: Session = Depends(get_db),

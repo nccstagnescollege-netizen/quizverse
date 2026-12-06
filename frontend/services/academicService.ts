@@ -1,3 +1,5 @@
+import { cachedAdminFetchJson, invalidateAdminCache } from '@/lib/adminFetchCache';
+
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 export interface Institution {
@@ -159,7 +161,17 @@ async function fetchWithAuth<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_BASE}${endpoint}`, {
+  const method = (options.method || 'GET').toUpperCase();
+  const fullUrl = `${API_BASE}${endpoint}`;
+
+  if (method === 'GET') {
+    return cachedAdminFetchJson<T>(fullUrl, {
+      headers,
+      ttlMs: 180_000, // 3 minutes client cache for academic structure reads
+    });
+  }
+
+  const res = await fetch(fullUrl, {
     ...options,
     headers,
   });
@@ -170,6 +182,8 @@ async function fetchWithAuth<T>(
     throw new Error(message);
   }
 
+  invalidateAdminCache('/academic');
+  invalidateAdminCache('/analytics');
   return res.json();
 }
 
