@@ -1421,23 +1421,28 @@ class EvaluationService:
     @staticmethod
     def batch_approve_results(
         db: Session,
-        quiz_id: uuid.UUID,
+        quiz_id: Optional[uuid.UUID],
         admin: Admin,
         approval_notes: Optional[str] = None,
     ) -> int:
-        """Approve all eligible completed results for a quiz."""
-        quiz = db.query(Quiz).filter(Quiz.id == quiz_id).first()
-        if not quiz:
-            raise HTTPException(status_code=404, detail="Quiz not found")
-        if not EvaluationService.check_quiz_access(db, admin, quiz):
-            raise HTTPException(status_code=403, detail="Not authorized")
-
-        results = db.query(ExaminationResult).options(
+        """Approve all eligible completed results for a quiz or all authorized quizzes."""
+        query = db.query(ExaminationResult).join(Quiz).options(
             joinedload(ExaminationResult.evaluations),
         ).filter(
-            ExaminationResult.quiz_id == quiz_id,
             ExaminationResult.is_approved == False,
-        ).all()
+        )
+
+        if quiz_id:
+            quiz = db.query(Quiz).filter(Quiz.id == quiz_id).first()
+            if not quiz:
+                raise HTTPException(status_code=404, detail="Quiz not found")
+            if not EvaluationService.check_quiz_access(db, admin, quiz):
+                raise HTTPException(status_code=403, detail="Not authorized")
+            query = query.filter(ExaminationResult.quiz_id == quiz_id)
+        elif not admin.is_super_admin:
+            query = query.filter(Quiz.created_by == admin.id)
+
+        results = query.all()
 
         approved_count = 0
         now = datetime.now(timezone.utc)
@@ -1487,21 +1492,26 @@ class EvaluationService:
     @staticmethod
     def batch_publish_results(
         db: Session,
-        quiz_id: uuid.UUID,
+        quiz_id: Optional[uuid.UUID],
         admin: Admin,
         publish: bool = True,
     ) -> int:
-        """Batch publish all approved results for a quiz."""
-        quiz = db.query(Quiz).filter(Quiz.id == quiz_id).first()
-        if not quiz:
-            raise HTTPException(status_code=404, detail="Quiz not found")
-        if not EvaluationService.check_quiz_access(db, admin, quiz):
-            raise HTTPException(status_code=403, detail="Not authorized")
-
-        query = db.query(ExaminationResult).filter(
-            ExaminationResult.quiz_id == quiz_id,
+        """Batch publish all approved results for a quiz or all authorized quizzes."""
+        query = db.query(ExaminationResult).join(Quiz).filter(
             ExaminationResult.is_approved == True,
+            ExaminationResult.is_published == (not publish),
         )
+
+        if quiz_id:
+            quiz = db.query(Quiz).filter(Quiz.id == quiz_id).first()
+            if not quiz:
+                raise HTTPException(status_code=404, detail="Quiz not found")
+            if not EvaluationService.check_quiz_access(db, admin, quiz):
+                raise HTTPException(status_code=403, detail="Not authorized")
+            query = query.filter(ExaminationResult.quiz_id == quiz_id)
+        elif not admin.is_super_admin:
+            query = query.filter(Quiz.created_by == admin.id)
+
         results = query.all()
         now = datetime.now(timezone.utc)
         count = 0

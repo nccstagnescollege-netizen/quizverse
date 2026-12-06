@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Award,
   Search,
@@ -25,6 +25,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { analyticsService } from '@/services/analyticsService';
 import {
   evaluationService,
   ResultListItem,
@@ -38,10 +39,10 @@ interface ResultsManagementViewProps {
 
 export default function ResultsManagementView({ isSuperAdmin = false }: ResultsManagementViewProps) {
   const { token: authToken, isLoading: authLoading } = useAuth();
-  const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [resultsData, setResultsData] = useState<ResultListResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [quizOptions, setQuizOptions] = useState<Array<{ id: string; title: string }>>([]);
 
   // Filters
   const [search, setSearch] = useState('');
@@ -51,33 +52,64 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
   const [isPassedFilter, setIsPassedFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
 
-  // Detail Modal & Override Modal states
+  // Detail Modal & Override Modal & Batch Confirmation states
   const [selectedResult, setSelectedResult] = useState<ResultDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [overrideModalResult, setOverrideModalResult] = useState<ResultListItem | null>(null);
   const [newScoreInput, setNewScoreInput] = useState('');
   const [overrideReasonInput, setOverrideReasonInput] = useState('');
+  const [pendingBatchAction, setPendingBatchAction] = useState<'approve' | 'publish' | null>(null);
   const [actionSubmitting, setActionSubmitting] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  // Read Auth Token from AuthContext / Storage
+  const token = useMemo(() => {
+    if (authToken) return authToken;
+    if (typeof window === 'undefined') return null;
+    return (
+      localStorage.getItem('quizverse_admin_token') ||
+      localStorage.getItem('token') ||
+      localStorage.getItem('admin_token') ||
+      localStorage.getItem('access_token')
+    );
+  }, [authToken]);
+
+  // Load quiz selector options
   useEffect(() => {
-    const resolved =
-      authToken ||
-      (typeof window !== 'undefined'
-        ? localStorage.getItem('quizverse_admin_token') ||
-          localStorage.getItem('token') ||
-          localStorage.getItem('admin_token') ||
-          localStorage.getItem('access_token')
-        : null);
-    setToken(resolved);
-    if (!authLoading && !resolved) {
-      setLoading(false);
+    if (!token) return;
+    analyticsService
+      .getFilterOptions(token)
+      .then((opts) => {
+        if (opts?.quizzes?.length) {
+          setQuizOptions(opts.quizzes.map((q) => ({ id: q.id, title: q.title })));
+        }
+      })
+      .catch(() => {
+        // Fallback options are derived dynamically from loaded results
+      });
+  }, [token]);
+
+  const mergedQuizOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const q of quizOptions) {
+      map.set(q.id, q.title);
     }
-  }, [authToken, authLoading]);
+    for (const r of resultsData?.items || []) {
+      if (r.quiz_id && r.quiz_title && !map.has(r.quiz_id)) {
+        map.set(r.quiz_id, r.quiz_title);
+      }
+    }
+    return Array.from(map.entries()).map(([id, title]) => ({ id, title }));
+  }, [quizOptions, resultsData]);
 
   const loadResults = useCallback(async () => {
-    if (!token) return;
+    if (!token) {
+      if (!authLoading) {
+        setLoading(false);
+        setError('Authentication session not found. Please log in again.');
+      }
+      return;
+    }
     try {
       setLoading(true);
       setError(null);
@@ -96,13 +128,11 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
     } finally {
       setLoading(false);
     }
-  }, [token, quizIdFilter, search, isApprovedFilter, isPublishedFilter, isPassedFilter, page]);
+  }, [token, authLoading, quizIdFilter, search, isApprovedFilter, isPublishedFilter, isPassedFilter, page]);
 
   useEffect(() => {
-    if (token) {
-      loadResults();
-    }
-  }, [token, loadResults]);
+    loadResults();
+  }, [loadResults]);
 
   const handleOpenDetail = async (resultId: string) => {
     if (!token) return;
@@ -153,37 +183,37 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
     }
   };
 
-  const handleBatchApprove = async () => {
-    if (!token || !quizIdFilter) {
-      alert('Please specify a Quiz filter to execute batch operations.');
-      return;
-    }
-    if (!confirm('Are you sure you want to approve all completed evaluations for this quiz?')) return;
+  const handleExecuteBatchAction = async () => {
+    if (!token || !pendingBatchAction) return;
     try {
       setActionSubmitting(true);
-      const res = await evaluationService.batchApproveResults(token, quizIdFilter, 'Batch approved by administrator.');
-      alert(`Successfully approved ${res.approved_count} results.`);
+      setActionError(null);
+      setActionFeedback(null);
+      if (pendingBatchAction === 'approve') {
+        const res = await evaluationService.batchApproveResults(
+          token,
+          quizIdFilter || undefined,
+          'Batch approved by administrator.'
+        );
+        setActionFeedback(
+          res.approved_count > 0
+            ? `Successfully approved ${res.approved_count} result(s).`
+            : 'No eligible unapproved results found (ensure manual grading is complete).'
+        );
+      } else {
+        const res = await evaluationService.batchPublishResults(token, quizIdFilter || undefined, true);
+        setActionFeedback(
+          res.published_count > 0
+            ? `Successfully published ${res.published_count} approved result(s) to candidates.`
+            : '0 approved unpublished results found — approve pending results first (or click Batch Approve).'
+        );
+      }
+      setPendingBatchAction(null);
+      setTimeout(() => setActionFeedback(null), 5000);
       await loadResults();
     } catch (err: any) {
-      alert(err.message || 'Batch approval failed');
-    } finally {
-      setActionSubmitting(false);
-    }
-  };
-
-  const handleBatchPublish = async () => {
-    if (!token || !quizIdFilter) {
-      alert('Please specify a Quiz filter to execute batch operations.');
-      return;
-    }
-    if (!confirm('Are you sure you want to publish all approved results to students?')) return;
-    try {
-      setActionSubmitting(true);
-      const res = await evaluationService.batchPublishResults(token, quizIdFilter, true);
-      alert(`Successfully published ${res.published_count} results.`);
-      await loadResults();
-    } catch (err: any) {
-      alert(err.message || 'Batch publication failed');
+      setActionError(err.message || `Batch ${pendingBatchAction} failed`);
+      setPendingBatchAction(null);
     } finally {
       setActionSubmitting(false);
     }
@@ -251,18 +281,20 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
           {/* Batch Actions */}
           <div className="flex items-center gap-2 self-stretch sm:self-auto">
             <button
-              onClick={handleBatchApprove}
-              disabled={actionSubmitting || !quizIdFilter}
-              title={!quizIdFilter ? 'Select a specific quiz first' : 'Batch approve completed attempts'}
+              type="button"
+              onClick={() => setPendingBatchAction('approve')}
+              disabled={actionSubmitting || loading}
+              title={quizIdFilter ? 'Batch approve completed attempts for selected quiz' : 'Batch approve completed attempts across authorized quizzes'}
               className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Batch Approve</span>
             </button>
             <button
-              onClick={handleBatchPublish}
-              disabled={actionSubmitting || !quizIdFilter}
-              title={!quizIdFilter ? 'Select a specific quiz first' : 'Batch publish approved results'}
+              type="button"
+              onClick={() => setPendingBatchAction('publish')}
+              disabled={actionSubmitting || loading}
+              title={quizIdFilter ? 'Batch publish approved results for selected quiz' : 'Batch publish approved results across authorized quizzes'}
               className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl text-xs font-semibold bg-primary-600 hover:bg-primary-500 text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shadow-lg shadow-primary-900/20"
             >
               <Send className="w-3.5 h-3.5" />
@@ -274,9 +306,26 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
 
       {/* Action Toast Feedback */}
       {actionFeedback && (
-        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{actionFeedback}</span>
+        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{actionFeedback}</span>
+          </div>
+          <button type="button" onClick={() => setActionFeedback(null)} className="text-emerald-400 hover:text-white">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-medium flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button type="button" onClick={() => setActionError(null)} className="text-rose-400 hover:text-white">
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -289,21 +338,32 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Candidate name or email..."
               className="w-full bg-slate-900 border border-surface-border rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary-500"
             />
           </div>
 
-          {/* Quiz UUID Filter */}
+          {/* Quiz Selector */}
           <div>
-            <input
-              type="text"
+            <select
               value={quizIdFilter}
-              onChange={(e) => setQuizIdFilter(e.target.value)}
-              placeholder="Filter by Quiz ID..."
-              className="w-full bg-slate-900 border border-surface-border rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary-500 font-mono"
-            />
+              onChange={(e) => {
+                setQuizIdFilter(e.target.value);
+                setPage(1);
+              }}
+              className="w-full bg-slate-900 border border-surface-border rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-primary-500"
+            >
+              <option value="">All Quizzes ({mergedQuizOptions.length})</option>
+              {mergedQuizOptions.map((q) => (
+                <option key={q.id} value={q.id}>
+                  {q.title}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Approval Filter */}
@@ -758,6 +818,79 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Batch Action Confirmation Modal */}
+      {pendingBatchAction && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-md w-full glass-card rounded-2xl border border-surface-border shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-surface-border">
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                {pendingBatchAction === 'approve' ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <span>Confirm Batch Approval</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4 text-primary-400" />
+                    <span>Confirm Batch Publication</span>
+                  </>
+                )}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setPendingBatchAction(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 text-xs text-slate-300">
+              <p>
+                Target scope:{' '}
+                <strong className="text-white">
+                  {quizIdFilter
+                    ? mergedQuizOptions.find((q) => q.id === quizIdFilter)?.title || quizIdFilter
+                    : 'All Authorized Quizzes'}
+                </strong>
+              </p>
+              <p className="text-slate-400">
+                {pendingBatchAction === 'approve'
+                  ? 'This will approve all completed evaluations that do not have pending manual grading.'
+                  : 'This will publish all approved examination results so students can view them.'}
+              </p>
+            </div>
+
+            <div className="pt-2 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingBatchAction(null)}
+                disabled={actionSubmitting}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleExecuteBatchAction}
+                disabled={actionSubmitting}
+                className={`px-4 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-40 ${
+                  pendingBatchAction === 'approve'
+                    ? 'bg-emerald-600 hover:bg-emerald-500'
+                    : 'bg-primary-600 hover:bg-primary-500'
+                }`}
+              >
+                {actionSubmitting
+                  ? 'Processing...'
+                  : pendingBatchAction === 'approve'
+                  ? 'Confirm Batch Approve'
+                  : 'Confirm Batch Publish'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

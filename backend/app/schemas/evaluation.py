@@ -389,12 +389,12 @@ class ResultPublishRequest(BaseModel):
 
 
 class BatchResultApproveRequest(BaseModel):
-    quiz_id: uuid.UUID
+    quiz_id: Optional[uuid.UUID] = None
     approval_notes: Optional[str] = None
 
 
 class BatchResultPublishRequest(BaseModel):
-    quiz_id: uuid.UUID
+    quiz_id: Optional[uuid.UUID] = None
     publish: bool = True
 
 

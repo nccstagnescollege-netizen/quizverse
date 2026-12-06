@@ -488,15 +488,15 @@ export const evaluationService = {
   },
 
   async getResultDetail(token: string, resultId: string): Promise<ResultDetail> {
-    const res = await fetch(`${API_BASE_URL}/results/${resultId}`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/results/${resultId}`, {
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to fetch result detail');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to fetch result detail'));
     return res.json();
   },
 
   async approveResult(token: string, resultId: string, approvalNotes?: string): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/results/${resultId}/approve`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/results/${resultId}/approve`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -504,25 +504,25 @@ export const evaluationService = {
       },
       body: JSON.stringify({ approval_notes: approvalNotes || null }),
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to approve result');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to approve result'));
     return res.json();
   },
 
-  async batchApproveResults(token: string, quizId: string, approvalNotes?: string): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/results/batch-approve`, {
+  async batchApproveResults(token: string, quizId?: string, approvalNotes?: string): Promise<any> {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/results/batch-approve`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ quiz_id: quizId, approval_notes: approvalNotes || null }),
+      body: JSON.stringify({ quiz_id: quizId || null, approval_notes: approvalNotes || null }),
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to batch approve results');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to batch approve results'));
     return res.json();
   },
 
   async publishResult(token: string, resultId: string, publish: boolean = true): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/results/${resultId}/publish`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/results/${resultId}/publish`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -530,25 +530,25 @@ export const evaluationService = {
       },
       body: JSON.stringify({ publish }),
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to publish result');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to publish result'));
     return res.json();
   },
 
-  async batchPublishResults(token: string, quizId: string, publish: boolean = true): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/results/batch-publish`, {
+  async batchPublishResults(token: string, quizId?: string, publish: boolean = true): Promise<any> {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/results/batch-publish`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ quiz_id: quizId, publish }),
+      body: JSON.stringify({ quiz_id: quizId || null, publish }),
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to batch publish results');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to batch publish results'));
     return res.json();
   },
 
   async overrideResult(token: string, resultId: string, newScore: number, reason: string): Promise<any> {
-    const res = await fetch(`${API_BASE_URL}/results/${resultId}/override`, {
+    const res = await fetchWithTimeout(`${API_BASE_URL}/results/${resultId}/override`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -556,7 +556,7 @@ export const evaluationService = {
       },
       body: JSON.stringify({ new_score: newScore, reason }),
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Failed to override result score');
+    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to override result score'));
     return res.json();
   },
 
