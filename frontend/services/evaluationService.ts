@@ -2,7 +2,17 @@
  * Phase 15: Automatic Evaluation, Manual Grading & Results Management Service
  */
 
+import { cachedAdminFetchJson, invalidateAdminCache } from '../lib/adminFetchCache';
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+
+function invalidateEvaluationCaches(): void {
+  invalidateAdminCache('/results');
+  invalidateAdminCache('/grading/rubrics');
+  invalidateAdminCache('/evaluations');
+  invalidateAdminCache('/dashboard');
+  invalidateAdminCache('/analytics');
+}
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 20000): Promise<Response> {
   const controller = new AbortController();
@@ -310,7 +320,9 @@ export const evaluationService = {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) throw new Error((await res.json()).detail || 'Failed to start evaluation');
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   async retryEvaluation(token: string, attemptId: string): Promise<EvaluationJobStatus> {
@@ -319,7 +331,9 @@ export const evaluationService = {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (!res.ok) throw new Error((await res.json()).detail || 'Failed to retry evaluation');
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   async listManualTasks(token: string, quizId?: string): Promise<EvaluationTaskItem[]> {
@@ -361,7 +375,9 @@ export const evaluationService = {
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to save evaluation marks'));
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   // 3. Rubrics
@@ -371,11 +387,11 @@ export const evaluationService = {
     if (search) params.append('search', search);
     const qs = params.toString() ? `?${params.toString()}` : '';
 
-    const res = await fetchWithTimeout(`${API_BASE_URL}/grading/rubrics${qs}`, {
+    return cachedAdminFetchJson<GradingRubric[]>(`${API_BASE_URL}/grading/rubrics${qs}`, {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 180_000,
+      errorMessage: 'Failed to list rubrics',
     });
-    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to list rubrics'));
-    return res.json();
   },
 
   async createRubric(token: string, payload: any): Promise<GradingRubric> {
@@ -388,7 +404,9 @@ export const evaluationService = {
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to create rubric'));
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   async updateRubric(token: string, rubricId: string, payload: any): Promise<GradingRubric> {
@@ -401,7 +419,9 @@ export const evaluationService = {
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to update rubric'));
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   // 4. Assignments
@@ -422,7 +442,9 @@ export const evaluationService = {
       body: JSON.stringify(payload),
     });
     if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to assign evaluator'));
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   // 5. Moderation
@@ -454,7 +476,9 @@ export const evaluationService = {
       }),
     });
     if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to process moderation action'));
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   // 6. Results
@@ -480,19 +504,19 @@ export const evaluationService = {
     if (params?.limit) qp.append('limit', String(params.limit));
     const qs = qp.toString() ? `?${qp.toString()}` : '';
 
-    const res = await fetchWithTimeout(`${API_BASE_URL}/results${qs}`, {
+    return cachedAdminFetchJson<ResultListResponse>(`${API_BASE_URL}/results${qs}`, {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 60_000,
+      errorMessage: 'Failed to list results',
     });
-    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to list results'));
-    return res.json();
   },
 
   async getResultDetail(token: string, resultId: string): Promise<ResultDetail> {
-    const res = await fetchWithTimeout(`${API_BASE_URL}/results/${resultId}`, {
+    return cachedAdminFetchJson<ResultDetail>(`${API_BASE_URL}/results/${resultId}`, {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 60_000,
+      errorMessage: 'Failed to fetch result detail',
     });
-    if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to fetch result detail'));
-    return res.json();
   },
 
   async approveResult(token: string, resultId: string, approvalNotes?: string): Promise<any> {
@@ -505,7 +529,9 @@ export const evaluationService = {
       body: JSON.stringify({ approval_notes: approvalNotes || null }),
     });
     if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to approve result'));
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   async batchApproveResults(token: string, quizId?: string, approvalNotes?: string): Promise<any> {
@@ -518,7 +544,9 @@ export const evaluationService = {
       body: JSON.stringify({ quiz_id: quizId || null, approval_notes: approvalNotes || null }),
     });
     if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to batch approve results'));
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   async publishResult(token: string, resultId: string, publish: boolean = true): Promise<any> {
@@ -531,7 +559,9 @@ export const evaluationService = {
       body: JSON.stringify({ publish }),
     });
     if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to publish result'));
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   async batchPublishResults(token: string, quizId?: string, publish: boolean = true): Promise<any> {
@@ -544,7 +574,9 @@ export const evaluationService = {
       body: JSON.stringify({ quiz_id: quizId || null, publish }),
     });
     if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to batch publish results'));
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   async overrideResult(token: string, resultId: string, newScore: number, reason: string): Promise<any> {
@@ -557,7 +589,9 @@ export const evaluationService = {
       body: JSON.stringify({ new_score: newScore, reason }),
     });
     if (!res.ok) throw new Error(await parseErrorMessage(res, 'Failed to override result score'));
-    return res.json();
+    const data = await res.json();
+    invalidateEvaluationCaches();
+    return data;
   },
 
   async getStudentResult(attemptId: string): Promise<StudentResultResponse> {

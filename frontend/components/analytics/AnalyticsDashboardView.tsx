@@ -61,6 +61,8 @@ import {
   QuestionEffectivenessResponse,
   FilterOptionsResponse,
 } from '@/services/analyticsService';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { invalidateAdminCache } from '@/lib/adminFetchCache';
 
 const PIE_COLORS = ['#10b981', '#f43f5e', '#06b6d4', '#f59e0b', '#8b5cf6', '#ec4899'];
 const SCORE_COLORS = ['#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16', '#22c55e', '#10b981', '#06b6d4', '#3b82f6', '#8b5cf6'];
@@ -120,6 +122,8 @@ export function AnalyticsDashboardView() {
     return filters;
   }, [datePreset, selectedQuiz, selectedProgramme, selectedSubject, selectedYear]);
 
+  const debouncedFilters = useDebouncedValue(currentFilters, 350);
+
   // Load filter dropdown options once
   useEffect(() => {
     if (!token) return;
@@ -138,55 +142,55 @@ export function AnalyticsDashboardView() {
 
       // Always load Overview for top stats
       const [ovData] = await Promise.all([
-        analyticsService.getOverview(token, currentFilters),
+        analyticsService.getOverview(token, debouncedFilters),
       ]);
       setOverview(ovData);
 
       // Load specific tab dataset
       if (activeTab === 'overview') {
         const [pData, pfData, trData] = await Promise.all([
-          analyticsService.getPerformance(token, currentFilters),
-          analyticsService.getPassFail(token, currentFilters),
-          analyticsService.getExaminationTrends(token, currentFilters, 'day'),
+          analyticsService.getPerformance(token, debouncedFilters),
+          analyticsService.getPassFail(token, debouncedFilters),
+          analyticsService.getExaminationTrends(token, debouncedFilters, 'day'),
         ]);
         setPerformance(pData);
         setPassFail(pfData);
         setTrends(trData);
       } else if (activeTab === 'examinations') {
         const [eData, trData] = await Promise.all([
-          analyticsService.getExaminationStats(token, currentFilters),
-          analyticsService.getExaminationTrends(token, currentFilters, 'day'),
+          analyticsService.getExaminationStats(token, debouncedFilters),
+          analyticsService.getExaminationTrends(token, debouncedFilters, 'day'),
         ]);
         setExamStats(eData);
         setTrends(trData);
       } else if (activeTab === 'participation') {
-        const pData = await analyticsService.getParticipation(token, currentFilters);
+        const pData = await analyticsService.getParticipation(token, debouncedFilters);
         setParticipation(pData);
       } else if (activeTab === 'performance') {
         const [perfData, acData] = await Promise.all([
-          analyticsService.getPerformance(token, currentFilters),
-          analyticsService.getAcademicPerformance(token, currentFilters),
+          analyticsService.getPerformance(token, debouncedFilters),
+          analyticsService.getAcademicPerformance(token, debouncedFilters),
         ]);
         setPerformance(perfData);
         setAcademic(acData);
       } else if (activeTab === 'pass-fail') {
-        const pfData = await analyticsService.getPassFail(token, currentFilters);
+        const pfData = await analyticsService.getPassFail(token, debouncedFilters);
         setPassFail(pfData);
       } else if (activeTab === 'distribution') {
-        const dData = await analyticsService.getScoreDistribution(token, currentFilters);
+        const dData = await analyticsService.getScoreDistribution(token, debouncedFilters);
         setDistribution(dData);
       } else if (activeTab === 'evaluations') {
-        const evData = await analyticsService.getEvaluations(token, currentFilters);
+        const evData = await analyticsService.getEvaluations(token, debouncedFilters);
         setEvaluations(evData);
       } else if (activeTab === 'question-bank') {
         const [qbData, effData] = await Promise.all([
-          analyticsService.getQuestionBankAnalytics(token, currentFilters),
-          analyticsService.getQuestionEffectiveness(token, currentFilters),
+          analyticsService.getQuestionBankAnalytics(token, debouncedFilters),
+          analyticsService.getQuestionEffectiveness(token, debouncedFilters),
         ]);
         setQuestionBank(qbData);
         setEffectiveness(effData);
       } else if (activeTab === 'trends') {
-        const trData = await analyticsService.getExaminationTrends(token, currentFilters, 'day');
+        const trData = await analyticsService.getExaminationTrends(token, debouncedFilters, 'day');
         setTrends(trData);
       }
     } catch (err: any) {
@@ -195,7 +199,7 @@ export function AnalyticsDashboardView() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [token, activeTab, currentFilters]);
+  }, [token, activeTab, debouncedFilters]);
 
   useEffect(() => {
     loadTabContent();
@@ -254,7 +258,10 @@ export function AnalyticsDashboardView() {
             <span>Reporting Center</span>
           </Link>
           <button
-            onClick={() => loadTabContent(true)}
+            onClick={() => {
+              invalidateAdminCache('/analytics');
+              loadTabContent(true);
+            }}
             disabled={refreshing || loading}
             className="px-3.5 py-2 rounded-xl text-xs font-medium bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 border border-slate-700/60 flex items-center gap-2 transition-colors disabled:opacity-50"
             title="Refresh database aggregations"

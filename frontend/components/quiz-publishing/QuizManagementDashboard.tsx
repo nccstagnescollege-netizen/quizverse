@@ -30,6 +30,8 @@ import {
   QuizValidationReport,
   QuizPublishingHistoryItem,
 } from '@/services/quizPublishingService';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { invalidateAdminCache } from '@/lib/adminFetchCache';
 import {
   ValidationReportModal,
   PublishModal,
@@ -53,6 +55,10 @@ export function QuizManagementDashboard({ basePath, token }: QuizManagementDashb
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedMode, setSelectedMode] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const debouncedFilters = useDebouncedValue(
+    { status: selectedStatus, mode: selectedMode, search: searchQuery },
+    350
+  );
 
   // Modals state
   const [activeQuiz, setActiveQuiz] = useState<QuizManagementItem | null>(null);
@@ -71,9 +77,9 @@ export function QuizManagementDashboard({ basePath, token }: QuizManagementDashb
     setError(null);
     try {
       const data = await quizPublishingService.getQuizzesForManagement(token, {
-        status: selectedStatus,
-        creation_mode: selectedMode,
-        search: searchQuery || undefined,
+        status: debouncedFilters.status,
+        creation_mode: debouncedFilters.mode,
+        search: debouncedFilters.search.trim() || undefined,
       });
       const list = Array.isArray(data) ? data : (data as any)?.items || [];
       setQuizzes(list);
@@ -82,7 +88,7 @@ export function QuizManagementDashboard({ basePath, token }: QuizManagementDashb
     } finally {
       setLoading(false);
     }
-  }, [token, selectedStatus, selectedMode, searchQuery]);
+  }, [token, debouncedFilters.status, debouncedFilters.mode, debouncedFilters.search]);
 
   useEffect(() => {
     fetchQuizzes();
@@ -254,7 +260,10 @@ export function QuizManagementDashboard({ basePath, token }: QuizManagementDashb
             </select>
 
             <button
-              onClick={fetchQuizzes}
+              onClick={() => {
+                invalidateAdminCache('/quizzes');
+                fetchQuizzes();
+              }}
               title="Refresh list"
               className="p-2 rounded-xl bg-surface-elevated border border-surface-border text-slate-300 hover:text-white"
             >

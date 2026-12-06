@@ -248,7 +248,7 @@ export const quizPublishingService = {
 
     const data = await cachedAdminFetchJson<any>(url.toString(), {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 45_000,
+      ttlMs: 120_000,
       errorMessage: 'Failed to load quizzes for management',
     });
     return Array.isArray(data) ? data : (data.items || []);
@@ -257,7 +257,7 @@ export const quizPublishingService = {
   getConfiguration(token: string, quizId: string): Promise<QuizConfiguration> {
     return cachedAdminFetchJson<QuizConfiguration>(`${API_BASE_URL}/quizzes/${quizId}/configuration`, {
       headers: { Authorization: `Bearer ${token}` },
-      ttlMs: 90_000,
+      ttlMs: 180_000,
       errorMessage: 'Failed to load quiz configuration',
     });
   },

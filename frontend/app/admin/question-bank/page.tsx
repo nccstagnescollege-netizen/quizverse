@@ -45,6 +45,8 @@ import { QuestionPreviewModal } from '@/components/question-bank/QuestionPreview
 import { QuestionReviewModal } from '@/components/question-bank/QuestionReviewModal';
 import { BulkQuestionReviewModal } from '@/components/question-bank/BulkQuestionReviewModal';
 import { QuestionVersionHistoryModal } from '@/components/question-bank/QuestionVersionHistoryModal';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { invalidateAdminCache } from '@/lib/adminFetchCache';
 
 export default function UserAdminQuestionBankPage() {
   const { user, token, isAuthenticated, hasPermission, isLoading: authLoading } = useAuth();
@@ -69,19 +71,19 @@ export default function UserAdminQuestionBankPage() {
 
   // Filters State
   const [searchInput, setSearchInput] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedDifficulty, setSelectedDifficulty] = useState<string>('all');
   const [selectedType, setSelectedType] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
-
-  // Debounce search input for fluid typing
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(searchInput);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchInput]);
+  const debouncedFilters = useDebouncedValue(
+    {
+      search: searchInput,
+      status: selectedStatus,
+      difficulty: selectedDifficulty,
+      type: selectedType,
+    },
+    350
+  );
 
   // Auto-dismiss toast
   useEffect(() => {
@@ -133,10 +135,10 @@ export default function UserAdminQuestionBankPage() {
       setError(null);
       try {
         const filterParams: QuestionFilterParams = {};
-        if (debouncedSearch.trim()) filterParams.search = debouncedSearch.trim();
-        if (selectedStatus !== 'all') filterParams.status = selectedStatus;
-        if (selectedDifficulty !== 'all') filterParams.difficulty = selectedDifficulty;
-        if (selectedType !== 'all') filterParams.question_type = selectedType;
+        if (debouncedFilters.search.trim()) filterParams.search = debouncedFilters.search.trim();
+        if (debouncedFilters.status !== 'all') filterParams.status = debouncedFilters.status;
+        if (debouncedFilters.difficulty !== 'all') filterParams.difficulty = debouncedFilters.difficulty;
+        if (debouncedFilters.type !== 'all') filterParams.question_type = debouncedFilters.type;
 
         const [qList, sData] = await Promise.all([
           questionBankService.getQuestions(filterParams, token),
@@ -152,7 +154,7 @@ export default function UserAdminQuestionBankPage() {
         setIsSyncing(false);
       }
     },
-    [token, debouncedSearch, selectedStatus, selectedDifficulty, selectedType]
+    [token, debouncedFilters.search, debouncedFilters.status, debouncedFilters.difficulty, debouncedFilters.type]
   );
 
   useEffect(() => {
@@ -467,7 +469,10 @@ export default function UserAdminQuestionBankPage() {
             <History className="w-3.5 h-3.5 text-purple-400" />
           </Link>
           <button
-            onClick={() => fetchData(false)}
+            onClick={() => {
+              invalidateAdminCache('/questions');
+              fetchData(false);
+            }}
             disabled={isSyncing}
             className="p-2 rounded-xl bg-surface-elevated border border-surface-border text-slate-300 hover:text-white transition-colors disabled:opacity-60"
             title="Refresh Questions Asynchronously"

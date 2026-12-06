@@ -31,6 +31,7 @@ import {
   InvitationItem,
   InvitationListResponse,
 } from '@/services/invitationService';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { QRCodeModal } from '@/components/invitation/QRCodeModal';
 import { UsageHistoryModal } from '@/components/invitation/UsageHistoryModal';
 
@@ -50,6 +51,10 @@ export function InvitationDashboard({ basePath }: InvitationDashboardProps) {
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
+  const debouncedFilters = useDebouncedValue(
+    { status: statusFilter, type: typeFilter, search: searchQuery },
+    350
+  );
 
   // Active Modals state
   const [activeQRInvitation, setActiveQRInvitation] = useState<InvitationItem | null>(null);
@@ -61,7 +66,7 @@ export function InvitationDashboard({ basePath }: InvitationDashboardProps) {
     if (token) {
       loadInvitations();
     }
-  }, [token, statusFilter, typeFilter, searchQuery, page]);
+  }, [token, debouncedFilters.status, debouncedFilters.type, debouncedFilters.search, page]);
 
   const loadInvitations = async () => {
     if (!token) return;
@@ -69,9 +74,9 @@ export function InvitationDashboard({ basePath }: InvitationDashboardProps) {
     setError(null);
     try {
       const res = await invitationService.listInvitations(token, {
-        status: statusFilter !== 'all' ? statusFilter : undefined,
-        type: typeFilter !== 'all' ? typeFilter : undefined,
-        search: searchQuery.trim() || undefined,
+        status: debouncedFilters.status !== 'all' ? debouncedFilters.status : undefined,
+        type: debouncedFilters.type !== 'all' ? debouncedFilters.type : undefined,
+        search: debouncedFilters.search.trim() || undefined,
         page,
         limit: 25,
       });

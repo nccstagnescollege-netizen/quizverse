@@ -26,6 +26,7 @@ import {
   ParticipantListResponse,
   InvitationItem,
 } from '@/services/invitationService';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 
 interface ParticipantManagementProps {
   invitationId: string;
@@ -48,6 +49,7 @@ export function ParticipantManagement({ invitationId, basePath }: ParticipantMan
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
+  const debouncedFilters = useDebouncedValue({ status: statusFilter, search: searchQuery }, 350);
   const [selectedSubmission, setSelectedSubmission] = useState<ParticipantItem | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export function ParticipantManagement({ invitationId, basePath }: ParticipantMan
     if (token && invitationId) {
       loadData();
     }
-  }, [token, invitationId, statusFilter, searchQuery, page]);
+  }, [token, invitationId, debouncedFilters.status, debouncedFilters.search, page]);
 
   const loadData = async () => {
     if (!token) return;
@@ -67,8 +69,8 @@ export function ParticipantManagement({ invitationId, basePath }: ParticipantMan
       const [inv, partRes] = await Promise.all([
         invitationService.getInvitation(token, invitationId).catch(() => null),
         invitationService.getInvitationParticipants(token, invitationId, {
-          status: statusFilter !== 'all' ? statusFilter : undefined,
-          search: searchQuery.trim() || undefined,
+          status: debouncedFilters.status !== 'all' ? debouncedFilters.status : undefined,
+          search: debouncedFilters.search.trim() || undefined,
           page,
           limit: 30,
         }),

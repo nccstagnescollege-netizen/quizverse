@@ -3,7 +3,14 @@
  * Interfaces with FastAPI endpoints at /api/v1/security-center/*
  */
 
+import { cachedAdminFetchJson, invalidateAdminCache } from '../lib/adminFetchCache';
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+
+function invalidateSecurityCaches(): void {
+  invalidateAdminCache('/security-center');
+  invalidateAdminCache('/quizzes');
+}
 
 export interface SecurityOverviewStats {
   active_examinations_count: number;
@@ -195,13 +202,11 @@ class SecurityCenterService {
   }
 
   async listPolicyTemplates(token: string): Promise<SecurityPolicyTemplate[]> {
-    const res = await fetch(`${API_BASE_URL}/security-center/policies`, {
+    return cachedAdminFetchJson<SecurityPolicyTemplate[]>(`${API_BASE_URL}/security-center/policies`, {
       headers: this.getHeaders(token),
+      ttlMs: 300_000,
+      errorMessage: 'Failed to fetch policy templates',
     });
-    if (!res.ok) {
-      throw new Error(await this.extractError(res, 'Failed to fetch policy templates'));
-    }
-    return res.json();
   }
 
   async createCustomTemplate(
@@ -223,7 +228,9 @@ class SecurityCenterService {
     if (!res.ok) {
       throw new Error(await this.extractError(res, 'Failed to create security template'));
     }
-    return res.json();
+    const data = await res.json();
+    invalidateSecurityCaches();
+    return data;
   }
 
   async validatePolicy(
@@ -267,17 +274,20 @@ class SecurityCenterService {
     if (!res.ok) {
       throw new Error(await this.extractError(res, 'Failed to assign policy to quiz'));
     }
-    return res.json();
+    const data = await res.json();
+    invalidateSecurityCaches();
+    return data;
   }
 
   async getCapabilityMatrix(token: string): Promise<DeviceCapabilityMatrixResponse> {
-    const res = await fetch(`${API_BASE_URL}/security-center/device-capabilities`, {
-      headers: this.getHeaders(token),
-    });
-    if (!res.ok) {
-      throw new Error(await this.extractError(res, 'Failed to fetch device capability matrix'));
-    }
-    return res.json();
+    return cachedAdminFetchJson<DeviceCapabilityMatrixResponse>(
+      `${API_BASE_URL}/security-center/device-capabilities`,
+      {
+        headers: this.getHeaders(token),
+        ttlMs: 300_000,
+        errorMessage: 'Failed to fetch device capability matrix',
+      }
+    );
   }
 
   async checkDeviceCompatibility(
@@ -353,13 +363,11 @@ class SecurityCenterService {
   }
 
   async getPrivacyPolicies(token: string): Promise<PrivacyRetentionPolicy[]> {
-    const res = await fetch(`${API_BASE_URL}/security-center/privacy`, {
+    return cachedAdminFetchJson<PrivacyRetentionPolicy[]>(`${API_BASE_URL}/security-center/privacy`, {
       headers: this.getHeaders(token),
+      ttlMs: 300_000,
+      errorMessage: 'Failed to fetch privacy retention policies',
     });
-    if (!res.ok) {
-      throw new Error(await this.extractError(res, 'Failed to fetch privacy retention policies'));
-    }
-    return res.json();
   }
 
   async updatePrivacyRetention(
@@ -386,7 +394,9 @@ class SecurityCenterService {
     if (!res.ok) {
       throw new Error(await this.extractError(res, 'Failed to update privacy retention'));
     }
-    return res.json();
+    const data = await res.json();
+    invalidateSecurityCaches();
+    return data;
   }
 
   async getAuditLogs(

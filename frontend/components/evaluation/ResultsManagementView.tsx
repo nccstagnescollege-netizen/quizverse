@@ -103,7 +103,7 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(search.trim());
-    }, 250);
+    }, 350);
     return () => clearTimeout(timer);
   }, [search]);
 

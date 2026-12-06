@@ -2,7 +2,17 @@
  * Phase 11: Invitation Links, QR Codes & Student Registration Service
  */
 
+import { cachedAdminFetchJson, invalidateAdminCache } from '../lib/adminFetchCache';
+
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+
+function invalidateInvitationCaches(includeDashboard = false): void {
+  invalidateAdminCache('/invitations');
+  invalidateAdminCache('/quizzes');
+  if (includeDashboard) {
+    invalidateAdminCache('/dashboard');
+  }
+}
 
 export interface RegistrationFormFieldConfig {
   field_name: string;
@@ -223,14 +233,11 @@ export interface PublicRegistrationReceipt {
 
 export const invitationService = {
   async getEligibleQuizzes(token: string): Promise<EligibleQuizItem[]> {
-    const res = await fetch(`${API_BASE_URL}/invitations/eligible-quizzes`, {
+    return cachedAdminFetchJson<EligibleQuizItem[]>(`${API_BASE_URL}/invitations/eligible-quizzes`, {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 120_000,
+      errorMessage: 'Failed to load eligible quizzes',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load eligible quizzes');
-    }
-    return res.json();
   },
 
   async createInvitation(token: string, payload: InvitationCreatePayload): Promise<InvitationItem> {
@@ -250,7 +257,9 @@ export const invitationService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error?.message || err.detail || 'Failed to generate invitation link');
     }
-    return res.json();
+    const data = await res.json();
+    invalidateInvitationCaches(true);
+    return data;
   },
 
   async listInvitations(
@@ -272,25 +281,19 @@ export const invitationService = {
     if (params?.page) url.searchParams.set('page', String(params.page));
     if (params?.limit) url.searchParams.set('limit', String(params.limit));
 
-    const res = await fetch(url.toString(), {
+    return cachedAdminFetchJson<InvitationListResponse>(url.toString(), {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 120_000,
+      errorMessage: 'Failed to load invitations',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load invitations');
-    }
-    return res.json();
   },
 
   async getInvitation(token: string, invitationId: string): Promise<InvitationItem> {
-    const res = await fetch(`${API_BASE_URL}/invitations/${invitationId}`, {
+    return cachedAdminFetchJson<InvitationItem>(`${API_BASE_URL}/invitations/${invitationId}`, {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 120_000,
+      errorMessage: 'Failed to load invitation detail',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load invitation detail');
-    }
-    return res.json();
   },
 
   async updateInvitation(token: string, invitationId: string, payload: InvitationUpdatePayload): Promise<InvitationItem> {
@@ -306,7 +309,9 @@ export const invitationService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error?.message || err.detail || 'Failed to update invitation');
     }
-    return res.json();
+    const data = await res.json();
+    invalidateInvitationCaches();
+    return data;
   },
 
   async revokeInvitation(token: string, invitationId: string): Promise<{ success: boolean; message: string }> {
@@ -318,7 +323,9 @@ export const invitationService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error?.message || err.detail || 'Failed to revoke invitation');
     }
-    return res.json();
+    const data = await res.json();
+    invalidateInvitationCaches();
+    return data;
   },
 
   async getInvitationUsage(token: string, invitationId: string): Promise<InvitationUsageResponse> {
@@ -343,14 +350,11 @@ export const invitationService = {
     if (params?.page) url.searchParams.set('page', String(params.page));
     if (params?.limit) url.searchParams.set('limit', String(params.limit));
 
-    const res = await fetch(url.toString(), {
+    return cachedAdminFetchJson<ParticipantListResponse>(url.toString(), {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 15_000,
+      errorMessage: 'Failed to load participants',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load participants');
-    }
-    return res.json();
   },
 
   async exportInvitationParticipantsCSV(token: string, invitationId: string): Promise<Blob> {
@@ -364,14 +368,14 @@ export const invitationService = {
   },
 
   async getQuizRegistrationForm(token: string, quizId: string): Promise<RegistrationFormResponse> {
-    const res = await fetch(`${API_BASE_URL}/invitations/quizzes/${quizId}/registration-form`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load registration form');
-    }
-    return res.json();
+    return cachedAdminFetchJson<RegistrationFormResponse>(
+      `${API_BASE_URL}/invitations/quizzes/${quizId}/registration-form`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        ttlMs: 180_000,
+        errorMessage: 'Failed to load registration form',
+      }
+    );
   },
 
   async saveQuizRegistrationForm(
@@ -397,7 +401,9 @@ export const invitationService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error?.message || err.detail || 'Failed to save registration form');
     }
-    return res.json();
+    const data = await res.json();
+    invalidateInvitationCaches();
+    return data;
   },
 
   async listAllParticipants(
@@ -411,14 +417,11 @@ export const invitationService = {
     if (params?.page) url.searchParams.set('page', String(params.page));
     if (params?.limit) url.searchParams.set('limit', String(params.limit));
 
-    const res = await fetch(url.toString(), {
+    return cachedAdminFetchJson<ParticipantListResponse>(url.toString(), {
       headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 15_000,
+      errorMessage: 'Failed to load participants',
     });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error?.message || err.detail || 'Failed to load participants');
-    }
-    return res.json();
   },
 
   async updateParticipantStatus(
@@ -438,7 +441,9 @@ export const invitationService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error?.message || err.detail || 'Failed to update participant status');
     }
-    return res.json();
+    const data = await res.json();
+    invalidateInvitationCaches(true);
+    return data;
   },
 
   async batchUpdateParticipantStatus(
@@ -457,7 +462,9 @@ export const invitationService = {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error?.message || err.detail || 'Failed to batch update participant status');
     }
-    return res.json();
+    const data = await res.json();
+    invalidateInvitationCaches(true);
+    return data;
   },
 
   // -------------------------------------------------------------
