@@ -387,28 +387,29 @@ export function BrowserCompatibilityCheck({
   };
 
   return (
-    <div className="glass-card rounded-2xl border border-surface-border p-5 space-y-4">
+    <div className="glass-card rounded-2xl border border-surface-border p-4 sm:p-5 space-y-4">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-surface-border pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-400 flex items-center justify-center">
+        <div className="flex items-start sm:items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-500 dark:text-purple-400 flex items-center justify-center shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
-          <div>
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-foreground flex items-center flex-wrap gap-2">
               <span>Pre-Flight Browser Security &amp; Compatibility Check</span>
-              {isRunning && <RefreshCw className="w-3.5 h-3.5 animate-spin text-purple-400" />}
+              {isRunning && <RefreshCw className="w-3.5 h-3.5 animate-spin text-purple-500 shrink-0" />}
             </h2>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-muted-foreground">
               Verifying 12 browser lockdown capabilities and runtime prerequisites
             </p>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={runAllChecks}
           disabled={isRunning}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-highlight hover:bg-surface-border text-xs text-slate-300 font-medium transition-colors disabled:opacity-50"
+          className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg bg-surface-elevated hover:bg-surface-panel border border-surface-border text-xs text-foreground font-medium transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isRunning ? 'animate-spin' : ''}`} />
           <span>Re-verify System</span>
@@ -416,11 +417,11 @@ export function BrowserCompatibilityCheck({
       </div>
 
       {/* Honest Limitation Advisory */}
-      <div className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 text-[11px] text-slate-300 flex items-start gap-2.5">
-        <Info className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <span className="font-semibold text-white">Browser Security Disclosure:</span>
-          <p className="text-slate-400 leading-relaxed">
+      <div className="p-3.5 rounded-xl bg-surface-elevated/80 border border-surface-border text-[11px] text-muted-foreground flex items-start gap-2.5">
+        <Info className="w-4 h-4 text-purple-500 dark:text-purple-400 shrink-0 mt-0.5" />
+        <div className="space-y-1 min-w-0">
+          <span className="font-semibold text-foreground">Browser Security Disclosure:</span>
+          <p className="text-muted-foreground leading-relaxed">
             Standard web browsers cannot prevent operating-system screenshots, screen recording, phone calls, notification shade access, or secondary device usage. This lockdown enforces browser-level deterrence, focus monitoring, and live invigilator telemetry.
           </p>
         </div>
@@ -429,28 +430,28 @@ export function BrowserCompatibilityCheck({
       {/* Overall Status Banner */}
       {overallStatus !== 'IDLE' && (
         <div
-          className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 ${
+          className={`p-3.5 rounded-xl border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2.5 sm:gap-3 ${
             overallStatus === 'PASSED'
-              ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-200'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-200'
               : overallStatus === 'WARNING'
-              ? 'bg-amber-950/40 border-amber-500/30 text-amber-200'
-              : 'bg-rose-950/40 border-rose-500/30 text-rose-200'
+              ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-200'
+              : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-200'
           }`}
         >
-          <div className="flex items-center gap-2.5">
-            {overallStatus === 'PASSED' && <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />}
-            {overallStatus === 'WARNING' && <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />}
+          <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+            {overallStatus === 'PASSED' && <CheckCircle2 className="w-5 h-5 text-emerald-500 dark:text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />}
+            {overallStatus === 'WARNING' && <AlertTriangle className="w-5 h-5 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5 sm:mt-0" />}
             {(overallStatus === 'ACTION_REQUIRED' || overallStatus === 'UNSUPPORTED') && (
-              <XCircle className="w-5 h-5 text-rose-400 shrink-0" />
+              <XCircle className="w-5 h-5 text-rose-500 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
             )}
-            <div>
+            <div className="min-w-0">
               <span className="text-xs font-bold block">
                 {overallStatus === 'PASSED' && 'Environment Verification: Ready to Proceed'}
                 {overallStatus === 'WARNING' && 'Environment Verification: Passed with Non-Blocking Warnings'}
                 {(overallStatus === 'ACTION_REQUIRED' || overallStatus === 'UNSUPPORTED') &&
                   'Action Required: Critical Prerequisites Unmet'}
               </span>
-              <span className="text-[11px] opacity-80 block">
+              <span className="text-[11px] opacity-85 block break-words">
                 {report?.message ||
                   (overallStatus === 'PASSED'
                     ? 'All 12 browser compatibility checks passed successfully.'
@@ -459,7 +460,7 @@ export function BrowserCompatibilityCheck({
             </div>
           </div>
 
-          <span className="font-mono text-[11px] uppercase px-2.5 py-1 rounded-md bg-black/30 border border-white/10 font-bold">
+          <span className="font-mono text-[10px] sm:text-[11px] uppercase px-2.5 py-1 rounded-md bg-surface-base/60 border border-surface-border font-bold shrink-0">
             {overallStatus}
           </span>
         </div>
@@ -470,14 +471,14 @@ export function BrowserCompatibilityCheck({
         {checks.map((c) => (
           <div
             key={c.key}
-            className="p-3 rounded-xl bg-surface-base border border-surface-border/80 flex items-start justify-between gap-3 hover:border-surface-border transition-colors text-xs"
+            className="p-3 rounded-xl bg-surface-elevated/70 border border-surface-border/80 flex items-start justify-between gap-2.5 hover:border-surface-border transition-colors text-xs"
           >
-            <div className="flex items-start gap-2.5 min-w-0">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
               <div className="mt-0.5 shrink-0">{getCheckIcon(c.key)}</div>
               <div className="space-y-0.5 min-w-0">
-                <div className="font-medium text-white truncate">{c.title}</div>
-                {c.details && <div className="text-[11px] text-slate-400 font-mono truncate">{c.details}</div>}
-                {c.message && <div className="text-[10px] text-slate-400 leading-tight">{c.message}</div>}
+                <div className="font-medium text-foreground break-words">{c.title}</div>
+                {c.details && <div className="text-[11px] text-muted-foreground font-mono break-all">{c.details}</div>}
+                {c.message && <div className="text-[10px] text-muted-foreground leading-tight">{c.message}</div>}
               </div>
             </div>
 

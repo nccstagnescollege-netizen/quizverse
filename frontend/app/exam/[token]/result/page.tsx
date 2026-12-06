@@ -219,9 +219,16 @@ function ExamResultContent() {
   const pctFormatted = typeof result.percentage === 'number' ? result.percentage.toFixed(2) : String(result.percentage ?? '0.00');
 
   return (
-    <div className="min-h-screen bg-surface-base text-foreground py-12 px-4 flex flex-col items-center justify-center relative">
-      {/* Top right theme toggle */}
-      <div className="absolute top-4 right-4 z-20">
+    <div className="min-h-screen bg-surface-base text-foreground py-6 sm:py-10 px-3.5 sm:px-6 flex flex-col items-center justify-start sm:justify-center relative overflow-x-hidden">
+      {/* Top utility bar (avoids floating over content on small mobile viewports) */}
+      <div className="w-full max-w-xl flex items-center justify-between gap-3 mb-4 z-20">
+        <Link
+          href="/exam"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-elevated hover:bg-surface-panel border border-surface-border text-xs font-medium text-foreground transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Exam Portal</span>
+        </Link>
         <ThemeToggle size="sm" showDropdown />
       </div>
 
@@ -230,7 +237,7 @@ function ExamResultContent() {
         watermarkText={`QUIZVERSE | ${result.student_name || 'CANDIDATE'} | ${result.quiz_title}`}
         className="max-w-xl w-full"
       >
-        <div className="w-full glass-card rounded-3xl border border-surface-border p-6 sm:p-8 space-y-6 shadow-2xl relative overflow-hidden">
+        <div className="w-full glass-card rounded-2xl sm:rounded-3xl border border-surface-border p-5 sm:p-8 space-y-5 sm:space-y-6 shadow-2xl relative overflow-hidden">
           {/* Accent top gradient strip */}
           <div
             className={`absolute top-0 left-0 right-0 h-2 bg-gradient-to-r ${result.is_released
@@ -244,7 +251,7 @@ function ExamResultContent() {
           {/* Status Icon */}
           <div className="flex items-center justify-center pt-2">
             <div
-              className={`w-16 h-16 rounded-2xl flex items-center justify-center border ${result.is_released
+              className={`w-14 h-14 sm:w-16 sm:h-16 rounded-2xl flex items-center justify-center border ${result.is_released
                 ? result.is_passed
                   ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
                   : 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400'
@@ -253,12 +260,12 @@ function ExamResultContent() {
             >
               {result.is_released ? (
                 result.is_passed ? (
-                  <CheckCircle2 className="w-8 h-8" />
+                  <CheckCircle2 className="w-7 h-7 sm:w-8 sm:h-8" />
                 ) : (
-                  <XCircle className="w-8 h-8" />
+                  <XCircle className="w-7 h-7 sm:w-8 sm:h-8" />
                 )
               ) : (
-                <Clock className="w-8 h-8" />
+                <Clock className="w-7 h-7 sm:w-8 sm:h-8" />
               )}
             </div>
           </div>
@@ -268,10 +275,10 @@ function ExamResultContent() {
             <span className="text-[10px] font-mono uppercase tracking-wider text-muted-foreground">
               Official Examination Outcome
             </span>
-            <h1 className="text-xl sm:text-2xl font-bold text-foreground">
+            <h1 className="text-lg sm:text-2xl font-bold text-foreground break-words">
               {result.quiz_title || 'Examination Session'}
             </h1>
-            <p className="text-xs text-muted-foreground leading-relaxed max-w-sm mx-auto">
+            <p className="text-xs text-muted-foreground leading-relaxed max-w-sm mx-auto break-words">
               {result.message}
             </p>
           </div>
@@ -280,18 +287,18 @@ function ExamResultContent() {
           {result.is_released && (
             <div className="space-y-4">
               {/* Score Highlight Box */}
-              <div className="p-5 rounded-2xl bg-surface-elevated border border-surface-border text-center space-y-2 shadow-sm">
+              <div className="p-4 sm:p-5 rounded-2xl bg-surface-elevated border border-surface-border text-center space-y-2 shadow-sm">
                 <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block">
                   Final Grade &amp; Evaluation
                 </span>
-                <div className="text-3xl sm:text-4xl font-extrabold font-mono text-foreground">
-                  {scoreFormatted} <span className="text-base font-normal text-muted-foreground">/ {result.total_marks ?? 100}</span>
+                <div className="text-2xl sm:text-4xl font-extrabold font-mono text-foreground">
+                  {scoreFormatted} <span className="text-sm sm:text-base font-normal text-muted-foreground">/ {result.total_marks ?? 100}</span>
                 </div>
-                <div className="flex items-center justify-center gap-2 pt-1">
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <span className="text-xs font-mono font-bold text-foreground">
                     {pctFormatted}%
                   </span>
-                  <span className="text-muted-foreground">•</span>
+                  <span className="text-muted-foreground">&bull;</span>
                   <span
                     className={`text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${result.is_passed
                       ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
@@ -304,31 +311,31 @@ function ExamResultContent() {
               </div>
 
               {/* Candidate & Objective Breakdown Details */}
-              <div className="space-y-2 text-xs divide-y divide-surface-border/60">
-                <div className="flex items-center justify-between py-2 text-foreground">
+              <div className="space-y-1 text-xs divide-y divide-surface-border/60">
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-foreground">
                   <span className="text-muted-foreground">Candidate Name</span>
-                  <span className="font-semibold">{result.student_name}</span>
+                  <span className="font-semibold text-right break-words">{result.student_name}</span>
                 </div>
                 {result.student_identifier && (
-                  <div className="flex items-center justify-between py-2 text-foreground">
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-foreground">
                     <span className="text-muted-foreground">Register Number</span>
-                    <span className="font-mono">{result.student_identifier}</span>
+                    <span className="font-mono text-right break-all">{result.student_identifier}</span>
                   </div>
                 )}
                 {result.total_correct !== undefined && result.total_correct !== null && (
-                  <div className="flex items-center justify-between py-2 text-foreground">
+                  <div className="flex items-center justify-between gap-2 py-2.5 text-foreground">
                     <span className="text-muted-foreground">Correct Answers</span>
                     <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">{result.total_correct}</span>
                   </div>
                 )}
                 {result.total_incorrect !== undefined && result.total_incorrect !== null && (
-                  <div className="flex items-center justify-between py-2 text-foreground">
+                  <div className="flex items-center justify-between gap-2 py-2.5 text-foreground">
                     <span className="text-muted-foreground">Incorrect Answers</span>
                     <span className="font-mono text-rose-600 dark:text-rose-400 font-bold">{result.total_incorrect}</span>
                   </div>
                 )}
                 {result.total_unanswered !== undefined && result.total_unanswered !== null && (
-                  <div className="flex items-center justify-between py-2 text-foreground">
+                  <div className="flex items-center justify-between gap-2 py-2.5 text-foreground">
                     <span className="text-muted-foreground">Unanswered Questions</span>
                     <span className="font-mono text-muted-foreground font-bold">{result.total_unanswered}</span>
                   </div>
@@ -349,21 +356,22 @@ function ExamResultContent() {
           )}
 
           {/* Action Controls */}
-          <div className="flex items-center gap-3 pt-2">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
             {result.is_released && (
               <button
+                type="button"
                 onClick={() => window.print()}
-                className="w-1/2 flex items-center justify-center gap-2 py-2.5 rounded-xl bg-surface-elevated hover:bg-surface-border border border-surface-border text-xs text-foreground font-medium transition-colors cursor-pointer"
+                className="w-full sm:w-1/2 min-h-[42px] flex items-center justify-center gap-2 py-2.5 rounded-xl bg-surface-elevated hover:bg-surface-panel border border-surface-border text-xs text-foreground font-medium transition-colors cursor-pointer"
               >
-                <Printer className="w-4 h-4" />
+                <Printer className="w-4 h-4 shrink-0" />
                 <span>Print Slip</span>
               </button>
             )}
 
             <Link
               href="/exam"
-              className={`${result.is_released ? 'w-1/2' : 'w-full'
-                } flex items-center justify-center gap-2 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold shadow-md shadow-primary-500/20 transition-all text-center cursor-pointer`}
+              className={`${result.is_released ? 'w-full sm:w-1/2' : 'w-full'
+                } min-h-[42px] flex items-center justify-center gap-2 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold shadow-md shadow-primary-500/20 transition-all text-center cursor-pointer`}
             >
               <span>Finish &amp; Exit</span>
             </Link>

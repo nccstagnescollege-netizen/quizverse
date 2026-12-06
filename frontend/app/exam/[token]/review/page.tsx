@@ -100,23 +100,23 @@ export default function ExamReviewPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
+      <div className="min-h-screen bg-surface-base text-foreground flex flex-col items-center justify-center p-4 text-center">
         <div className="w-12 h-12 rounded-2xl border-2 border-primary-500/20 border-t-primary-500 animate-spin mb-4" />
-        <h2 className="text-sm font-semibold text-slate-300">Compiling Answer Review Summary...</h2>
+        <h2 className="text-sm font-semibold text-foreground">Compiling Answer Review Summary...</h2>
       </div>
     );
   }
 
   if (error && !summary) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
-        <div className="max-w-md w-full glass-card rounded-2xl border border-rose-500/30 p-6 text-center space-y-4">
-          <AlertTriangle className="w-12 h-12 text-rose-400 mx-auto" />
-          <h1 className="text-base font-bold text-white">Review Summary Unavailable</h1>
-          <p className="text-xs text-slate-300">{error}</p>
+      <div className="min-h-screen bg-surface-base text-foreground flex flex-col items-center justify-center p-4">
+        <div className="max-w-md w-full glass-card rounded-2xl border border-rose-500/30 p-6 text-center space-y-4 shadow-xl">
+          <AlertTriangle className="w-12 h-12 text-rose-500 mx-auto" />
+          <h1 className="text-base font-bold text-foreground">Review Summary Unavailable</h1>
+          <p className="text-xs text-muted-foreground">{error}</p>
           <Link
             href={`/exam/${token}/attempt`}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 text-xs text-white"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-elevated border border-surface-border text-xs font-medium text-foreground hover:text-primary-500 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Return to Active Exam
           </Link>
@@ -129,32 +129,33 @@ export default function ExamReviewPage() {
 
   return (
     <FullscreenGate mode="in_exam">
-      <div className="min-h-screen bg-surface-base text-foreground py-10 px-4 sm:px-6">
-      <div className="max-w-4xl mx-auto space-y-6">
+      <div className="min-h-screen bg-surface-base text-foreground py-5 sm:py-10 px-3.5 sm:px-6 pb-24 sm:pb-12 overflow-x-hidden">
+      <div className="max-w-4xl mx-auto space-y-5 sm:space-y-6">
         {/* Top Header */}
-        <div className="flex items-center justify-between border-b border-surface-border pb-4">
-          <div className="space-y-1">
-            <span className="text-[10px] uppercase font-mono tracking-wider text-primary-500 font-semibold">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-surface-border pb-4">
+          <div className="space-y-1 min-w-0">
+            <span className="text-[10px] uppercase font-mono tracking-wider text-primary-500 font-semibold block">
               Pre-Submission Verification
             </span>
-            <h1 className="text-xl sm:text-2xl font-bold text-foreground">
+            <h1 className="text-lg sm:text-2xl font-bold text-foreground">
               Examination Answer Summary
             </h1>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 shrink-0">
             <Link
               href={`/exam/${token}/attempt`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-elevated hover:bg-surface-border border border-surface-border text-xs text-foreground transition-colors"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-elevated hover:bg-surface-panel border border-surface-border text-xs font-medium text-foreground transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Return to Questions</span>
-              <span className="sm:hidden">Edit</span>
+              <span className="sm:hidden">Edit Answers</span>
             </Link>
 
             <button
+              type="button"
               onClick={() => setShowConfirmModal(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-md shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+              className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-md shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Submit</span>
@@ -162,50 +163,50 @@ export default function ExamReviewPage() {
 
             <ThemeToggle size="sm" showDropdown />
           </div>
-        </div>
+        </header>
 
         {error && (
-          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
+          <div className="p-3.5 sm:p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-300 text-xs flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="break-words">{error}</span>
           </div>
         )}
 
         {/* 4-Stat Primary Metric Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="glass-card rounded-2xl border border-surface-border p-4 text-center space-y-1">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 mx-auto" />
-            <span className="text-[10px] text-slate-400 font-semibold uppercase block">Answered</span>
-            <span className="text-xl font-bold text-emerald-400">{summary.answered_count}</span>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+          <div className="glass-card rounded-2xl border border-surface-border p-3.5 sm:p-4 text-center space-y-1">
+            <CheckCircle2 className="w-4 h-4 text-emerald-500 mx-auto" />
+            <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Answered</span>
+            <span className="text-xl font-bold text-emerald-600 dark:text-emerald-400">{summary.answered_count}</span>
           </div>
 
-          <div className="glass-card rounded-2xl border border-surface-border p-4 text-center space-y-1">
-            <Flag className="w-4 h-4 text-amber-400 mx-auto fill-current" />
-            <span className="text-[10px] text-slate-400 font-semibold uppercase block">Review Flags</span>
-            <span className="text-xl font-bold text-amber-400">{summary.marked_for_review_count}</span>
+          <div className="glass-card rounded-2xl border border-surface-border p-3.5 sm:p-4 text-center space-y-1">
+            <Flag className="w-4 h-4 text-amber-500 mx-auto fill-current" />
+            <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Review Flags</span>
+            <span className="text-xl font-bold text-amber-600 dark:text-amber-400">{summary.marked_for_review_count}</span>
           </div>
 
-          <div className="glass-card rounded-2xl border border-surface-border p-4 text-center space-y-1">
-            <HelpCircle className="w-4 h-4 text-rose-400 mx-auto" />
-            <span className="text-[10px] text-slate-400 font-semibold uppercase block">Unanswered</span>
-            <span className="text-xl font-bold text-slate-300">{summary.unanswered_count}</span>
+          <div className="glass-card rounded-2xl border border-surface-border p-3.5 sm:p-4 text-center space-y-1">
+            <HelpCircle className="w-4 h-4 text-rose-500 mx-auto" />
+            <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Unanswered</span>
+            <span className="text-xl font-bold text-foreground">{summary.unanswered_count}</span>
           </div>
 
-          <div className="glass-card rounded-2xl border border-surface-border p-4 text-center space-y-1">
-            <Layers className="w-4 h-4 text-primary-400 mx-auto" />
-            <span className="text-[10px] text-slate-400 font-semibold uppercase block">Total Items</span>
-            <span className="text-xl font-bold text-white">{summary.total_questions}</span>
+          <div className="glass-card rounded-2xl border border-surface-border p-3.5 sm:p-4 text-center space-y-1">
+            <Layers className="w-4 h-4 text-primary-500 mx-auto" />
+            <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Total Items</span>
+            <span className="text-xl font-bold text-foreground">{summary.total_questions}</span>
           </div>
         </div>
 
         {/* Mandatory Unanswered Alert */}
         {summary.mandatory_unanswered && summary.mandatory_unanswered.length > 0 && (
-          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs space-y-2">
-            <div className="flex items-center gap-2 font-bold text-amber-300">
+          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-200 text-xs space-y-2">
+            <div className="flex items-center gap-2 font-bold text-amber-600 dark:text-amber-300">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>You have unanswered compulsory questions!</span>
             </div>
-            <p className="text-[11px] leading-relaxed text-amber-200/80">
+            <p className="text-[11px] leading-relaxed opacity-90">
               Unanswered compulsory questions will receive zero marks or negative deductions. You may click to return and answer them:
             </p>
             <div className="flex items-center gap-2 flex-wrap pt-1">
@@ -213,7 +214,7 @@ export default function ExamReviewPage() {
                 <Link
                   key={i}
                   href={`/exam/${token}/attempt`}
-                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold"
+                  className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-700 dark:text-amber-300 text-xs font-mono font-bold"
                 >
                   Q{u.order} ({u.section_title})
                 </Link>
@@ -223,9 +224,9 @@ export default function ExamReviewPage() {
         )}
 
         {/* Section Breakdown Cards */}
-        <div className="glass-card rounded-2xl border border-surface-border p-5 space-y-4">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-            <Layers className="w-4 h-4 text-primary-400" />
+        <div className="glass-card rounded-2xl border border-surface-border p-4 sm:p-5 space-y-4">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+            <Layers className="w-4 h-4 text-primary-500 shrink-0" />
             <span>Section-by-Section Completion</span>
           </h2>
 
@@ -233,39 +234,39 @@ export default function ExamReviewPage() {
             {summary.sections?.map((sec) => (
               <div
                 key={sec.section_id}
-                className="p-4 rounded-xl bg-surface-elevated/70 border border-surface-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3"
+                className="p-3.5 sm:p-4 rounded-xl bg-surface-elevated/80 border border-surface-border flex flex-col md:flex-row md:items-center justify-between gap-3"
               >
-                <div>
-                  <h3 className="text-xs font-bold text-white">{sec.title}</h3>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
+                <div className="min-w-0">
+                  <h3 className="text-xs sm:text-sm font-bold text-foreground break-words">{sec.title}</h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
                     {sec.selection_rule === 'all_compulsory' && 'All questions compulsory'}
                     {sec.selection_rule === 'answer_n_of_m' && `Answer required: ${sec.required_question_count} of ${sec.total}`}
                     {sec.selection_rule === 'all_optional' && 'All optional'}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-4 text-xs font-mono">
-                  <div className="text-center">
-                    <span className="text-[10px] text-slate-500 block">Total</span>
-                    <span className="font-bold text-white">{sec.total}</span>
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 sm:gap-4 text-xs font-mono pt-2 md:pt-0 border-t md:border-t-0 border-surface-border/60">
+                  <div className="text-center min-w-[44px]">
+                    <span className="text-[10px] text-muted-foreground block">Total</span>
+                    <span className="font-bold text-foreground">{sec.total}</span>
                   </div>
-                  <div className="text-center">
-                    <span className="text-[10px] text-emerald-400 block">Answered</span>
-                    <span className="font-bold text-emerald-400">{sec.answered}</span>
+                  <div className="text-center min-w-[54px]">
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block">Answered</span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400">{sec.answered}</span>
                   </div>
-                  <div className="text-center">
-                    <span className="text-[10px] text-slate-400 block">Unanswered</span>
-                    <span className="font-bold text-slate-300">{sec.unanswered}</span>
+                  <div className="text-center min-w-[54px]">
+                    <span className="text-[10px] text-muted-foreground block">Skipped</span>
+                    <span className="font-bold text-foreground">{sec.unanswered}</span>
                   </div>
-                  <div className="text-center">
-                    <span className="text-[10px] text-amber-400 block">Review</span>
-                    <span className="font-bold text-amber-400">{sec.marked}</span>
+                  <div className="text-center min-w-[44px]">
+                    <span className="text-[10px] text-amber-600 dark:text-amber-400 block">Review</span>
+                    <span className="font-bold text-amber-600 dark:text-amber-400">{sec.marked}</span>
                   </div>
 
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border shrink-0 ${
                     sec.is_satisfied
-                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                      : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                      : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
                   }`}>
                     {sec.is_satisfied ? 'Satisfied' : 'Incomplete'}
                   </span>
@@ -275,20 +276,21 @@ export default function ExamReviewPage() {
           </div>
         </div>
 
-        {/* Final Submission Confirmation Trigger */}
-        <div className="glass-card rounded-2xl border border-surface-border p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+        {/* Final Submission Confirmation Trigger (Desktop & Inline) */}
+        <div className="glass-card rounded-2xl border border-surface-border p-4 sm:p-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
           <div>
-            <h3 className="text-xs font-bold text-white">Ready to Finalize Examination?</h3>
-            <p className="text-[11px] text-slate-400 mt-0.5">
+            <h3 className="text-xs sm:text-sm font-bold text-foreground">Ready to Finalize Examination?</h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
               Once submitted, you will not be able to return or change any responses.
             </p>
           </div>
 
           <button
+            type="button"
             onClick={() => setShowConfirmModal(true)}
-            className="w-full sm:w-auto px-8 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2"
+            className="w-full sm:w-auto min-h-[44px] px-7 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
           >
-            <Send className="w-4 h-4" />
+            <Send className="w-4 h-4 shrink-0" />
             <span>Submit Examination Now</span>
           </button>
         </div>
@@ -296,33 +298,33 @@ export default function ExamReviewPage() {
 
       {/* Confirmation Modal */}
       {showConfirmModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="max-w-md w-full glass-card rounded-3xl border border-primary-500/30 p-6 sm:p-8 space-y-5 text-center shadow-2xl">
-            <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center mx-auto">
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="max-w-md w-full glass-card rounded-3xl border border-primary-500/30 bg-surface-elevated p-5 sm:p-7 space-y-5 text-center shadow-2xl">
+            <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center mx-auto">
               <ShieldAlert className="w-7 h-7" />
             </div>
 
-            <div className="space-y-1">
-              <h2 className="text-lg font-bold text-white">Confirm Final Submission</h2>
-              <p className="text-xs text-slate-300 leading-relaxed">
+            <div className="space-y-1.5">
+              <h2 className="text-lg font-bold text-foreground">Confirm Final Submission</h2>
+              <p className="text-xs text-muted-foreground leading-relaxed">
                 You are about to submit your examination. You have answered{' '}
-                <strong className="text-emerald-400">{summary.answered_count}</strong> out of{' '}
-                <strong className="text-white">{summary.total_questions}</strong> questions.
+                <strong className="text-emerald-600 dark:text-emerald-400">{summary.answered_count}</strong> out of{' '}
+                <strong className="text-foreground">{summary.total_questions}</strong> questions.
               </p>
             </div>
 
             {summary.unanswered_count > 0 && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs">
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-300 text-xs">
                 Warning: {summary.unanswered_count} questions will be submitted unanswered.
               </div>
             )}
 
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setShowConfirmModal(false)}
                 disabled={submitting}
-                className="w-1/2 py-2.5 rounded-xl bg-surface-elevated hover:bg-slate-800 border border-surface-border text-xs text-slate-300 hover:text-white transition-colors"
+                className="w-full sm:w-1/2 min-h-[42px] py-2.5 rounded-xl bg-surface-panel hover:bg-surface-border border border-surface-border text-xs text-foreground font-medium transition-colors cursor-pointer"
               >
                 Continue Reviewing
               </button>
@@ -331,7 +333,7 @@ export default function ExamReviewPage() {
                 type="button"
                 onClick={handleFinalSubmit}
                 disabled={submitting}
-                className="w-1/2 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 disabled:opacity-50 text-white text-xs font-semibold shadow-lg shadow-primary-500/20 transition-all flex items-center justify-center gap-1.5"
+                className="w-full sm:w-1/2 min-h-[42px] py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 disabled:opacity-50 text-white text-xs font-semibold shadow-lg shadow-primary-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 {submitting ? 'Submitting...' : 'Yes, Submit Exam'}
               </button>
@@ -341,18 +343,19 @@ export default function ExamReviewPage() {
       )}
 
       {/* Mobile Sticky Bottom Submit Bar */}
-      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 p-3 bg-surface-base/95 backdrop-blur-md border-t border-surface-border shadow-2xl flex items-center justify-between gap-3">
+      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 px-3.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] glass-nav border-t border-surface-border shadow-2xl flex items-center justify-between gap-2.5">
         <Link
           href={`/exam/${token}/attempt`}
-          className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-surface-elevated border border-surface-border text-xs font-medium text-foreground shrink-0"
+          className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-elevated border border-surface-border text-xs font-medium text-foreground shrink-0"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Edit</span>
         </Link>
 
         <button
+          type="button"
           onClick={() => setShowConfirmModal(true)}
-          className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+          className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
         >
           <Send className="w-3.5 h-3.5" />
           <span>Submit Examination Now</span>

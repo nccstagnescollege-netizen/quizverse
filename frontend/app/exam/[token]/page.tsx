@@ -242,11 +242,11 @@ export default function ExamLandingPage() {
       enabled={!isConcluded && details.availability_status !== 'expired' && details.availability_status !== 'completed'}
       mode="pre_exam"
     >
-      <div className="min-h-screen bg-surface-base text-foreground py-10 px-4 sm:px-6">
-      <div className="max-w-4xl mx-auto space-y-6">
+      <div className="min-h-screen bg-surface-base text-foreground py-5 sm:py-8 lg:py-10 px-3.5 sm:px-6 lg:px-8 overflow-x-hidden">
+      <div className="max-w-5xl mx-auto space-y-5 sm:space-y-6">
         {/* Top Header Pill */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-surface-border pb-4">
-          <div className="flex items-center gap-2.5">
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-surface-border pb-4">
+          <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => {
@@ -256,104 +256,104 @@ export default function ExamLandingPage() {
                   router.push('/exam');
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-surface-elevated hover:bg-surface-border border border-surface-border text-xs font-semibold text-foreground hover:text-primary-500 shadow-sm active:scale-95 transition-all cursor-pointer mr-1"
+              className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-xl bg-surface-elevated hover:bg-surface-panel border border-surface-border text-xs font-semibold text-foreground hover:text-primary-500 shadow-sm active:scale-95 transition-all cursor-pointer shrink-0"
               title="Go back to previous page"
               aria-label="Go Back"
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span>Go Back</span>
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Go Back</span>
             </button>
-            <div className="w-10 h-10 rounded-xl bg-primary-500/15 border border-primary-500/30 text-primary-500 flex items-center justify-center font-bold">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-primary-500/15 border border-primary-500/30 text-primary-500 flex items-center justify-center font-bold shrink-0">
               <GraduationCap className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0 flex-1">
               <span className="text-[10px] uppercase font-mono tracking-wider text-muted-foreground block">
                 QUIZVERSE Assessment Gateway
               </span>
-              <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
+              <h1 className="text-lg sm:text-2xl font-bold text-foreground tracking-tight break-words leading-snug">
                 {details.quiz_title}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className={`px-3 py-1 rounded-full text-xs font-semibold border ${statusInfo.bg} ${statusInfo.text} ${statusInfo.border} flex items-center gap-1.5`}>
-              <span className="w-2 h-2 rounded-full bg-current animate-pulse" />
+          <div className="flex items-center justify-between sm:justify-end gap-2.5 sm:gap-3 shrink-0">
+            <div className={`px-3 py-1 rounded-full text-[11px] sm:text-xs font-semibold border ${statusInfo.bg} ${statusInfo.text} ${statusInfo.border} flex items-center gap-1.5`}>
+              <span className="w-2 h-2 rounded-full bg-current animate-pulse shrink-0" />
               <span>{statusInfo.label}</span>
             </div>
             <ThemeToggle size="sm" showDropdown />
           </div>
-        </div>
+        </header>
 
         {error && (
-          <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
+          <div className="p-3.5 sm:p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="break-words">{error}</span>
           </div>
         )}
 
         {/* 4-Stat Primary Metric Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="glass-card rounded-2xl border border-surface-border p-4 text-center space-y-1">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+          <div className="glass-card rounded-2xl border border-surface-border p-3.5 sm:p-4 text-center space-y-1">
             <Clock className="w-4 h-4 text-primary-500 mx-auto" />
             <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Duration</span>
-            <span className="text-lg font-bold text-foreground">{details.duration_minutes} Mins</span>
+            <span className="text-base sm:text-lg font-bold text-foreground">{details.duration_minutes} Mins</span>
           </div>
 
-          <div className="glass-card rounded-2xl border border-surface-border p-4 text-center space-y-1">
+          <div className="glass-card rounded-2xl border border-surface-border p-3.5 sm:p-4 text-center space-y-1">
             <Award className="w-4 h-4 text-amber-500 mx-auto" />
             <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Total Marks</span>
-            <span className="text-lg font-bold text-foreground">{details.total_marks} Pts</span>
+            <span className="text-base sm:text-lg font-bold text-foreground">{details.total_marks} Pts</span>
           </div>
 
-          <div className="glass-card rounded-2xl border border-surface-border p-4 text-center space-y-1">
+          <div className="glass-card rounded-2xl border border-surface-border p-3.5 sm:p-4 text-center space-y-1">
             <HelpCircle className="w-4 h-4 text-cyan-500 mx-auto" />
             <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Questions</span>
-            <span className="text-lg font-bold text-foreground">{details.total_questions} Items</span>
+            <span className="text-base sm:text-lg font-bold text-foreground">{details.total_questions} Items</span>
           </div>
 
-          <div className="glass-card rounded-2xl border border-surface-border p-4 text-center space-y-1">
+          <div className="glass-card rounded-2xl border border-surface-border p-3.5 sm:p-4 text-center space-y-1">
             <Layers className="w-4 h-4 text-purple-500 mx-auto" />
             <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Sections</span>
-            <span className="text-lg font-bold text-foreground">{details.total_sections} Parts</span>
+            <span className="text-base sm:text-lg font-bold text-foreground">{details.total_sections} Parts</span>
           </div>
         </div>
 
         {/* Examination Overview & Candidate Status */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* Left Column: Details & Instructions */}
-          <div className="lg:col-span-7 space-y-5">
-            <div className="glass-card rounded-2xl border border-surface-border p-6 space-y-4">
+          <div className="lg:col-span-7 space-y-5 min-w-0">
+            <div className="glass-card rounded-2xl border border-surface-border p-4 sm:p-6 space-y-4">
               <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                <FileText className="w-4 h-4 text-primary-500" />
+                <FileText className="w-4 h-4 text-primary-500 shrink-0" />
                 <span>Examination Schedule &amp; Scope</span>
               </h2>
 
-              <div className="space-y-3 text-xs divide-y divide-surface-border/60">
+              <div className="space-y-1 text-xs divide-y divide-surface-border/60">
                 {details.subject_name && (
-                  <div className="flex items-center justify-between py-2 text-foreground">
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-foreground">
                     <span className="text-muted-foreground">Academic Subject</span>
-                    <span className="font-semibold">{details.subject_name}</span>
+                    <span className="font-semibold text-right break-words">{details.subject_name}</span>
                   </div>
                 )}
-                <div className="flex items-center justify-between py-2 text-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-foreground">
                   <span className="text-muted-foreground">Attempt Policy</span>
-                  <span className="font-medium">
+                  <span className="font-medium text-right">
                     {details.attempts_used} of {details.max_attempts} attempts used
                   </span>
                 </div>
                 {details.start_time && (
-                  <div className="flex items-center justify-between py-2 text-foreground">
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-foreground">
                     <span className="text-muted-foreground">Scheduled Start Time</span>
-                    <span className="font-mono">
+                    <span className="font-mono text-right text-[11px] sm:text-xs">
                       {new Date(details.start_time).toLocaleString()}
                     </span>
                   </div>
                 )}
                 {details.end_time && (
-                  <div className="flex items-center justify-between py-2 text-foreground">
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-foreground">
                     <span className="text-muted-foreground">Examination Deadline</span>
-                    <span className="font-mono">
+                    <span className="font-mono text-right text-[11px] sm:text-xs">
                       {new Date(details.end_time).toLocaleString()}
                     </span>
                   </div>
@@ -365,7 +365,7 @@ export default function ExamLandingPage() {
                   <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider block">
                     Important Instructions
                   </span>
-                  <p className="text-xs text-foreground/90 leading-relaxed whitespace-pre-line bg-surface-elevated/50 p-3.5 rounded-xl border border-surface-border/60">
+                  <p className="text-xs text-foreground/90 leading-relaxed whitespace-pre-line break-words bg-surface-elevated/50 p-3.5 rounded-xl border border-surface-border/60">
                     {details.instructions}
                   </p>
                 </div>
@@ -431,33 +431,33 @@ export default function ExamLandingPage() {
           </div>
 
           {/* Right Column: Candidate Status & Actions */}
-          <div className="lg:col-span-5 space-y-5">
+          <div className="lg:col-span-5 space-y-5 lg:sticky lg:top-6 min-w-0">
             {/* Candidate Verification Card */}
-            <div className="glass-card rounded-2xl border border-surface-border p-6 space-y-4">
+            <div className="glass-card rounded-2xl border border-surface-border p-4 sm:p-6 space-y-4">
               <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-emerald-500" />
+                <UserCheck className="w-4 h-4 text-emerald-500 shrink-0" />
                 <span>Candidate Identity</span>
               </h2>
 
               {details.candidate ? (
-                <div className="p-4 rounded-xl bg-surface-elevated border border-surface-border space-y-2">
-                  <div className="flex items-center justify-between text-xs">
+                <div className="p-3.5 sm:p-4 rounded-xl bg-surface-elevated border border-surface-border space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-muted-foreground">Candidate Name</span>
-                    <span className="font-semibold text-foreground">{details.candidate.name}</span>
+                    <span className="font-semibold text-foreground text-right break-words">{details.candidate.name}</span>
                   </div>
                   {details.candidate.register_number && (
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="text-muted-foreground">Register Number</span>
-                      <span className="font-mono text-foreground">{details.candidate.register_number}</span>
+                      <span className="font-mono text-foreground text-right break-all">{details.candidate.register_number}</span>
                     </div>
                   )}
                   {details.candidate.registration_code && (
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <span className="text-muted-foreground">Registration Code</span>
-                      <span className="font-mono text-primary-500 font-bold">{details.candidate.registration_code}</span>
+                      <span className="font-mono text-primary-500 font-bold text-right break-all">{details.candidate.registration_code}</span>
                     </div>
                   )}
-                  <div className="flex items-center justify-between text-xs pt-1 border-t border-surface-border/40">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1.5 border-t border-surface-border/40">
                     <span className="text-muted-foreground">Enrollment Status</span>
                     <span
                       className={`font-semibold capitalize ${details.participant_status === 'approved' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
@@ -469,7 +469,7 @@ export default function ExamLandingPage() {
                 </div>
               ) : (
                 <form onSubmit={handleVerifyCandidate} className="space-y-3">
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs text-muted-foreground leading-relaxed">
                     Already registered? Enter your Registration Code (e.g. <code>REG-D280DB0A</code>) to load your session.
                   </p>
                   <input
@@ -477,12 +477,12 @@ export default function ExamLandingPage() {
                     placeholder="Enter Registration Code..."
                     value={regCodeInput}
                     onChange={(e) => setRegCodeInput(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-surface-elevated border border-surface-border text-xs text-foreground uppercase font-mono tracking-wider focus:outline-none focus:border-primary-500"
+                    className="w-full min-h-[42px] px-3.5 py-2.5 rounded-xl bg-surface-elevated border border-surface-border text-sm sm:text-xs text-foreground uppercase font-mono tracking-wider focus:outline-none focus:border-primary-500"
                   />
                   <button
                     type="submit"
                     disabled={verifyingCode || !regCodeInput.trim()}
-                    className="w-full py-2 rounded-xl bg-surface-elevated hover:bg-surface-border border border-surface-border disabled:opacity-50 text-xs text-foreground font-medium transition-colors cursor-pointer"
+                    className="w-full min-h-[42px] py-2.5 rounded-xl bg-surface-elevated hover:bg-surface-panel border border-surface-border disabled:opacity-50 text-xs text-foreground font-semibold transition-colors cursor-pointer"
                   >
                     {verifyingCode ? 'Verifying Code...' : 'Verify Candidate Identity'}
                   </button>

@@ -968,22 +968,24 @@ export function LiveProctoringMonitor({
       <video ref={captureVideoRef} autoPlay playsInline muted className="hidden" aria-hidden="true" />
       <canvas ref={canvasRef} className="hidden" aria-hidden="true" />
 
-      {/* Floating Proctoring Interface (Bottom-Right) */}
-      <div className="fixed bottom-4 right-4 z-40 select-none print:hidden">
+      {/* Floating Proctoring Interface (Bottom-Right, lifted above mobile bottom action dock) */}
+      <div className="fixed bottom-[4.5rem] right-3 sm:right-4 lg:bottom-5 lg:right-5 z-40 select-none print:hidden max-w-[calc(100vw-1.5rem)]">
         {/* Minimized Pill Mode */}
         {isMinimized ? (
-          <div
+          <button
+            type="button"
             onClick={() => setIsMinimized(false)}
-            className="flex items-center gap-2.5 px-3 py-2 rounded-full bg-slate-900/95 hover:bg-slate-800 text-white border border-slate-700/80 shadow-2xl backdrop-blur-md cursor-pointer transition-all hover:scale-105"
+            className="flex items-center gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-full bg-slate-900/95 hover:bg-slate-800 text-white border border-slate-700/80 shadow-2xl backdrop-blur-md cursor-pointer transition-all hover:scale-105 active:scale-95"
             title="Click to view live proctoring preview"
           >
-            <div className="relative flex items-center justify-center">
-              <span className={`w-2.5 h-2.5 rounded-full ${cameraActive ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+            <div className="relative flex items-center justify-center shrink-0">
+              <span className={`w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full ${cameraActive ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
             </div>
 
-            <div className="flex items-center gap-1.5 text-xs font-semibold">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>AI Proctoring</span>
+            <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="hidden xs:inline sm:inline">Proctoring</span>
+              <span className="hidden md:inline text-slate-300 font-normal">Active</span>
             </div>
 
             {/* Status Icons */}
@@ -1005,17 +1007,17 @@ export function LiveProctoringMonitor({
             </div>
 
             {isRecording && (
-              <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold animate-pulse ml-1">
+              <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px] font-mono font-bold animate-pulse">
                 <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                <span>REC {formatRecDuration(recordingDurationSeconds)}</span>
+                <span>{formatRecDuration(recordingDurationSeconds)}</span>
               </div>
             )}
 
-            <ChevronUp className="w-3.5 h-3.5 text-slate-400 ml-0.5" />
-          </div>
+            <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          </button>
         ) : (
           /* Expanded Card Preview Mode */
-          <div className="w-72 rounded-2xl bg-slate-900/95 border border-slate-700 shadow-2xl backdrop-blur-md overflow-hidden text-white animate-in fade-in slide-in-from-bottom-2 duration-200">
+          <div className="w-[min(18rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-7rem)] overflow-y-auto rounded-2xl bg-slate-900/95 border border-slate-700 shadow-2xl backdrop-blur-md text-white animate-in fade-in slide-in-from-bottom-2 duration-200">
             {/* Header */}
             <div className="flex items-center justify-between px-3.5 py-2.5 bg-slate-950/60 border-b border-slate-800">
               <div className="flex items-center gap-2">

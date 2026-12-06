@@ -269,22 +269,22 @@ export function DeviceReadinessVerification({
   const isReadyToEnter = cameraStatus === 'READY' && microphoneStatus === 'READY' && consentAcknowledged && !isVerifying;
 
   return (
-    <div className="w-full max-w-2xl mx-auto bg-card border border-border rounded-xl shadow-lg p-6 sm:p-8 space-y-6">
+    <div className="w-full glass-card border border-surface-border rounded-2xl shadow-lg p-4 sm:p-6 space-y-5">
       {/* Header */}
-      <div className="flex items-center space-x-3 border-b border-border pb-4">
-        <div className="p-2.5 bg-primary/10 text-primary rounded-lg">
-          <ShieldCheck className="w-6 h-6" />
+      <div className="flex items-start sm:items-center space-x-3 border-b border-surface-border pb-4">
+        <div className="p-2.5 bg-primary-500/10 text-primary-500 rounded-xl shrink-0">
+          <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6" />
         </div>
-        <div>
-          <h2 className="text-xl font-bold text-foreground">Live Examination Device Verification</h2>
-          <p className="text-xs sm:text-sm text-muted-foreground">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-xl font-bold text-foreground">Live Examination Device Verification</h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
             Camera and microphone readiness verification required before entering the examination room.
           </p>
         </div>
       </div>
 
       {/* Camera Live Preview */}
-      <div className="relative aspect-video w-full bg-black/90 rounded-lg overflow-hidden border border-border flex items-center justify-center">
+      <div className="relative aspect-video w-full bg-slate-950 rounded-xl overflow-hidden border border-surface-border flex items-center justify-center">
         {stream && cameraStatus === 'READY' ? (
           <video
             ref={videoRef}
@@ -443,25 +443,25 @@ export function DeviceReadinessVerification({
       )}
 
       {/* Privacy Disclosure & Consent */}
-      <div className="bg-muted/30 border border-border rounded-lg p-4 space-y-3">
+      <div className="bg-surface-elevated/70 border border-surface-border rounded-xl p-4 space-y-3">
         <div className="flex items-center space-x-2 text-foreground font-semibold text-xs">
-          <Lock className="w-4 h-4 text-primary" />
-          <span>Privacy & Monitoring Disclosure</span>
+          <Lock className="w-4 h-4 text-primary-500 shrink-0" />
+          <span>Privacy &amp; Monitoring Disclosure</span>
         </div>
 
         {recordingNotice?.enabled ? (
-          <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-300 space-y-1">
-            <span className="font-bold flex items-center gap-1.5 text-rose-400">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse inline-block" />
-              Examination Recording Notice (Phase 32 Active)
+          <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs space-y-1">
+            <span className="font-bold flex items-center gap-1.5 text-rose-600 dark:text-rose-400">
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse inline-block shrink-0" />
+              Examination Recording Notice Active
             </span>
-            <p className="text-[11px] text-slate-300 leading-relaxed">
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
               Your webcam video and microphone audio will be recorded throughout this examination and securely stored in institutional private cloud storage for <strong>{recordingNotice.retentionDays || 30} days</strong> under strict role-based access controls for academic audit purposes.
             </p>
           </div>
         ) : (
-          <div className="p-2.5 rounded-lg bg-slate-900/40 border border-slate-800 text-[11px] text-slate-400">
-            <strong>Permanent Recording Disabled:</strong> Live webcam &amp; audio invigilation is transient. No permanent recordings or video files will be stored in cloud buckets.
+          <div className="p-2.5 rounded-lg bg-surface-panel border border-surface-border text-[11px] text-muted-foreground">
+            <strong className="text-foreground">Permanent Recording Disabled:</strong> Live webcam &amp; audio invigilation is transient. No permanent recordings or video files will be stored in cloud buckets.
           </div>
         )}
 
@@ -471,32 +471,32 @@ export function DeviceReadinessVerification({
           <li>{recordingNotice?.enabled ? 'Recording is stored in private, non-public cloud buckets accessed solely by authorized administrators.' : 'Recording is strictly disabled by default.'}</li>
           <li>Technical interruptions (network drops or hardware glitches) will never result in automatic disqualification.</li>
         </ul>
-        <label className="flex items-start space-x-2 pt-2 cursor-pointer">
+        <label className="flex items-start space-x-2.5 pt-2 cursor-pointer">
           <input
             type="checkbox"
             checked={consentAcknowledged}
             onChange={(e) => setConsentAcknowledged(e.target.checked)}
-            className="mt-0.5 rounded border-border text-primary focus:ring-primary"
+            className="mt-0.5 rounded border-surface-border text-primary-600 focus:ring-primary-500 w-4 h-4 shrink-0"
           />
-          <span className="text-xs text-foreground font-medium select-none">
+          <span className="text-xs text-foreground font-medium select-none leading-relaxed">
             I confirm that my webcam and microphone are operational and I consent to authorized examination proctoring{recordingNotice?.enabled ? ' and secure recording retention' : ''}.
           </span>
         </label>
       </div>
 
       {/* Actions */}
-      <div className="flex flex-col-reverse sm:flex-row items-center justify-between gap-3 pt-2">
+      <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
         <button
           type="button"
           onClick={startMediaCheck}
           disabled={isVerifying}
-          className="w-full sm:w-auto px-4 py-2 text-xs font-semibold text-foreground bg-secondary hover:bg-secondary/80 rounded-lg border border-border transition-colors flex items-center justify-center space-x-1.5"
+          className="w-full sm:w-auto min-h-[42px] px-4 py-2 text-xs font-semibold text-foreground bg-surface-elevated hover:bg-surface-panel rounded-xl border border-surface-border transition-colors flex items-center justify-center space-x-1.5 cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isVerifying ? 'animate-spin' : ''}`} />
           <span>Retry Device Verification</span>
         </button>
 
-        <div className="flex items-center space-x-2 w-full sm:w-auto">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
           {onCancel && (
             <button
               type="button"
@@ -510,14 +510,14 @@ export function DeviceReadinessVerification({
             type="button"
             onClick={handleConfirmReady}
             disabled={!isReadyToEnter}
-            className={`w-full sm:w-auto px-6 py-2.5 rounded-lg text-xs font-bold text-white transition-all flex items-center justify-center space-x-2 shadow-sm ${
+            className={`w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-2 shadow-sm ${
               isReadyToEnter
-                ? 'bg-primary hover:bg-primary/90 cursor-pointer'
-                : 'bg-muted text-muted-foreground cursor-not-allowed opacity-60'
+                ? 'bg-primary-600 hover:bg-primary-500 text-white cursor-pointer'
+                : 'bg-surface-panel text-muted-foreground border border-surface-border cursor-not-allowed opacity-70'
             }`}
           >
-            <span>Confirm Readiness & Enter Examination</span>
-            <ArrowRight className="w-4 h-4" />
+            <span>Confirm Readiness &amp; Enter Examination</span>
+            <ArrowRight className="w-4 h-4 shrink-0" />
           </button>
         </div>
       </div>

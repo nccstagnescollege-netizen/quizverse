@@ -221,29 +221,30 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
   };
 
   return (
-    <div className="p-6 rounded-2xl bg-surface-card border border-surface-border max-w-2xl mx-auto shadow-2xl space-y-6">
+    <div className="p-4 sm:p-6 rounded-2xl glass-card border border-surface-border w-full shadow-xl space-y-5 sm:space-y-6">
       {/* Header */}
-      <div className="flex items-start justify-between pb-4 border-b border-surface-border">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 border-b border-surface-border">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-500 dark:text-cyan-400 shrink-0">
             <Camera className="w-5 h-5" />
           </div>
-          <div>
-            <h2 className="text-base font-bold text-white flex items-center gap-2">
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-bold text-foreground flex items-center flex-wrap gap-2">
               <span>Pre-Examination Proctoring &amp; Environment Check</span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                Phase 26
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border border-cyan-500/30">
+                Proctoring Ready
               </span>
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5">
               Verify your camera, microphone, and workspace positioning before commencing the examination.
             </p>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={() => setShowAccommodationModal(true)}
-          className="text-[11px] text-indigo-400 hover:text-indigo-300 flex items-center gap-1 font-medium underline"
+          className="text-[11px] text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 font-medium shrink-0 self-start sm:self-center cursor-pointer"
         >
           <HelpCircle className="w-3.5 h-3.5" />
           <span>Accommodations</span>
@@ -251,12 +252,12 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
       </div>
 
       {/* Privacy & Ethical AI Disclosure Notice */}
-      <div className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 text-xs text-slate-300 space-y-1.5">
-        <div className="flex items-center gap-2 font-semibold text-white">
-          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+      <div className="p-3.5 rounded-xl bg-surface-elevated border border-surface-border text-xs space-y-1.5">
+        <div className="flex items-center gap-2 font-semibold text-foreground">
+          <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
           <span>Privacy &amp; Algorithmic Fairness Disclosure</span>
         </div>
-        <p className="text-[11px] text-slate-400 leading-relaxed">
+        <p className="text-[11px] text-muted-foreground leading-relaxed">
           {policy.privacy_disclosure}
         </p>
       </div>
@@ -264,21 +265,21 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
       {/* Camera Preview & Sensor Gauges */}
       {policy.webcam_monitoring_enabled && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-white flex items-center gap-1.5">
-              <Video className="w-4 h-4 text-cyan-400" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+              <Video className="w-4 h-4 text-cyan-500 shrink-0" />
               <span>Camera Video Stream &amp; Lighting Check</span>
             </span>
-            <span className="text-[11px] font-mono font-bold">
+            <span className="text-[11px] font-mono font-bold truncate max-w-full">
               {cameraStatus === 'granted' ? (
-                <span className="text-emerald-400">CAMERA STATUS: READY</span>
+                <span className="text-emerald-600 dark:text-emerald-400">CAMERA STATUS: READY</span>
               ) : (
-                <span className="text-slate-400">{cameraLabel || 'Pending Access'}</span>
+                <span className="text-muted-foreground">{cameraLabel || 'Pending Access'}</span>
               )}
             </span>
           </div>
 
-          <div className="relative overflow-hidden rounded-xl border border-slate-700 bg-slate-950 min-h-[240px] flex items-center justify-center">
+          <div className="relative overflow-hidden rounded-xl border border-surface-border bg-slate-950 min-h-[200px] sm:min-h-[240px] flex items-center justify-center">
             {/* Live Video View */}
             <video
               ref={videoRef}
@@ -336,19 +337,19 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
 
           {/* Environmental Sensors Indicators */}
           {cameraStatus === 'granted' && (
-            <div className="grid grid-cols-2 gap-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 pt-1">
               {/* Lighting Condition */}
-              <div className="p-2.5 rounded-xl bg-surface-elevated border border-surface-border flex items-center justify-between text-xs">
-                <span className="text-slate-400 flex items-center gap-1.5">
-                  <Sun className="w-3.5 h-3.5 text-amber-400" /> Lighting:
+              <div className="p-2.5 rounded-xl bg-surface-elevated border border-surface-border flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground flex items-center gap-1.5">
+                  <Sun className="w-3.5 h-3.5 text-amber-500 shrink-0" /> Lighting:
                 </span>
                 <span
                   className={`font-semibold capitalize px-2 py-0.5 rounded text-[10px] ${
                     lighting === 'good'
-                      ? 'text-emerald-400 bg-emerald-500/10'
+                      ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10'
                       : lighting === 'fair'
-                      ? 'text-amber-400 bg-amber-500/10'
-                      : 'text-rose-400 bg-rose-500/10'
+                      ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10'
+                      : 'text-rose-600 dark:text-rose-400 bg-rose-500/10'
                   }`}
                 >
                   {lighting} Quality
@@ -356,13 +357,13 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
               </div>
 
               {/* Face Presence Indicator */}
-              <div className="p-2.5 rounded-xl bg-surface-elevated border border-surface-border flex items-center justify-between text-xs">
-                <span className="text-slate-400 flex items-center gap-1.5">
-                  <Eye className="w-3.5 h-3.5 text-cyan-400" /> Visibility:
+              <div className="p-2.5 rounded-xl bg-surface-elevated border border-surface-border flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground flex items-center gap-1.5">
+                  <Eye className="w-3.5 h-3.5 text-cyan-500 shrink-0" /> Visibility:
                 </span>
                 <span
                   className={`font-semibold capitalize px-2 py-0.5 rounded text-[10px] ${
-                    faceDetected ? 'text-emerald-400 bg-emerald-500/10' : 'text-amber-400 bg-amber-500/10'
+                    faceDetected ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-500/10' : 'text-amber-600 dark:text-amber-400 bg-amber-500/10'
                   }`}
                 >
                   {faceDetected ? 'Face Detected' : 'Adjust Position'}
@@ -376,29 +377,29 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
       {/* Microphone Level Visualizer */}
       {policy.microphone_monitoring_enabled && (
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-white flex items-center gap-1.5">
-              <Mic className="w-4 h-4 text-emerald-400" />
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-foreground flex items-center gap-1.5">
+              <Mic className="w-4 h-4 text-emerald-500 shrink-0" />
               <span>Microphone Audio Monitor</span>
             </span>
             <span className="font-mono text-[11px] font-bold">
               {microphoneStatus === 'granted' ? (
-                <span className="text-emerald-400">MICROPHONE STATUS: READY</span>
+                <span className="text-emerald-600 dark:text-emerald-400">MICROPHONE STATUS: READY</span>
               ) : (
-                <span className="text-slate-400">{microphoneLabel || 'Pending Access'}</span>
+                <span className="text-muted-foreground">{microphoneLabel || 'Pending Access'}</span>
               )}
             </span>
           </div>
 
           <div className="p-3 rounded-xl bg-surface-elevated border border-surface-border space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
               <span>Input Sensitivity</span>
               <span>{microphoneStatus === 'granted' ? `${audioLevel}%` : 'Muted / Inactive'}</span>
             </div>
-            <div className="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+            <div className="w-full bg-surface-panel h-2 rounded-full overflow-hidden">
               <div
                 className={`h-full transition-all duration-100 rounded-full ${
-                  audioLevel > 65 ? 'bg-amber-400' : 'bg-emerald-400'
+                  audioLevel > 65 ? 'bg-amber-400' : 'bg-emerald-500'
                 }`}
                 style={{ width: `${microphoneStatus === 'granted' ? audioLevel : 0}%` }}
               />
@@ -414,7 +415,7 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
             type="button"
             onClick={requestMediaAccess}
             disabled={requestingPerms}
-            className="w-full py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-2 shadow-lg disabled:opacity-50"
+            className="w-full min-h-[42px] py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-2 shadow-lg disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`w-4 h-4 ${requestingPerms ? 'animate-spin' : ''}`} />
             <span>{requestingPerms ? 'Requesting Browser Permissions...' : 'Grant Camera & Microphone Access'}</span>
@@ -423,14 +424,14 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
 
       {/* Consent Checkbox */}
       <div className="p-3 rounded-xl bg-surface-elevated border border-surface-border">
-        <label className="flex items-start gap-2.5 cursor-pointer text-xs text-slate-300">
+        <label className="flex items-start gap-2.5 cursor-pointer text-xs text-foreground">
           <input
             type="checkbox"
             checked={consentGiven}
             onChange={(e) => setConsentGiven(e.target.checked)}
-            className="mt-0.5 rounded border-slate-700 text-cyan-600 focus:ring-cyan-500 w-4 h-4"
+            className="mt-0.5 rounded border-surface-border text-cyan-600 focus:ring-cyan-500 w-4 h-4 shrink-0"
           />
-          <span>
+          <span className="leading-relaxed">
             I acknowledge that my examination session is proctored. I confirm that I will maintain my face centered
             in the camera frame and work independently in compliance with examination regulations.
           </span>
@@ -439,34 +440,34 @@ export function PreExamProctoringCheck({ policy, onCompleted, onCancel }: PreExa
 
       {/* Accommodations Badge if Active */}
       {accommodationGranted && (
-        <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-300 text-xs flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0 text-indigo-400" />
+        <div className="p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-300 text-xs flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-indigo-500" />
           <span>Official Accessibility Accommodation Applied: Hardware exemption enabled.</span>
         </div>
       )}
 
       {/* Action Footer */}
-      <div className="flex items-center justify-between pt-2 border-t border-surface-border">
+      <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-2 border-t border-surface-border">
         {onCancel ? (
           <button
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white"
+            className="px-4 py-2.5 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground border border-surface-border sm:border-transparent"
           >
             Cancel
           </button>
         ) : (
-          <div />
+          <div className="hidden sm:block" />
         )}
 
         <button
           type="button"
           disabled={!canProceed}
           onClick={handleFinish}
-          className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-lg flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
+          className="w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition-all shadow-lg flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
         >
           <span>Confirm &amp; Proceed to Examination</span>
-          <ArrowRight className="w-4 h-4" />
+          <ArrowRight className="w-4 h-4 shrink-0" />
         </button>
       </div>
 

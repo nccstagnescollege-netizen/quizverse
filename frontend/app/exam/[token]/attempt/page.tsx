@@ -987,24 +987,24 @@ export default function ExamAttemptPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
+      <div className="min-h-screen bg-surface-base text-foreground flex flex-col items-center justify-center p-4 text-center">
         <div className="w-12 h-12 rounded-2xl border-2 border-primary-500/20 border-t-primary-500 animate-spin mb-4" />
-        <h2 className="text-sm font-semibold text-slate-300">Entering Secure Examination Room...</h2>
-        <p className="text-xs text-slate-500 mt-1">Preparing question paper and encrypted candidate state</p>
+        <h2 className="text-sm font-semibold text-foreground">Entering Secure Examination Room...</h2>
+        <p className="text-xs text-muted-foreground mt-1">Preparing question paper and encrypted candidate state</p>
       </div>
     );
   }
 
   if (error || !attemptDetail || !currentQuestion) {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center p-4">
-        <div className="max-w-md w-full glass-card rounded-2xl border border-rose-500/30 p-6 text-center space-y-4">
-          <AlertTriangle className="w-12 h-12 text-rose-400 mx-auto" />
-          <h1 className="text-base font-bold text-white">Examination Session Interrupted</h1>
-          <p className="text-xs text-slate-300">{error || 'Unable to load examination questions.'}</p>
+      <div className="min-h-screen bg-surface-base text-foreground flex flex-col items-center justify-center p-4">
+        <div className="max-w-md w-full glass-card rounded-2xl border border-rose-500/30 p-6 text-center space-y-4 shadow-xl">
+          <AlertTriangle className="w-12 h-12 text-rose-500 mx-auto" />
+          <h1 className="text-base font-bold text-foreground">Examination Session Interrupted</h1>
+          <p className="text-xs text-muted-foreground">{error || 'Unable to load examination questions.'}</p>
           <Link
             href={`/exam/${token}`}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 text-xs text-white"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-surface-elevated border border-surface-border text-xs font-medium text-foreground hover:text-primary-500 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Return to Examination Gateway
           </Link>
@@ -1063,44 +1063,44 @@ export default function ExamAttemptPage() {
       )}
 
       {/* 1. Header Toolbar */}
-      <header className="sticky top-0 z-40 bg-surface-elevated/90 backdrop-blur-md border-b border-surface-border px-4 py-2.5 sm:px-6">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+      <header className="sticky top-0 z-40 glass-nav px-3 py-2.5 sm:px-6">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4">
           {/* Logo & Exam Title */}
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <div className="w-8 h-8 rounded-lg bg-primary-600/20 border border-primary-500/40 text-primary-500 flex items-center justify-center font-bold shrink-0">
               <GraduationCap className="w-4 h-4" />
             </div>
-            <div className="min-w-0">
-              <h1 className="text-xs sm:text-sm font-bold text-foreground truncate max-w-xs sm:max-w-md">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-xs sm:text-sm font-bold text-foreground truncate">
                 {attemptDetail.quiz_title}
               </h1>
-              <div className="flex items-center gap-2 text-[10px] text-slate-400 font-mono">
-                <span>{attemptDetail.student_name}</span>
+              <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground font-mono truncate">
+                <span className="truncate">{attemptDetail.student_name}</span>
                 {attemptDetail.student_identifier && (
                   <>
-                    <span>•</span>
-                    <span>{attemptDetail.student_identifier}</span>
+                    <span className="shrink-0">&bull;</span>
+                    <span className="truncate hidden xs:inline sm:inline">{attemptDetail.student_identifier}</span>
                   </>
                 )}
               </div>
             </div>
           </div>
 
-          {/* Right Header: Timer, Status Pill, Fullscreen */}
-          <div className="flex items-center gap-3 shrink-0">
-            {/* Phase 22 Unobtrusive Browser Lockdown Status */}
+          {/* Right Header: Status Pills, Timer, Theme & Fullscreen */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            {/* Phase 22 Browser Lockdown Status */}
             <div
               className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
                 tabSwitchCount > 0
-                  ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-                  : 'bg-primary-500/10 text-primary-400 border-primary-500/30'
+                  ? 'bg-amber-500/10 text-amber-600 dark:text-amber-300 border-amber-500/30'
+                  : 'bg-primary-500/10 text-primary-600 dark:text-primary-400 border-primary-500/30'
               }`}
               title={`Browser Lockdown Active • Focus Switches: ${tabSwitchCount}`}
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-primary-400" />
+              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
               <span>Lockdown Active</span>
               {tabSwitchCount > 0 && (
-                <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-amber-500/20 text-[10px] font-mono text-amber-300">
+                <span className="ml-0.5 px-1.5 rounded-full bg-amber-500/20 text-[10px] font-mono">
                   {tabSwitchCount}
                 </span>
               )}
@@ -1109,22 +1109,22 @@ export default function ExamAttemptPage() {
             {/* Phase 23 Watermark Status Pill */}
             {attemptDetail.security_policy?.watermark_code && (
               <div
-                className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border bg-indigo-500/10 text-indigo-300 border-indigo-500/30"
+                className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border-indigo-500/30"
                 title={`Forensic Watermark Active: ${attemptDetail.security_policy.watermark_code}`}
               >
-                <Fingerprint className="w-3.5 h-3.5 text-indigo-400" />
+                <Fingerprint className="w-3.5 h-3.5 shrink-0" />
                 <span>{attemptDetail.security_policy.watermark_code}</span>
               </div>
             )}
 
-            {/* Connection Status Indicator */}
+            {/* Connection Status Indicator (icon on xs mobile, pill on sm+) */}
             <div
-              className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
+              className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-[11px] font-medium border ${
                 syncStatus === 'saved'
-                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                   : syncStatus === 'syncing'
-                  ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                  : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                  ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                  : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
               }`}
               title={
                 syncStatus === 'saved'
@@ -1136,30 +1136,30 @@ export default function ExamAttemptPage() {
             >
               {syncStatus === 'saved' ? (
                 <>
-                  <Wifi className="w-3.5 h-3.5" />
-                  <span>Connected</span>
+                  <Wifi className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Connected</span>
                 </>
               ) : syncStatus === 'syncing' ? (
                 <>
-                  <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                  <span>Syncing...</span>
+                  <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping shrink-0" />
+                  <span className="hidden sm:inline">Syncing...</span>
                 </>
               ) : (
                 <>
-                  <WifiOff className="w-3.5 h-3.5" />
-                  <span>Offline</span>
+                  <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Offline</span>
                 </>
               )}
             </div>
 
             {/* Authoritative Server Countdown Timer */}
             <div
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-mono text-xs sm:text-sm font-bold border transition-colors ${
+              className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl font-mono text-xs sm:text-sm font-bold border transition-colors ${
                 isUrgentTimer
-                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse'
+                  ? 'bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-500/40 animate-pulse'
                   : isWarningTimer
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                  : 'bg-surface-elevated text-slate-200 border-surface-border'
+                  ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300 border-amber-500/40'
+                  : 'bg-surface-elevated text-foreground border-surface-border'
               }`}
               title="Official Server Remaining Time"
             >
@@ -1172,51 +1172,33 @@ export default function ExamAttemptPage() {
 
             {/* Fullscreen Button */}
             <button
+              type="button"
               onClick={toggleFullscreen}
-              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-elevated transition-colors hidden sm:block cursor-pointer"
+              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-elevated transition-colors hidden sm:inline-flex cursor-pointer"
               title="Toggle Fullscreen Mode"
             >
               {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
-
-            {/* Mobile Question Palette Drawer Trigger */}
-            <button
-              onClick={() => setIsMobilePaletteOpen(true)}
-              className="p-1.5 rounded-lg bg-surface-elevated border border-surface-border text-slate-300 lg:hidden flex items-center gap-1 text-xs"
-            >
-              <Menu className="w-4 h-4" />
-              <span>Palette</span>
-            </button>
-
-            {/* Mobile Top Submit Examination Button */}
-            <button
-              type="button"
-              onClick={handleGoToReview}
-              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold lg:hidden flex items-center gap-1 shadow-md shadow-emerald-600/30 transition-all shrink-0 cursor-pointer"
-              title="Review answers and submit exam"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>Submit</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* 2. Main Workspace Layout: Question Panel + Side Palette */}
-      <main className="max-w-7xl mx-auto w-full p-4 sm:p-6 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <main className="max-w-7xl mx-auto w-full px-3.5 py-4 sm:p-6 pb-24 lg:pb-8 flex-1 grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
         {/* Left Column: Question Workspace */}
-        <div className="lg:col-span-8 flex flex-col space-y-4">
+        <div className="lg:col-span-8 flex flex-col space-y-4 min-w-0">
           {/* Section Selection Bar */}
           {sections.length > 1 && (
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none -mx-1 px-1">
               {sections.map((sec, idx) => (
                 <button
                   key={sec.id}
+                  type="button"
                   onClick={() => navigateToQuestion(idx, 0)}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border shrink-0 cursor-pointer ${
                     currentSectionIndex === idx
                       ? 'bg-primary-600 text-white border-primary-500 shadow-md shadow-primary-500/20'
-                      : 'bg-surface-elevated text-slate-400 border-surface-border hover:text-white'
+                      : 'bg-surface-elevated text-muted-foreground border-surface-border hover:text-foreground'
                   }`}
                 >
                   {sec.title}
@@ -1227,14 +1209,14 @@ export default function ExamAttemptPage() {
 
           {/* Section Answering Rules Strip */}
           {currentSection && (
-            <div className="px-4 py-2 rounded-xl bg-surface-elevated/60 border border-surface-border/60 flex items-center justify-between text-xs text-slate-300">
-              <span className="font-semibold text-white">{currentSection.title}</span>
-              <span className="text-[11px] text-slate-400">
+            <div className="px-3.5 sm:px-4 py-2.5 rounded-xl bg-surface-elevated/70 border border-surface-border flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span className="font-semibold text-foreground">{currentSection.title}</span>
+              <span className="text-[11px]">
                 {currentSection.selection_rule === 'all_compulsory' && (
-                  <span className="text-emerald-400 font-medium">All Compulsory</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-medium">All Compulsory</span>
                 )}
                 {currentSection.selection_rule === 'answer_n_of_m' && (
-                  <span className="text-amber-400 font-medium">
+                  <span className="text-amber-600 dark:text-amber-400 font-medium">
                     Answer any {currentSection.required_question_count} of {sectionQuestions.length} (Answered: {currentSectionAnswered})
                   </span>
                 )}
@@ -1243,62 +1225,62 @@ export default function ExamAttemptPage() {
           )}
 
           {/* Question Card Box */}
-          <div className="glass-card rounded-2xl border border-surface-border p-5 sm:p-7 space-y-6">
+          <div className="glass-card rounded-2xl border border-surface-border p-4 sm:p-6 lg:p-7 space-y-5 sm:space-y-6">
             {/* Question Header: Number, Marks, Tags */}
             <div className="flex items-center justify-between border-b border-surface-border/60 pb-3.5 flex-wrap gap-2">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-1 rounded-lg bg-primary-500/10 text-primary-400 border border-primary-500/20 font-bold text-xs">
+              <div className="flex items-center flex-wrap gap-1.5 sm:gap-2">
+                <span className="px-2.5 py-1 rounded-lg bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 font-bold text-xs">
                   Question {currentQuestion.question_order}
                 </span>
-                <span className="text-[11px] uppercase font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                <span className="text-[10px] sm:text-[11px] uppercase font-mono px-2 py-0.5 rounded bg-surface-panel text-muted-foreground border border-surface-border">
                   {currentQuestion.question_type.replace('_', ' ')}
                 </span>
                 {currentQuestion.is_compulsory ? (
-                  <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                     Compulsory
                   </span>
                 ) : (
-                  <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                  <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-surface-panel text-muted-foreground border border-surface-border">
                     Optional
                   </span>
                 )}
               </div>
 
               <div className="flex items-center gap-2 text-xs font-semibold">
-                <span className="text-emerald-400">+{currentQuestion.marks}m</span>
+                <span className="text-emerald-600 dark:text-emerald-400">+{currentQuestion.marks}m</span>
                 {currentQuestion.negative_marks > 0 && (
-                  <span className="text-rose-400">(-{currentQuestion.negative_marks}m)</span>
+                  <span className="text-rose-600 dark:text-rose-400">(-{currentQuestion.negative_marks}m)</span>
                 )}
               </div>
             </div>
 
             {/* Question Body Text & Equations */}
             <div className="space-y-4">
-              <p className="text-sm sm:text-base font-medium text-white leading-relaxed whitespace-pre-line select-none">
+              <p className="text-sm sm:text-base font-medium text-foreground leading-relaxed whitespace-pre-line break-words select-none">
                 {currentQuestion.question_text}
               </p>
 
               {/* Mathematical Equation Display Notice */}
               {currentQuestion.is_mathematical && (
-                <div className="flex items-center gap-1.5 text-xs text-purple-300 font-mono bg-purple-500/10 p-2.5 rounded-xl border border-purple-500/20">
-                  <Sparkles className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+                <div className="flex items-center gap-1.5 text-xs text-purple-600 dark:text-purple-300 font-mono bg-purple-500/10 p-2.5 rounded-xl border border-purple-500/20">
+                  <Sparkles className="w-3.5 h-3.5 text-purple-500 shrink-0" />
                   <span>LaTeX / Mathematical Formulation</span>
                 </div>
               )}
 
               {/* Code Language Snippet */}
               {currentQuestion.code_language && (
-                <div className="text-[10px] font-mono text-cyan-300 bg-cyan-950/40 p-2 rounded-lg border border-cyan-800/40">
+                <div className="text-[10px] font-mono text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 p-2 rounded-lg border border-cyan-500/25">
                   Language: {currentQuestion.code_language}
                 </div>
               )}
             </div>
 
             {/* Answer Options Section */}
-            <div className="pt-2 space-y-3">
+            <div className="pt-1 space-y-3">
               {currentQuestion.question_type === 'short_answer' ? (
                 <div className="space-y-2">
-                  <label className="text-xs font-semibold text-slate-400 block">
+                  <label className="text-xs font-semibold text-muted-foreground block">
                     Type your short answer response:
                   </label>
                   <textarea
@@ -1307,7 +1289,7 @@ export default function ExamAttemptPage() {
                     onChange={(e) => handleTextChange(e.target.value)}
                     onBlur={handleTextBlur}
                     placeholder="Enter your written response here..."
-                    className="w-full p-3.5 rounded-xl bg-surface-elevated border border-surface-border text-xs text-white focus:outline-none focus:border-primary-500 resize-none transition-colors"
+                    className="w-full p-3.5 rounded-xl bg-surface-elevated border border-surface-border text-sm sm:text-xs text-foreground focus:outline-none focus:border-primary-500 resize-y transition-colors"
                   />
                 </div>
               ) : (
@@ -1319,24 +1301,24 @@ export default function ExamAttemptPage() {
                         key={opt.id}
                         type="button"
                         onClick={() => handleOptionSelect(opt.id)}
-                        className={`w-full text-left p-3.5 sm:p-4 rounded-xl border transition-all flex items-start gap-3 group ${
+                        className={`w-full min-h-[48px] text-left p-3.5 sm:p-4 rounded-xl border transition-all flex items-start gap-3 group cursor-pointer ${
                           isSelected
-                            ? 'bg-primary-600/15 border-primary-500 text-white shadow-md shadow-primary-500/10'
-                            : 'bg-surface-elevated/70 border-surface-border text-slate-300 hover:border-slate-600 hover:bg-surface-elevated'
+                            ? 'bg-primary-600/15 border-primary-500 text-foreground shadow-md shadow-primary-500/10'
+                            : 'bg-surface-elevated/80 border-surface-border text-foreground/90 hover:border-primary-500/50 hover:bg-surface-elevated'
                         }`}
                       >
-                        {/* Selector Indicator (Radio or Checkbox circle) */}
+                        {/* Selector Indicator */}
                         <div
                           className={`w-5 h-5 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
                             isSelected
                               ? 'bg-primary-600 border-primary-500 text-white'
-                              : 'border-slate-600 group-hover:border-slate-400'
+                              : 'border-surface-border bg-surface-base group-hover:border-primary-500/60'
                           }`}
                         >
                           {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
                         </div>
 
-                        <div className="flex-1 text-xs sm:text-sm leading-relaxed">
+                        <div className="flex-1 text-xs sm:text-sm leading-relaxed min-w-0 break-words">
                           <span>{opt.text}</span>
                         </div>
                       </button>
@@ -1346,14 +1328,15 @@ export default function ExamAttemptPage() {
               )}
             </div>
 
-            {/* Bottom Actions Row: Prev, Next, Clear, Review */}
-            <div className="pt-4 border-t border-surface-border/60 flex flex-col sm:flex-row items-center justify-between gap-3">
-              <div className="flex items-center gap-2 w-full sm:w-auto">
+            {/* Bottom Actions Row: Clear, Review, Prev, Next, Submit */}
+            <div className="pt-4 border-t border-surface-border/60 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 {/* Clear Answer Button */}
                 {isAnswered && (
                   <button
+                    type="button"
                     onClick={handleClearAnswer}
-                    className="px-3 py-2 rounded-xl text-xs text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 transition-colors"
+                    className="min-h-[38px] px-3 py-2 rounded-xl text-xs text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 border border-surface-border sm:border-transparent hover:border-rose-500/20 transition-colors cursor-pointer"
                   >
                     Clear Response
                   </button>
@@ -1362,11 +1345,12 @@ export default function ExamAttemptPage() {
                 {/* Mark for Review Toggle */}
                 {attemptDetail.allow_mark_for_review && (
                   <button
+                    type="button"
                     onClick={handleToggleReview}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border transition-colors ${
+                    className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
                       currentAnswer.is_flagged_for_review
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                        : 'bg-surface-elevated text-slate-400 border-surface-border hover:text-white'
+                        ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300 border-amber-500/40'
+                        : 'bg-surface-elevated text-muted-foreground border-surface-border hover:text-foreground'
                     }`}
                   >
                     <Flag className={`w-3.5 h-3.5 ${currentAnswer.is_flagged_for_review ? 'fill-current' : ''}`} />
@@ -1376,43 +1360,45 @@ export default function ExamAttemptPage() {
               </div>
 
               {/* Prev / Next / Submit Controls */}
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
                 {attemptDetail.allow_previous_nav && (
                   <button
+                    type="button"
                     onClick={handlePrevQuestion}
                     disabled={currentQuestionIndex === 0 && currentSectionIndex === 0}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-surface-elevated hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed border border-surface-border text-xs text-white font-medium transition-colors cursor-pointer"
+                    className="min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl bg-surface-elevated hover:bg-surface-panel disabled:opacity-35 disabled:cursor-not-allowed border border-surface-border text-xs text-foreground font-medium transition-colors cursor-pointer"
                   >
-                    <ChevronLeft className="w-4 h-4" />
+                    <ChevronLeft className="w-4 h-4 shrink-0" />
                     <span>Previous</span>
                   </button>
                 )}
 
                 {!isLastQuestion ? (
                   <button
+                    type="button"
                     onClick={handleNextQuestion}
-                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-xs font-semibold text-white shadow-md shadow-primary-500/20 transition-all cursor-pointer"
+                    className="min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-xs font-semibold text-white shadow-md shadow-primary-500/20 transition-all cursor-pointer"
                   >
                     <span>Next Question</span>
-                    <ChevronRight className="w-4 h-4" />
+                    <ChevronRight className="w-4 h-4 shrink-0" />
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={handleGoToReview}
-                    className="inline-flex items-center gap-2 px-6 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-bold text-white shadow-lg shadow-emerald-500/30 ring-2 ring-emerald-500/40 transition-all cursor-pointer"
+                    className="min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-bold text-white shadow-lg shadow-emerald-500/30 ring-2 ring-emerald-500/40 transition-all cursor-pointer"
                   >
-                    <Send className="w-4 h-4" />
+                    <Send className="w-4 h-4 shrink-0" />
                     <span>Submit Examination</span>
                   </button>
                 )}
 
-                {/* Direct submit shortcut visible on mobile and desktop */}
+                {/* Direct submit shortcut visible on desktop inline (mobile already has sticky bottom bar) */}
                 {!isLastQuestion && (
                   <button
                     type="button"
                     onClick={handleGoToReview}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-400 border border-emerald-500/30 text-xs font-semibold transition-colors cursor-pointer"
+                    className="hidden sm:inline-flex min-h-[40px] items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-xs font-semibold transition-colors cursor-pointer"
                     title="Review answers & finalize submission"
                   >
                     <Send className="w-3.5 h-3.5" />
@@ -1424,47 +1410,47 @@ export default function ExamAttemptPage() {
           </div>
         </div>
 
-        {/* Right Column: Desktop Responsive Question Palette */}
-        <aside className="lg:col-span-4 hidden lg:block space-y-4">
-          <div className="glass-card rounded-2xl border border-surface-border p-5 space-y-4 sticky top-16">
-            <div className="flex items-center justify-between border-b border-surface-border/60 pb-3">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
-                <Layers className="w-4 h-4 text-primary-400" />
+        {/* Right Column: Desktop/Laptop Responsive Question Palette */}
+        <aside className="lg:col-span-4 hidden lg:block min-w-0">
+          <div className="glass-card rounded-2xl border border-surface-border p-4 xl:p-5 space-y-4 sticky top-[4.5rem] max-h-[calc(100dvh-5.5rem)] flex flex-col">
+            <div className="flex items-center justify-between border-b border-surface-border/60 pb-3 shrink-0">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
+                <Layers className="w-4 h-4 text-primary-500" />
                 <span>Question Palette</span>
               </h2>
 
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-panel text-muted-foreground border border-surface-border">
                 {allQuestions.length} Questions
               </span>
             </div>
 
-            {/* 4-Stat Palette Legend with explicit visual shapes and icons */}
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <div className="flex items-center gap-2 p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-300">
+            {/* 4-Stat Palette Legend */}
+            <div className="grid grid-cols-2 gap-2 text-[11px] shrink-0">
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-300">
                 <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
                 <span>Answered ({answeredCount})</span>
               </div>
-              <div className="flex items-center gap-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300">
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-300">
                 <Flag className="w-3.5 h-3.5 shrink-0 fill-current" />
                 <span>Review ({flaggedCount})</span>
               </div>
-              <div className="flex items-center gap-2 p-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-300">
-                <span className="w-2.5 h-2.5 rounded-full border border-slate-400 shrink-0" />
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-elevated border border-surface-border text-foreground">
+                <span className="w-2.5 h-2.5 rounded-full border border-muted-foreground shrink-0" />
                 <span>Unanswered ({unansweredCount})</span>
               </div>
-              <div className="flex items-center gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800 text-slate-500">
-                <span className="w-2 h-2 rounded-full bg-slate-600 shrink-0" />
+              <div className="flex items-center gap-2 p-2 rounded-lg bg-surface-panel border border-surface-border text-muted-foreground">
+                <span className="w-2 h-2 rounded-full bg-muted-foreground/50 shrink-0" />
                 <span>Not Visited ({notVisitedCount})</span>
               </div>
             </div>
 
-            {/* Question Number Tiles */}
-            <div className="pt-2 space-y-3">
+            {/* Question Number Tiles (Scrollable on compact laptops) */}
+            <div className="pt-1 space-y-3 overflow-y-auto flex-1 min-h-0 pr-1">
               {sections.map((sec, secIdx) => {
                 const qList = allQuestions.filter((q) => q.section_id === sec.id);
                 return (
                   <div key={sec.id} className="space-y-1.5">
-                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">
+                    <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider block truncate">
                       {sec.title}
                     </span>
 
@@ -1481,9 +1467,9 @@ export default function ExamAttemptPage() {
                             key={q.id}
                             type="button"
                             onClick={() => navigateToQuestion(secIdx, qIdx)}
-                            className={`h-9 rounded-xl font-bold text-xs flex items-center justify-center relative transition-all border ${
+                            className={`h-9 rounded-xl font-bold text-xs flex items-center justify-center relative transition-all border cursor-pointer ${
                               isCurr
-                                ? 'ring-2 ring-primary-400 border-white text-white'
+                                ? 'ring-2 ring-primary-500 ring-offset-1 ring-offset-surface-base'
                                 : ''
                             } ${
                               isAns
@@ -1491,14 +1477,14 @@ export default function ExamAttemptPage() {
                                 : isFlag
                                 ? 'bg-amber-500 text-slate-950 border-amber-400'
                                 : isVis
-                                ? 'bg-slate-800 text-slate-200 border-slate-700'
-                                : 'bg-slate-900/60 text-slate-500 border-slate-800'
+                                ? 'bg-surface-elevated text-foreground border-surface-border'
+                                : 'bg-surface-panel/70 text-muted-foreground border-surface-border/70'
                             }`}
                             title={`Question ${q.question_order}`}
                           >
                             <span>{q.question_order}</span>
                             {isFlag && (
-                              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-slate-950" />
+                              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-surface-base" />
                             )}
                           </button>
                         );
@@ -1510,13 +1496,13 @@ export default function ExamAttemptPage() {
             </div>
 
             {/* Finish & Review Action Link */}
-            <div className="pt-3 border-t border-surface-border/60">
+            <div className="pt-3 border-t border-surface-border/60 shrink-0">
               <button
                 type="button"
                 onClick={handleGoToReview}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-brand-600 to-cyber-purple hover:opacity-90 text-white text-xs font-bold shadow-lg shadow-purple-500/20 transition-all text-center cursor-pointer"
+                className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2.5 rounded-xl bg-gradient-to-r from-brand-600 to-cyber-purple hover:opacity-95 text-white text-xs font-bold shadow-lg shadow-purple-500/20 transition-all text-center cursor-pointer"
               >
-                <Send className="w-3.5 h-3.5" />
+                <Send className="w-3.5 h-3.5 shrink-0" />
                 <span>Review &amp; Finalize Submission</span>
               </button>
             </div>
@@ -1524,25 +1510,26 @@ export default function ExamAttemptPage() {
         </aside>
       </main>
 
-      {/* Mobile Sticky Bottom Submission Bar */}
-      <div className="lg:hidden sticky bottom-0 left-0 right-0 z-30 p-3 bg-surface-base/95 backdrop-blur-md border-t border-surface-border flex items-center justify-between gap-2 shadow-2xl">
+      {/* Mobile Sticky Bottom Submission & Navigation Bar */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-30 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] glass-nav border-t border-surface-border flex items-center justify-between gap-2 shadow-2xl">
         <button
           type="button"
           onClick={() => setIsMobilePaletteOpen(true)}
-          className="px-2.5 py-1.5 rounded-xl bg-surface-elevated border border-surface-border text-xs text-slate-300 font-medium flex items-center gap-1.5 shrink-0"
+          className="min-h-[40px] px-2.5 py-2 rounded-xl bg-surface-elevated border border-surface-border text-xs text-foreground font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
         >
-          <Layers className="w-3.5 h-3.5 text-primary-400" />
-          <span>Palette ({answeredCount}/{allQuestions.length})</span>
+          <Layers className="w-3.5 h-3.5 text-primary-500 shrink-0" />
+          <span>{answeredCount}/{allQuestions.length}</span>
         </button>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 min-w-0">
           {attemptDetail.allow_previous_nav && (
             <button
               type="button"
               onClick={handlePrevQuestion}
               disabled={currentQuestionIndex === 0 && currentSectionIndex === 0}
-              className="p-2 rounded-xl bg-surface-elevated disabled:opacity-30 border border-surface-border text-xs text-white"
+              className="min-h-[40px] min-w-[40px] p-2 rounded-xl bg-surface-elevated disabled:opacity-35 border border-surface-border text-xs text-foreground flex items-center justify-center cursor-pointer"
               title="Previous Question"
+              aria-label="Previous Question"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -1552,7 +1539,7 @@ export default function ExamAttemptPage() {
             <button
               type="button"
               onClick={handleNextQuestion}
-              className="px-3 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-xs font-semibold text-white shadow-md flex items-center gap-1"
+              className="min-h-[40px] px-3 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-xs font-semibold text-white shadow-md flex items-center gap-1 cursor-pointer"
             >
               <span>Next</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -1562,9 +1549,9 @@ export default function ExamAttemptPage() {
           <button
             type="button"
             onClick={handleGoToReview}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-lg flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-lg flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
               isLastQuestion
-                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 shadow-emerald-500/30 ring-2 ring-emerald-400/40 animate-pulse'
+                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 shadow-emerald-500/30 ring-2 ring-emerald-400/40'
                 : 'bg-emerald-600 hover:bg-emerald-500'
             }`}
           >
@@ -1576,21 +1563,52 @@ export default function ExamAttemptPage() {
 
       {/* 3. Mobile Question Palette Drawer Modal */}
       {isMobilePaletteOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md lg:hidden flex justify-end">
-          <div className="w-full max-w-xs bg-slate-900 h-full p-5 flex flex-col justify-between border-l border-surface-border">
-            <div className="space-y-4 overflow-y-auto">
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-md lg:hidden flex justify-end"
+          onClick={() => setIsMobilePaletteOpen(false)}
+        >
+          <div
+            className="w-[min(22rem,90vw)] bg-surface-base text-foreground h-[100dvh] p-4 sm:p-5 flex flex-col justify-between border-l border-surface-border shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-4 overflow-y-auto flex-1 min-h-0 pr-1">
               <div className="flex items-center justify-between border-b border-surface-border pb-3">
-                <span className="text-xs font-bold text-white uppercase">Question Palette</span>
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-primary-500" />
+                  <span className="text-xs font-bold text-foreground uppercase tracking-wider">Question Palette</span>
+                </div>
                 <button
+                  type="button"
                   onClick={() => setIsMobilePaletteOpen(false)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-white"
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-elevated cursor-pointer"
+                  aria-label="Close palette"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
+              {/* Compact 2x2 Legend */}
+              <div className="grid grid-cols-2 gap-2 text-[11px]">
+                <div className="flex items-center gap-1.5 p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-300">
+                  <Check className="w-3 h-3 shrink-0" />
+                  <span>Answered ({answeredCount})</span>
+                </div>
+                <div className="flex items-center gap-1.5 p-2 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-300">
+                  <Flag className="w-3 h-3 shrink-0 fill-current" />
+                  <span>Review ({flaggedCount})</span>
+                </div>
+                <div className="flex items-center gap-1.5 p-2 rounded-lg bg-surface-elevated border border-surface-border text-foreground">
+                  <span className="w-2 h-2 rounded-full border border-muted-foreground shrink-0" />
+                  <span>Skipped ({unansweredCount})</span>
+                </div>
+                <div className="flex items-center gap-1.5 p-2 rounded-lg bg-surface-panel border border-surface-border text-muted-foreground">
+                  <span className="w-2 h-2 rounded-full bg-muted-foreground/50 shrink-0" />
+                  <span>Unvisited ({notVisitedCount})</span>
+                </div>
+              </div>
+
               {/* Mobile Palette Tiles */}
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-5 gap-2 pb-2">
                 {allQuestions.map((q) => {
                   const secIdx = sections.findIndex((s) => s.id === q.section_id);
                   const qIdx = (sections[secIdx] ? allQuestions.filter((item) => item.section_id === sections[secIdx].id) : allQuestions).findIndex((item) => item.id === q.id);
@@ -1598,40 +1616,47 @@ export default function ExamAttemptPage() {
                   const isAns = ans && (ans.selected_option_ids.length > 0 || ans.text_response.trim().length > 0);
                   const isFlag = ans && ans.is_flagged_for_review;
                   const isVis = visitedQuestionIds.has(q.id);
+                  const isCurr = q.id === currentQuestion.id;
 
                   return (
                     <button
                       key={q.id}
+                      type="button"
                       onClick={() => navigateToQuestion(secIdx >= 0 ? secIdx : 0, qIdx >= 0 ? qIdx : 0)}
-                      className={`h-10 rounded-xl font-bold text-xs flex items-center justify-center border ${
+                      className={`h-10 rounded-xl font-bold text-xs flex items-center justify-center relative border cursor-pointer ${
+                        isCurr ? 'ring-2 ring-primary-500 ring-offset-1 ring-offset-surface-base' : ''
+                      } ${
                         isAns
                           ? 'bg-emerald-600 text-white border-emerald-500'
                           : isFlag
                           ? 'bg-amber-500 text-slate-950 border-amber-400'
                           : isVis
-                          ? 'bg-slate-800 text-slate-200 border-slate-700'
-                          : 'bg-slate-900 text-slate-500 border-slate-800'
+                          ? 'bg-surface-elevated text-foreground border-surface-border'
+                          : 'bg-surface-panel text-muted-foreground border-surface-border/70'
                       }`}
                     >
-                      {q.question_order}
+                      <span>{q.question_order}</span>
+                      {isFlag && (
+                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-surface-base" />
+                      )}
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            <div className="pt-4 border-t border-surface-border space-y-2">
-              <div className="flex items-center justify-between text-xs text-slate-400">
+            <div className="pt-4 border-t border-surface-border space-y-2.5 shrink-0">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>Total Answered:</span>
-                <span className="font-bold text-emerald-400">{answeredCount} of {allQuestions.length}</span>
+                <span className="font-bold text-emerald-600 dark:text-emerald-400">{answeredCount} of {allQuestions.length}</span>
               </div>
               <button
                 type="button"
                 onClick={handleGoToReview}
-                className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-500/25 transition-all text-center cursor-pointer"
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-500/25 transition-all text-center cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>Submit Examination</span>
+                <span>Review &amp; Submit Examination</span>
               </button>
             </div>
           </div>
@@ -1681,26 +1706,27 @@ export default function ExamAttemptPage() {
 
       {/* Phase 14: Non-Accusatory Security Reminder Modal */}
       {securityWarning && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="max-w-md w-full glass-card rounded-2xl border border-amber-500/40 p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-md w-full glass-card rounded-2xl border border-amber-500/40 bg-surface-elevated p-5 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+              <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0">
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-white">Examination Focus Notice</h3>
-                <p className="text-[11px] text-slate-400">Integrity and Focus Safeguard</p>
+                <h3 className="text-sm font-bold text-foreground">Examination Focus Notice</h3>
+                <p className="text-[11px] text-muted-foreground">Integrity and Focus Safeguard</p>
               </div>
             </div>
-            <p className="text-xs text-slate-300 leading-relaxed">
+            <p className="text-xs text-foreground/90 leading-relaxed">
               {securityWarning}
             </p>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-muted-foreground">
               Please keep this examination tab focused in full view. Remaining focused avoids interruptions during submission.
             </p>
             <button
+              type="button"
               onClick={() => setSecurityWarning(null)}
-              className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition"
+              className="w-full min-h-[42px] py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition cursor-pointer"
             >
               I Understand &amp; Continue
             </button>

@@ -107,26 +107,26 @@ export function FullscreenGate({
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="max-w-md w-full glass-card rounded-2xl border border-primary-500/40 bg-slate-900/95 p-6 sm:p-7 space-y-5 text-center shadow-2xl">
+          <div className="max-w-md w-full max-h-[90dvh] overflow-y-auto glass-card rounded-2xl border border-primary-500/40 bg-surface-elevated p-5 sm:p-7 space-y-4 sm:space-y-5 text-center shadow-2xl my-auto">
             <div
-              className={`w-14 h-14 rounded-2xl mx-auto flex items-center justify-center border ${
+              className={`w-12 h-12 sm:w-14 sm:h-14 rounded-2xl mx-auto flex items-center justify-center border ${
                 isPaused
-                  ? 'bg-rose-500/15 border-rose-500/30 text-rose-400'
-                  : 'bg-primary-500/15 border-primary-500/30 text-primary-400'
+                  ? 'bg-rose-500/15 border-rose-500/30 text-rose-500 dark:text-rose-400'
+                  : 'bg-primary-500/15 border-primary-500/30 text-primary-500 dark:text-primary-400'
               }`}
             >
-              {isPaused ? <AlertTriangle className="w-7 h-7" /> : <Maximize2 className="w-7 h-7" />}
+              {isPaused ? <AlertTriangle className="w-6 h-6 sm:w-7 sm:h-7" /> : <Maximize2 className="w-6 h-6 sm:w-7 sm:h-7" />}
             </div>
 
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider bg-amber-500/15 border border-amber-500/30 text-amber-300">
-                <ShieldAlert className="w-3 h-3" />
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-300">
+                <ShieldAlert className="w-3 h-3 shrink-0" />
                 <span>{mode === 'pre_exam' ? 'Pre-Exam Requirement' : 'Active Exam Safeguard'}</span>
               </div>
 
-              <h2 className="text-lg font-bold text-white">
+              <h2 className="text-base sm:text-lg font-bold text-foreground">
                 {isPaused
                   ? 'Examination Paused — Full-Screen Required'
                   : mode === 'pre_exam'
@@ -134,21 +134,21 @@ export function FullscreenGate({
                     : 'Full-Screen Mode Required'}
               </h2>
 
-              <p className="text-xs text-slate-300 leading-relaxed">
+              <p className="text-xs text-muted-foreground leading-relaxed">
                 {mode === 'pre_exam'
                   ? 'This page is blurred until your browser enters full-screen mode. Please switch to full-screen before entering the examination.'
                   : 'You are not in full-screen mode, so the examination screen has been blurred. Please return to full-screen mode to continue your exam.'}
               </p>
 
               {mode === 'in_exam' && exitCount > 0 && (
-                <p className="text-[11px] font-mono text-rose-300">
+                <p className="text-[11px] font-mono text-rose-500 dark:text-rose-300">
                   Full-screen exits detected: {exitCount}
                 </p>
               )}
             </div>
 
             {fsError && (
-              <p className="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5">
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-2.5">
                 {fsError}
               </p>
             )}
@@ -156,13 +156,13 @@ export function FullscreenGate({
             <button
               type="button"
               onClick={handleRequestFullscreen}
-              className={`w-full py-3 rounded-xl font-semibold text-xs text-white transition shadow-lg flex items-center justify-center gap-2 cursor-pointer ${
+              className={`w-full min-h-[44px] py-3 rounded-xl font-semibold text-xs sm:text-sm text-white transition shadow-lg flex items-center justify-center gap-2 cursor-pointer ${
                 isPaused
                   ? 'bg-rose-600 hover:bg-rose-500 shadow-rose-600/25'
                   : 'bg-primary-600 hover:bg-primary-500 shadow-primary-500/25'
               }`}
             >
-              <Maximize2 className="w-4 h-4" />
+              <Maximize2 className="w-4 h-4 shrink-0" />
               <span>{mode === 'pre_exam' ? 'Enter Full-Screen Mode' : 'Return to Full-Screen Mode'}</span>
             </button>
           </div>

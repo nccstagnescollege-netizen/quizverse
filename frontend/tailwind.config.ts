@@ -24,6 +24,22 @@ const config: Config = {
           800: '#1e2cb0',
           900: '#1b278e',
         },
+        primary: {
+          50: '#f0f5ff',
+          100: '#e0ebff',
+          200: '#c7d9fe',
+          300: '#a3beff',
+          400: '#7599ff',
+          500: '#4668fa',
+          600: '#2b44ef',
+          700: '#2032d6',
+          800: '#1e2cb0',
+          900: '#1b278e',
+        },
+        muted: {
+          DEFAULT: 'var(--surface-panel)',
+          foreground: 'var(--text-secondary)',
+        },
         cyber: {
           cyan: '#00f5d4',
           purple: '#9d4edd',

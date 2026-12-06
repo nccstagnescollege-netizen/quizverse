@@ -135,15 +135,15 @@ export function DevicePreparationCheck({
   };
 
   return (
-    <div className="w-full max-w-2xl mx-auto p-6 rounded-3xl bg-surface-card border border-surface-border shadow-xl space-y-6">
+    <div className="w-full p-4 sm:p-6 rounded-2xl glass-card border border-surface-border shadow-xl space-y-5">
       {/* Header */}
-      <div className="flex items-center gap-3 border-b border-surface-border pb-4">
-        <div className="p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
-          <ShieldCheck className="w-6 h-6" />
+      <div className="flex items-start sm:items-center gap-3 border-b border-surface-border pb-4">
+        <div className="p-2.5 sm:p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-500 dark:text-cyan-400 shrink-0">
+          <ShieldCheck className="w-5 h-5 sm:w-6 sm:h-6" />
         </div>
-        <div>
-          <h2 className="text-lg font-bold text-white">Pre-Flight Device Preparation</h2>
-          <p className="text-xs text-slate-400">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-bold text-foreground">Pre-Flight Device Preparation</h2>
+          <p className="text-xs text-muted-foreground">
             Configure your environment to prevent calls, notifications, and technical interruptions.
           </p>
         </div>
@@ -153,20 +153,20 @@ export function DevicePreparationCheck({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {/* Diagnostic 1: Power & Battery */}
         <div className="p-3.5 rounded-2xl bg-surface-elevated border border-surface-border space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="flex items-center gap-1.5 font-semibold">
-              {isCharging ? <BatteryCharging className="w-4 h-4 text-emerald-400" /> : <Battery className="w-4 h-4 text-amber-400" />}
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1.5 font-semibold text-foreground">
+              {isCharging ? <BatteryCharging className="w-4 h-4 text-emerald-500" /> : <Battery className="w-4 h-4 text-amber-500" />}
               Power State
             </span>
             {batteryLevel !== null ? (
-              <span className={`font-mono text-xs font-bold ${batteryLevel > 30 ? 'text-emerald-400' : 'text-rose-400'}`}>
+              <span className={`font-mono text-xs font-bold ${batteryLevel > 30 ? 'text-emerald-500' : 'text-rose-500'}`}>
                 {batteryLevel}%
               </span>
             ) : (
-              <span className="text-[10px] text-slate-500">AC / Plugged</span>
+              <span className="text-[10px] text-muted-foreground">AC / Plugged</span>
             )}
           </div>
-          <p className="text-[11px] text-slate-300">
+          <p className="text-[11px] text-muted-foreground">
             {isCharging
               ? 'Device is charging.'
               : batteryLevel && batteryLevel < 40
@@ -177,51 +177,52 @@ export function DevicePreparationCheck({
 
         {/* Diagnostic 2: Connectivity */}
         <div className="p-3.5 rounded-2xl bg-surface-elevated border border-surface-border space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="flex items-center gap-1.5 font-semibold">
-              <Wifi className={`w-4 h-4 ${networkOnline ? 'text-emerald-400' : 'text-rose-400'}`} />
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1.5 font-semibold text-foreground">
+              <Wifi className={`w-4 h-4 ${networkOnline ? 'text-emerald-500' : 'text-rose-500'}`} />
               Connectivity
             </span>
             <button
+              type="button"
               onClick={measureNetworkLatency}
               disabled={measuringPing}
-              className="text-[10px] text-cyan-400 hover:text-cyan-300 flex items-center gap-0.5"
+              className="text-[10px] text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-0.5 cursor-pointer"
             >
               <RefreshCw className={`w-3 h-3 ${measuringPing ? 'animate-spin' : ''}`} />
               {networkLatency !== null ? `${networkLatency}ms` : 'Ping'}
             </button>
           </div>
-          <p className="text-[11px] text-slate-300">
+          <p className="text-[11px] text-muted-foreground">
             {networkOnline ? 'Stable connection detected.' : 'Offline! Connect to internet.'}
           </p>
         </div>
 
         {/* Diagnostic 3: Operating System */}
         <div className="p-3.5 rounded-2xl bg-surface-elevated border border-surface-border space-y-1">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="flex items-center gap-1.5 font-semibold">
+          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1.5 font-semibold text-foreground">
               {platform === 'android' || platform === 'ios' ? (
-                <Smartphone className="w-4 h-4 text-purple-400" />
+                <Smartphone className="w-4 h-4 text-purple-500" />
               ) : (
-                <Laptop className="w-4 h-4 text-purple-400" />
+                <Laptop className="w-4 h-4 text-purple-500" />
               )}
               Station OS
             </span>
-            <span className="capitalize font-mono text-[10px] text-purple-300 font-semibold">{platform}</span>
+            <span className="capitalize font-mono text-[10px] text-purple-600 dark:text-purple-300 font-semibold">{platform}</span>
           </div>
-          <p className="text-[11px] text-slate-300">
+          <p className="text-[11px] text-muted-foreground">
             {platform === 'android' || platform === 'ios' ? 'Mobile secure mode ready.' : 'Desktop workstation ready.'}
           </p>
         </div>
       </div>
 
       {/* Platform-Specific Do Not Disturb Instructions */}
-      <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-slate-200 space-y-2">
-        <div className="flex items-center gap-2 text-amber-400 font-bold text-xs uppercase tracking-wide">
-          <BellOff className="w-4 h-4" />
+      <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 space-y-2">
+        <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400 font-bold text-xs uppercase tracking-wide">
+          <BellOff className="w-4 h-4 shrink-0" />
           <span>Recommended Settings for {platform === 'macos' ? 'macOS' : platform.toUpperCase()}</span>
         </div>
-        <div className="text-xs text-slate-300 leading-relaxed">
+        <div className="text-xs text-foreground/90 leading-relaxed">
           {platform === 'android' && (
             <p>
               Swipe down from the top to open <strong>Quick Settings</strong> and tap <strong>Do Not Disturb</strong>.
@@ -258,19 +259,19 @@ export function DevicePreparationCheck({
       </div>
 
       {/* Candidate Checklist */}
-      <div className="space-y-3 pt-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Preparation Checklist</h3>
+      <div className="space-y-2.5 pt-1">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Preparation Checklist</h3>
 
         <label className="flex items-start gap-3 p-3 rounded-xl bg-surface-elevated border border-surface-border cursor-pointer hover:border-cyan-500/50 transition-colors">
           <input
             type="checkbox"
             checked={confirmedBattery}
             onChange={(e) => setConfirmedBattery(e.target.checked)}
-            className="mt-0.5 rounded text-cyan-600 focus:ring-cyan-500 h-4 w-4"
+            className="mt-0.5 rounded text-cyan-600 focus:ring-cyan-500 h-4 w-4 shrink-0"
           />
           <div className="text-xs">
-            <span className="font-semibold text-white">Power & Battery</span>
-            <p className="text-slate-400 text-[11px]">My device is connected to power or has sufficient battery (≥ 50%) for the duration of the exam.</p>
+            <span className="font-semibold text-foreground">Power &amp; Battery</span>
+            <p className="text-muted-foreground text-[11px]">My device is connected to power or has sufficient battery (≥ 50%) for the duration of the exam.</p>
           </div>
         </label>
 
@@ -279,11 +280,11 @@ export function DevicePreparationCheck({
             type="checkbox"
             checked={confirmedDnd}
             onChange={(e) => setConfirmedDnd(e.target.checked)}
-            className="mt-0.5 rounded text-cyan-600 focus:ring-cyan-500 h-4 w-4"
+            className="mt-0.5 rounded text-cyan-600 focus:ring-cyan-500 h-4 w-4 shrink-0"
           />
           <div className="text-xs">
-            <span className="font-semibold text-white">Do Not Disturb / Notification Muting</span>
-            <p className="text-slate-400 text-[11px]">I have enabled Do Not Disturb or silenced notifications to prevent incoming calls and alerts.</p>
+            <span className="font-semibold text-foreground">Do Not Disturb / Notification Muting</span>
+            <p className="text-muted-foreground text-[11px]">I have enabled Do Not Disturb or silenced notifications to prevent incoming calls and alerts.</p>
           </div>
         </label>
 
@@ -292,11 +293,11 @@ export function DevicePreparationCheck({
             type="checkbox"
             checked={confirmedApps}
             onChange={(e) => setConfirmedApps(e.target.checked)}
-            className="mt-0.5 rounded text-cyan-600 focus:ring-cyan-500 h-4 w-4"
+            className="mt-0.5 rounded text-cyan-600 focus:ring-cyan-500 h-4 w-4 shrink-0"
           />
           <div className="text-xs">
-            <span className="font-semibold text-white">Closed Unrelated Applications</span>
-            <p className="text-slate-400 text-[11px]">I have closed background applications, secondary browser tabs, and communication tools.</p>
+            <span className="font-semibold text-foreground">Closed Unrelated Applications</span>
+            <p className="text-muted-foreground text-[11px]">I have closed background applications, secondary browser tabs, and communication tools.</p>
           </div>
         </label>
 
@@ -305,34 +306,35 @@ export function DevicePreparationCheck({
             type="checkbox"
             checked={confirmedNetwork}
             onChange={(e) => setConfirmedNetwork(e.target.checked)}
-            className="mt-0.5 rounded text-cyan-600 focus:ring-cyan-500 h-4 w-4"
+            className="mt-0.5 rounded text-cyan-600 focus:ring-cyan-500 h-4 w-4 shrink-0"
           />
           <div className="text-xs">
-            <span className="font-semibold text-white">Stable Internet Connection</span>
-            <p className="text-slate-400 text-[11px]">I have verified my Wi-Fi or cellular data connection. Saved answers will synchronize automatically.</p>
+            <span className="font-semibold text-foreground">Stable Internet Connection</span>
+            <p className="text-muted-foreground text-[11px]">I have verified my Wi-Fi or cellular data connection. Saved answers will synchronize automatically.</p>
           </div>
         </label>
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" />
           <span>{error}</span>
         </div>
       )}
 
       {/* Action Button */}
-      <div className="flex items-center justify-between pt-2">
-        <span className="text-xs text-slate-400">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+        <span className="text-xs text-muted-foreground">
           {allConfirmed ? 'All checklist items confirmed' : 'Please check all items above to proceed'}
         </span>
         <button
+          type="button"
           onClick={handleProceed}
           disabled={!allConfirmed || submitting}
-          className={`px-6 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 transition-all ${
+          className={`w-full sm:w-auto min-h-[42px] px-5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all ${
             allConfirmed && !submitting
-              ? 'bg-cyan-600 hover:bg-cyan-500 text-white shadow-lg shadow-cyan-600/30'
-              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+              ? 'bg-cyan-600 hover:bg-cyan-500 text-white shadow-lg shadow-cyan-600/30 cursor-pointer'
+              : 'bg-surface-panel text-muted-foreground border border-surface-border cursor-not-allowed opacity-70'
           }`}
         >
           {submitting ? (
@@ -341,7 +343,7 @@ export function DevicePreparationCheck({
             </>
           ) : (
             <>
-              Proceed to Examination <ArrowRight className="w-4 h-4" />
+              Proceed to Examination <ArrowRight className="w-4 h-4 shrink-0" />
             </>
           )}
         </button>
