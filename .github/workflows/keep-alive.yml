@@ -1,8 +1,8 @@
 name: Backend Keep-Alive Ping
 
-# Pings /health/live every 10 minutes to reduce Render Free Tier cold starts
-# once BACKEND_KEEPALIVE_URL is configured under GitHub Actions Variables
-# (e.g. https://your-backend.onrender.com/health/live).
+# Pings /health/live every 10 minutes to reduce Render Free Tier cold starts.
+# Uses repository variable BACKEND_KEEPALIVE_URL when set, otherwise defaults
+# to https://quizverse-ymsg.onrender.com/health/live.
 # Note: For strict 5-minute intervals without GitHub cron jitter during exams,
 # pairing this with a free UptimeRobot HTTP monitor on /health/live is recommended.
 on:
@@ -15,14 +15,11 @@ jobs:
     name: Keep Backend Warm
     runs-on: ubuntu-latest
     steps:
-      - name: Ping /health/live if configured
+      - name: Ping /health/live
         env:
-          KEEPALIVE_URL: ${{ vars.BACKEND_KEEPALIVE_URL }}
+          KEEPALIVE_URL: ${{ vars.BACKEND_KEEPALIVE_URL || 'https://quizverse-ymsg.onrender.com/health/live' }}
         run: |
-          if [ -z "$KEEPALIVE_URL" ]; then
-            echo "BACKEND_KEEPALIVE_URL repository variable is not set; skipping keep-alive ping."
-            exit 0
-          fi
-          curl -fsS --max-time 25 --retry 2 "$KEEPALIVE_URL"
+          echo "Pinging $KEEPALIVE_URL ..."
+          curl -fsS --max-time 60 --retry 2 "$KEEPALIVE_URL"
           echo ""
           echo "Keep-alive ping succeeded."
