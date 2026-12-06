@@ -216,7 +216,7 @@ export function LiveProctoringMonitor({
 
     async function acquireStreamWithFallback(): Promise<MediaStream | null> {
       const videoConstraint: MediaTrackConstraints | boolean = webcamRequired
-        ? { width: { ideal: 320 }, height: { ideal: 240 } }
+        ? { width: { ideal: 640 }, height: { ideal: 480 } }
         : false;
       const audioConstraint: boolean = micRequired;
 

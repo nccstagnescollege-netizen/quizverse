@@ -948,8 +948,8 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
               </div>
             </div>
 
-            {/* Video Viewport */}
-            <div className="relative flex-1 min-h-[260px] max-h-[65vh] w-full bg-black flex items-center justify-center overflow-hidden">
+            {/* Video Viewport (Explicit definite height so object-contain never overflows or crops) */}
+            <div className="relative w-full h-[60vh] min-h-[260px] bg-black flex items-center justify-center overflow-hidden p-2">
               {(() => {
                 const enlStream = remoteStreamsRef.current.get(enlargedStudent.peer_id);
                 const enlHasVideo = Boolean(enlStream && enlStream.getVideoTracks().length > 0);
@@ -967,7 +967,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                   );
                 }
                 return (
-                  <div className="relative w-full h-full max-h-[65vh] flex items-center justify-center">
+                  <div className="relative w-full h-full flex items-center justify-center overflow-hidden">
                     {enlHasVideo && (
                       <video
                         ref={(el) => {
@@ -994,11 +994,16 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                         autoPlay
                         playsInline
                         muted={true}
-                        className={`max-w-full max-h-[65vh] w-full h-full object-contain ${enlPlaying ? 'opacity-100' : 'opacity-0'}`}
+                        style={{ maxWidth: '100%', maxHeight: '100%', width: '100%', height: '100%', objectFit: 'contain' }}
+                        className={enlPlaying ? 'opacity-100' : 'opacity-0'}
                       />
                     )}
                     {!enlPlaying && enlRelay && (
-                      <img src={enlRelay} alt={enlargedStudent.candidate_name} className="max-w-full max-h-[65vh] w-full h-full object-contain" />
+                      <img
+                        src={enlRelay}
+                        alt={enlargedStudent.candidate_name}
+                        style={{ maxWidth: '100%', maxHeight: '100%', width: '100%', height: '100%', objectFit: 'contain' }}
+                      />
                     )}
                     {!enlPlaying && !enlRelay && (
                       <div className="text-center space-y-2 p-6">
