@@ -45,11 +45,13 @@ from backend.app.services.manual_quiz_service import (
     get_quiz_preview,
     verify_quiz_access,
 )
+from backend.app.services.admin_cache_service import redis_invalidate_after
 
 router = APIRouter()
 
 
 @router.post("/manual", response_model=Dict[str, Any], status_code=status.HTTP_201_CREATED, summary="Create manual quiz")
+@redis_invalidate_after("quizzes", "dashboard", "analytics")
 def api_create_manual_quiz(
     payload: ManualQuizCreateRequest,
     db: Session = Depends(get_db),
@@ -81,6 +83,7 @@ def api_get_quiz_editor(
 
 
 @router.patch("/{quiz_id}/details", response_model=Dict[str, Any], summary="Update quiz details")
+@redis_invalidate_after("quizzes", "dashboard")
 def api_update_quiz_details(
     quiz_id: uuid.UUID,
     payload: QuizDetailsUpdateRequest,
@@ -350,6 +353,7 @@ def api_validate_quiz(
 
 
 @router.post("/{quiz_id}/save-draft", response_model=Dict[str, Any], summary="Save draft snapshot")
+@redis_invalidate_after("quizzes", "dashboard")
 def api_save_draft(
     quiz_id: uuid.UUID,
     payload: SaveDraftRequest,

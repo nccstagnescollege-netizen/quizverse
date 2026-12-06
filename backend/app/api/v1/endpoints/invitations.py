@@ -8,6 +8,7 @@ from backend.app.models.auth_rbac import Admin
 from backend.app.services.rbac_service import get_current_admin
 from backend.app.services.invitation_service import InvitationService
 from backend.app.services.student_registration_service import StudentRegistrationService
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 from backend.app.schemas.invitation import (
     InvitationCreateRequest,
     InvitationUpdateRequest,
@@ -27,6 +28,7 @@ router = APIRouter()
 
 
 @router.get("/eligible-quizzes", response_model=List[EligibleQuizResponse])
+@redis_cached_route("quizzes", ttl_seconds=60, scope="auto")
 def get_eligible_quizzes(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -36,6 +38,7 @@ def get_eligible_quizzes(
 
 
 @router.post("", response_model=InvitationResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("invitations", "quizzes")
 def create_invitation(
     req: InvitationCreateRequest,
     request: Request,
@@ -50,6 +53,7 @@ def create_invitation(
 
 
 @router.get("", response_model=InvitationListResponse)
+@redis_cached_route("invitations", ttl_seconds=60, scope="auto")
 def list_invitations(
     request: Request,
     quiz_id: Optional[uuid.UUID] = Query(None, description="Filter by quiz ID"),
@@ -76,6 +80,7 @@ def list_invitations(
 
 
 @router.get("/participants", response_model=ParticipantListResponse)
+@redis_cached_route("participants", ttl_seconds=15, scope="auto")
 def list_all_participants(
     quiz_id: Optional[uuid.UUID] = Query(None, description="Filter by quiz ID"),
     status: Optional[str] = Query(None, description="Filter by participant status"),
@@ -98,6 +103,7 @@ def list_all_participants(
 
 
 @router.patch("/participants/{participant_id}/status", response_model=ParticipantItemResponse)
+@redis_invalidate_after("participants", "invitations", "dashboard")
 def update_participant_status(
     participant_id: uuid.UUID = Path(..., description="Participant ID"),
     req: ParticipantStatusUpdateRequest = ...,
@@ -116,6 +122,7 @@ def update_participant_status(
 
 
 @router.post("/participants/batch-status", response_model=Dict[str, Any])
+@redis_invalidate_after("participants", "invitations", "dashboard")
 def batch_update_participant_status(
     req: BatchParticipantStatusUpdateRequest,
     db: Session = Depends(get_db),
@@ -144,6 +151,7 @@ def batch_update_participant_status(
 
 
 @router.get("/quizzes/{quiz_id}/registration-form", response_model=RegistrationFormResponse)
+@redis_cached_route("invitations", ttl_seconds=120, scope="auto")
 def get_quiz_registration_form(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     db: Session = Depends(get_db),
@@ -154,6 +162,7 @@ def get_quiz_registration_form(
 
 
 @router.post("/quizzes/{quiz_id}/registration-form", response_model=RegistrationFormResponse)
+@redis_invalidate_after("invitations")
 def save_quiz_registration_form(
     quiz_id: uuid.UUID = Path(..., description="Quiz ID"),
     req: RegistrationFormCreateUpdateRequest = ...,
@@ -165,6 +174,7 @@ def save_quiz_registration_form(
 
 
 @router.get("/{invitation_id}", response_model=InvitationResponse)
+@redis_cached_route("invitations", ttl_seconds=60, scope="auto")
 def get_invitation_detail(
     invitation_id: uuid.UUID = Path(..., description="Invitation Link ID"),
     request: Request = None,
@@ -176,6 +186,7 @@ def get_invitation_detail(
 
 
 @router.patch("/{invitation_id}", response_model=InvitationResponse)
+@redis_invalidate_after("invitations")
 def update_invitation(
     invitation_id: uuid.UUID = Path(..., description="Invitation Link ID"),
     req: InvitationUpdateRequest = ...,
@@ -187,6 +198,7 @@ def update_invitation(
 
 
 @router.post("/{invitation_id}/revoke", response_model=Dict[str, Any])
+@redis_invalidate_after("invitations", "participants")
 def revoke_invitation(
     invitation_id: uuid.UUID = Path(..., description="Invitation Link ID"),
     db: Session = Depends(get_db),
@@ -207,6 +219,7 @@ def get_invitation_usage(
 
 
 @router.get("/{invitation_id}/participants", response_model=ParticipantListResponse)
+@redis_cached_route("participants", ttl_seconds=15, scope="auto")
 def get_invitation_participants(
     invitation_id: uuid.UUID = Path(..., description="Invitation Link ID"),
     status: Optional[str] = Query(None, description="Filter by status"),

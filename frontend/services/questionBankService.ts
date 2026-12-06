@@ -211,8 +211,11 @@ async function fetchWithAuth<T>(
   const fullUrl = `${API_BASE}${endpoint}`;
 
   if (method === 'GET' && !options.signal) {
-    const ttlMs = endpoint.startsWith('/questions/stats') || endpoint.startsWith('/questions/tags') ? 120_000 : 45_000;
-    return cachedAdminFetchJson<T>(fullUrl, { headers, ttlMs });
+    const isCacheableStatic =
+      endpoint.startsWith('/questions/stats') || endpoint.startsWith('/questions/tags');
+    if (isCacheableStatic) {
+      return cachedAdminFetchJson<T>(fullUrl, { headers, ttlMs: 120_000 });
+    }
   }
 
   const res = await fetch(fullUrl, {

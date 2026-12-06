@@ -33,11 +33,13 @@ from backend.app.services.quiz_generator_service import (
     regenerate_unlocked_questions,
     save_generation_as_draft,
 )
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 
 router = APIRouter()
 
 
 @router.get("/academic-options", response_model=Dict[str, Any])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 def api_get_academic_options(
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
@@ -50,6 +52,7 @@ def api_get_academic_options(
 
 
 @router.get("/syllabus-hierarchy/{subject_id}", response_model=Dict[str, Any])
+@redis_cached_route("academic", ttl_seconds=300, scope="auto")
 def api_get_syllabus_hierarchy(
     subject_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -194,6 +197,7 @@ def api_regenerate_paper(
 
 
 @router.post("/sessions/{generation_id}/save-draft", response_model=SaveAsDraftResponse)
+@redis_invalidate_after("quizzes", "dashboard", "analytics")
 def api_save_generation_draft(
     generation_id: uuid.UUID,
     req: Optional[SaveAsDraftRequest] = None,

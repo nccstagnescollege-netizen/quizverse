@@ -43,6 +43,7 @@ from backend.app.services.rbac_service import (
     enforce_quiz_access,
 )
 from backend.app.services.audit_service import log_audit_event
+from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
 
 router = APIRouter()
 
@@ -59,6 +60,7 @@ def _slugify(text: str) -> str:
 # =============================================================================
 
 @router.get("", response_model=QuizListResponse, summary="List scoped quizzes")
+@redis_cached_route("quizzes", ttl_seconds=60, scope="auto")
 async def list_quizzes(
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_permission("quiz.view")),
@@ -93,6 +95,7 @@ async def list_quizzes(
 
 
 @router.post("", response_model=QuizResponse, status_code=status.HTTP_201_CREATED, summary="Create quiz")
+@redis_invalidate_after("quizzes", "dashboard", "analytics")
 async def create_quiz(
     payload: QuizCreateRequest,
     db: Session = Depends(get_db),
@@ -140,6 +143,7 @@ async def create_quiz(
 
 
 @router.get("/{quiz_id}", response_model=QuizResponse, summary="Get quiz details")
+@redis_cached_route("quizzes", ttl_seconds=60, scope="auto")
 async def get_quiz(
     quiz_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -153,6 +157,7 @@ async def get_quiz(
 
 
 @router.put("/{quiz_id}", response_model=QuizResponse, summary="Update quiz")
+@redis_invalidate_after("quizzes", "dashboard", "analytics")
 async def update_quiz(
     quiz_id: uuid.UUID,
     payload: QuizUpdateRequest,
@@ -185,6 +190,7 @@ async def update_quiz(
 
 
 @router.delete("/{quiz_id}", summary="Delete quiz")
+@redis_invalidate_after("quizzes", "dashboard", "analytics", "invitations", "results")
 async def delete_quiz(
     quiz_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -261,6 +267,7 @@ async def get_quiz_questions(
 
 
 @router.post("/{quiz_id}/questions", response_model=QuizQuestionItemResponse, status_code=status.HTTP_201_CREATED, summary="Add question to quiz")
+@redis_invalidate_after("quizzes", "dashboard")
 async def add_question_to_quiz(
     quiz_id: uuid.UUID,
     payload: AddQuestionToQuizRequest,
@@ -328,6 +335,7 @@ async def add_question_to_quiz(
 
 
 @router.delete("/{quiz_id}/questions/{question_id}", summary="Remove question from quiz")
+@redis_invalidate_after("quizzes", "dashboard")
 async def remove_question_from_quiz(
     quiz_id: uuid.UUID,
     question_id: uuid.UUID,
@@ -368,6 +376,7 @@ async def remove_question_from_quiz(
 # =============================================================================
 
 @router.post("/{quiz_id}/publish", response_model=QuizResponse, summary="Publish quiz")
+@redis_invalidate_after("quizzes", "dashboard", "analytics", "invitations")
 async def publish_quiz(
     quiz_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -405,6 +414,7 @@ async def publish_quiz(
 
 
 @router.post("/{quiz_id}/schedule", response_model=QuizResponse, summary="Schedule quiz")
+@redis_invalidate_after("quizzes", "dashboard", "analytics", "invitations")
 async def schedule_quiz(
     quiz_id: uuid.UUID,
     payload: ScheduleQuizRequest,
@@ -483,6 +493,7 @@ async def list_invitations(
 
 
 @router.post("/{quiz_id}/invitations", response_model=InvitationResponse, status_code=status.HTTP_201_CREATED, summary="Create invitation link")
+@redis_invalidate_after("invitations", "quizzes")
 async def create_invitation(
     quiz_id: uuid.UUID,
     payload: CreateInvitationRequest,
@@ -535,6 +546,7 @@ async def create_invitation(
 
 
 @router.post("/{quiz_id}/invitations/{invitation_id}/revoke", summary="Revoke invitation link")
+@redis_invalidate_after("invitations")
 async def revoke_invitation(
     quiz_id: uuid.UUID,
     invitation_id: uuid.UUID,
@@ -799,6 +811,7 @@ async def extend_attempt_time(
 # =============================================================================
 
 @router.get("/{quiz_id}/results", response_model=List[QuizResultSummaryResponse], summary="View quiz examination results")
+@redis_cached_route("results", ttl_seconds=60, scope="auto")
 async def get_quiz_results(
     quiz_id: uuid.UUID,
     db: Session = Depends(get_db),

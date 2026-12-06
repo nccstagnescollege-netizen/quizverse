@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.core.database import get_db
 from backend.app.services.student_registration_service import StudentRegistrationService
+from backend.app.services.admin_cache_service import redis_invalidate_after
 from backend.app.schemas.invitation import (
     PublicInvitationValidationResponse,
     PublicRegistrationSubmitRequest,
@@ -28,6 +29,7 @@ def validate_invitation_token(
 
 
 @router.post("/invitations/{token}/register", response_model=PublicRegistrationReceiptResponse, status_code=status.HTTP_201_CREATED)
+@redis_invalidate_after("participants", "invitations", "dashboard")
 def register_candidate_with_token(
     token: str = Path(..., description="Cryptographically secure invitation token"),
     req: PublicRegistrationSubmitRequest = ...,
