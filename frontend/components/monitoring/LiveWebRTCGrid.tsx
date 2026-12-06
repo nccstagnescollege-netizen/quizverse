@@ -65,10 +65,13 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   // WebRTC Peer Connections map: peerId -> RTCPeerConnection
   const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
+  const outgoingSignalsRef = useRef<WebRTCSignalMessage[]>([]);
+  const [, setStreamVersion] = useState(0);
   const localPeerIdRef = useRef<string>(`admin-peer-${Math.random().toString(36).substring(2, 9)}`);
   const sessionTokenRef = useRef<string | null>(null);
   const audioOutputRef = useRef<HTMLAudioElement | null>(null);
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const signalIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   // 1. Initialize invigilator media session
   const initInvigilatorSession = useCallback(async () => {
@@ -83,6 +86,73 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       console.warn('Invigilator WebRTC session init deferred:', err);
     }
   }, [token, quizId]);
+
+  // 1.1 Poll WebRTC signals for incoming student camera/microphone streams
+  const exchangeInvigilatorSignals = useCallback(async () => {
+    const sessTok = sessionTokenRef.current;
+    if (!sessTok) return;
+    const outgoing = outgoingSignalsRef.current.splice(0);
+    try {
+      const resp = await monitoringService.sendWebRTCSignals(sessTok, outgoing);
+      for (const sig of resp.signals || []) {
+        const sender = sig.sender_peer_id;
+        if (!sender) continue;
+
+        if (sig.type === 'join' && sig.metadata?.role === 'student') {
+          outgoingSignalsRef.current.push({
+            type: 'join',
+            sender_peer_id: localPeerIdRef.current,
+            target_peer_id: sender,
+            metadata: { role: 'invigilator' },
+          });
+        } else if (sig.type === 'offer' && sig.sdp) {
+          const existing = peerConnectionsRef.current.get(sender);
+          if (existing) existing.close();
+
+          const pc = new RTCPeerConnection({
+            iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+          });
+          peerConnectionsRef.current.set(sender, pc);
+
+          pc.ontrack = (ev) => {
+            const incomingStream = ev.streams?.[0];
+            if (incomingStream) {
+              remoteStreamsRef.current.set(sender, incomingStream);
+              setStreamVersion((v) => v + 1);
+            }
+          };
+
+          pc.onicecandidate = (ev) => {
+            if (ev.candidate) {
+              outgoingSignalsRef.current.push({
+                type: 'candidate',
+                sender_peer_id: localPeerIdRef.current,
+                target_peer_id: sender,
+                candidate: ev.candidate.toJSON() as Record<string, any>,
+              });
+            }
+          };
+
+          await pc.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp: sig.sdp }));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          outgoingSignalsRef.current.push({
+            type: 'answer',
+            sender_peer_id: localPeerIdRef.current,
+            target_peer_id: sender,
+            sdp: answer.sdp,
+          });
+        } else if (sig.type === 'candidate' && sig.candidate) {
+          const pc = peerConnectionsRef.current.get(sender);
+          if (pc) {
+            await pc.addIceCandidate(new RTCIceCandidate(sig.candidate as RTCIceCandidateInit)).catch(() => {});
+          }
+        }
+      }
+    } catch {
+      // Ignore transient signaling poll errors
+    }
+  }, []);
 
   // 2. Fetch live media telemetry feed
   const fetchFeed = useCallback(async (isManual = false) => {
@@ -105,7 +175,9 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
   }, [token, quizId]);
 
   useEffect(() => {
-    initInvigilatorSession();
+    initInvigilatorSession().then(() => {
+      exchangeInvigilatorSignals();
+    });
     fetchFeed();
 
     // Poll telemetry every 4 seconds
@@ -113,14 +185,20 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       fetchFeed();
     }, 4000);
 
+    // Poll WebRTC signaling every 2.5 seconds
+    signalIntervalRef.current = setInterval(() => {
+      exchangeInvigilatorSignals();
+    }, 2500);
+
     return () => {
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+      if (signalIntervalRef.current) clearInterval(signalIntervalRef.current);
       // Clean up peer connections
       peerConnectionsRef.current.forEach((pc) => pc.close());
       peerConnectionsRef.current.clear();
       remoteStreamsRef.current.clear();
     };
-  }, [initInvigilatorSession, fetchFeed]);
+  }, [initInvigilatorSession, exchangeInvigilatorSignals, fetchFeed]);
 
   // 3. Audio Listening Handler (Strict Individual Audio Playback)
   const handleToggleAudio = async (studentId: string) => {
@@ -138,7 +216,12 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
 
       // Connect remote audio track if stream exists
       if (newTarget && audioOutputRef.current) {
-        const stream = remoteStreamsRef.current.get(studentId);
+        const targetObj = participants.find(
+          (p) => (p.candidate_id && p.candidate_id === newTarget) || p.id === newTarget
+        );
+        const stream =
+          (targetObj ? remoteStreamsRef.current.get(targetObj.peer_id) : undefined) ||
+          remoteStreamsRef.current.get(newTarget);
         if (stream && stream.getAudioTracks().length > 0) {
           audioOutputRef.current.srcObject = stream;
           audioOutputRef.current.play().catch(() => {});
@@ -214,14 +297,14 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
     .filter((p) => {
       const name = (p.candidate_name || '').toLowerCase();
       const email = (p.candidate_email || '').toLowerCase();
-      const term = searchTerm.toLowerCase();
-      const matchesSearch = name.includes(term) || email.includes(term);
+      const term = searchTerm.trim().toLowerCase();
+      const matchesSearch = !term || name.includes(term) || email.includes(term);
 
       if (!matchesSearch) return false;
       if (statusFilter === 'ALL') return true;
       if (statusFilter === 'CONNECTED') return p.camera_status === 'Connected' && p.microphone_status === 'Connected';
       if (statusFilter === 'ALERT') return p.camera_status !== 'Connected' || p.microphone_status !== 'Connected';
-      if (statusFilter === 'STREAM_LIVE') return p.stream_status === 'LIVE';
+      if (statusFilter === 'STREAM_LIVE') return p.stream_status === 'LIVE' || p.stream_status === 'ONLINE';
       return true;
     })
     .sort((a, b) => {
@@ -421,14 +504,26 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
           <p className="text-xs">Connecting live examination streams...</p>
         </div>
       ) : filteredParticipants.length === 0 ? (
-        <div className="py-20 text-center bg-card border border-border rounded-xl space-y-2">
+        <div className="py-20 text-center bg-card border border-border rounded-xl space-y-3">
           <Users className="w-10 h-10 text-muted-foreground mx-auto" />
           <h4 className="text-sm font-bold text-foreground">No Student Media Streams Found</h4>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-            {searchTerm || statusFilter !== 'ALL'
-              ? 'No candidates match the specified filter criteria.'
-              : 'Students will appear in the grid once they complete device readiness and connect to the examination.'}
+            {participants.length > 0 && (searchTerm || statusFilter !== 'ALL')
+              ? `${participants.length} online student(s) found, but none match the current filter criteria.`
+              : 'Students will appear in the grid once they enter the examination room and connect.'}
           </p>
+          {participants.length > 0 && (searchTerm || statusFilter !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm('');
+                setStatusFilter('ALL');
+              }}
+              className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
+            >
+              Reset Filters ({participants.length} Online)
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -436,6 +531,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
             const isPinned = pinnedIds.has(p.id);
             const isListening = activeListeningStudentId === (p.candidate_id || p.id);
             const hasDeviceAlert = p.camera_status !== 'Connected' || p.microphone_status !== 'Connected';
+            const remoteStream = remoteStreamsRef.current.get(p.peer_id);
 
             return (
               <div
@@ -450,10 +546,15 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
               >
                 {/* Video Container (Strictly Muted to prevent audio mixing) */}
                 <div className="relative aspect-video w-full bg-black/95 overflow-hidden flex items-center justify-center">
-                  {p.camera_status === 'Connected' ? (
+                  {p.camera_status === 'Connected' && remoteStream ? (
                     <div className="w-full h-full flex items-center justify-center relative">
-                      {/* Live canvas/video representation */}
                       <video
+                        ref={(el) => {
+                          if (el && el.srcObject !== remoteStream) {
+                            el.srcObject = remoteStream;
+                            el.play().catch(() => {});
+                          }
+                        }}
                         autoPlay
                         playsInline
                         muted={true} // Strictly muted in multi-grid
@@ -461,11 +562,21 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
                     </div>
+                  ) : p.camera_status === 'Connected' ? (
+                    <div className="flex flex-col items-center justify-center text-center p-4 space-y-1.5">
+                      <Camera className="w-8 h-8 text-emerald-400 animate-pulse" />
+                      <span className="text-[11px] font-mono font-bold text-emerald-400">
+                        Camera Connected
+                      </span>
+                      <span className="text-[10px] text-slate-400">
+                        Connecting WebRTC video track...
+                      </span>
+                    </div>
                   ) : (
                     <div className="flex flex-col items-center justify-center text-center p-4 space-y-1">
                       <CameraOff className="w-8 h-8 text-amber-500 animate-pulse" />
                       <span className="text-[11px] font-mono font-bold text-amber-400">
-                        {p.camera_status}
+                        {p.stream_status === 'ONLINE' ? 'Online (No Camera)' : p.camera_status}
                       </span>
                     </div>
                   )}
@@ -661,13 +772,28 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
 
             {/* Video Viewport */}
             <div className="relative aspect-video w-full bg-black flex items-center justify-center">
-              {enlargedStudent.camera_status === 'Connected' ? (
+              {enlargedStudent.camera_status === 'Connected' && remoteStreamsRef.current.get(enlargedStudent.peer_id) ? (
                 <video
+                  ref={(el) => {
+                    const stream = remoteStreamsRef.current.get(enlargedStudent.peer_id);
+                    if (el && stream && el.srcObject !== stream) {
+                      el.srcObject = stream;
+                      el.play().catch(() => {});
+                    }
+                  }}
                   autoPlay
                   playsInline
                   muted={true}
                   className="w-full h-full object-contain"
                 />
+              ) : enlargedStudent.camera_status === 'Connected' ? (
+                <div className="text-center space-y-2 p-6">
+                  <Camera className="w-12 h-12 text-emerald-400 mx-auto animate-pulse" />
+                  <p className="text-sm font-bold text-white">Camera Connected</p>
+                  <p className="text-xs text-muted-foreground">
+                    Establishing live WebRTC video stream...
+                  </p>
+                </div>
               ) : (
                 <div className="text-center space-y-2 p-6">
                   <CameraOff className="w-12 h-12 text-amber-500 mx-auto animate-pulse" />

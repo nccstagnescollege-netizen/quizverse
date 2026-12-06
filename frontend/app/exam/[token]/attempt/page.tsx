@@ -1586,6 +1586,7 @@ export default function ExamAttemptPage() {
       {attemptDetail?.attempt_id && attemptDetail.proctoring_policy && (
         <LiveProctoringMonitor
           attemptId={attemptDetail.attempt_id}
+          quizId={attemptDetail.quiz_id}
           policy={attemptDetail.proctoring_policy as any}
           isAccommodated={Boolean(attemptDetail.proctoring_policy?.is_accommodated_exempt)}
           studentToken={sessionToken || token}

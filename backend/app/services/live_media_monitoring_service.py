@@ -6,7 +6,7 @@ import logging
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, or_
 
 from backend.app.models.monitoring import (
     MediaExaminationRoom,
@@ -17,6 +17,8 @@ from backend.app.models.monitoring import (
     InvigilatorActivityLog,
     ExaminationAnnouncement,
 )
+from backend.app.models.examination import ExaminationAttempt
+from backend.app.models.proctoring import ProctoringSession
 from backend.app.models.quiz import Quiz
 from backend.app.models.student import Student
 from backend.app.models.auth_rbac import Admin
@@ -366,6 +368,7 @@ class LiveMediaMonitoringService:
         room = LiveMediaMonitoringService.get_or_create_media_room(db, quiz_id, admin)
 
         threshold = datetime.now(timezone.utc) - timedelta(seconds=45)
+        now = datetime.now(timezone.utc)
 
         sessions = (
             db.query(MediaParticipantSession)
@@ -381,8 +384,15 @@ class LiveMediaMonitoringService:
         connected_microphones = 0
         active_listened_id: Optional[str] = None
         participant_items: List[MediaParticipantSessionItem] = []
+        represented_student_ids = set()
+        represented_attempt_ids = set()
 
         for s in sessions:
+            if s.candidate_id:
+                represented_student_ids.add(s.candidate_id)
+            if s.attempt_id:
+                represented_attempt_ids.add(s.attempt_id)
+
             # Check staleness
             hb = s.last_heartbeat_at
             if hb and hb.tzinfo is None:
@@ -436,13 +446,96 @@ class LiveMediaMonitoringService:
                 )
             )
 
+        # Also include online/in-progress examination attempts whose media session has not registered yet
+        active_attempts = (
+            db.query(ExaminationAttempt)
+            .filter(
+                ExaminationAttempt.quiz_id == quiz_id,
+                ExaminationAttempt.status.in_(["in_progress", "ACTIVE", "STARTED"]),
+            )
+            .all()
+        )
+
+        unrepresented_att_ids = [
+            a.id for a in active_attempts
+            if a.id not in represented_attempt_ids and a.student_id not in represented_student_ids
+        ]
+        proct_map: Dict[uuid.UUID, ProctoringSession] = {}
+        if unrepresented_att_ids:
+            proct_rows = db.query(ProctoringSession).filter(ProctoringSession.attempt_id.in_(unrepresented_att_ids)).all()
+            proct_map = {p.attempt_id: p for p in proct_rows}
+
+        for att in active_attempts:
+            if att.id in represented_attempt_ids or att.student_id in represented_student_ids:
+                continue
+            represented_attempt_ids.add(att.id)
+            if att.student_id:
+                represented_student_ids.add(att.student_id)
+
+            hb_at = att.last_heartbeat_at or att.started_at or att.created_at or now
+            if hb_at.tzinfo is None:
+                hb_at = hb_at.replace(tzinfo=timezone.utc)
+            diff_sec = (now - hb_at).total_seconds()
+
+            proct = proct_map.get(att.id)
+            cam_raw = (getattr(proct, "camera_status", None) or "").lower()
+            mic_raw = (getattr(proct, "microphone_status", None) or "").lower()
+
+            cam_status = "Connected" if cam_raw in ("connected", "active", "ready") else "Disconnected"
+            mic_status = "Connected" if mic_raw in ("connected", "active", "ready") else "Disconnected"
+            if cam_status == "Connected":
+                connected_cameras += 1
+            if mic_status == "Connected":
+                connected_microphones += 1
+
+            if diff_sec <= 90:
+                stream_status = "LIVE" if cam_status == "Connected" else "ONLINE"
+                net_quality = "GOOD"
+            else:
+                stream_status = "OFFLINE"
+                net_quality = "CRITICAL"
+
+            cand_name = "Candidate"
+            cand_email = None
+            if att.student_id:
+                student = db.query(Student).filter(Student.id == att.student_id).first()
+                if student:
+                    cand_name = getattr(student, "full_name", None) or getattr(student, "name", None) or f"Candidate {str(student.id)[:8]}"
+                    cand_email = student.email
+
+            participant_items.append(
+                MediaParticipantSessionItem(
+                    id=att.id,
+                    room_id=room.id,
+                    quiz_id=room.quiz_id,
+                    candidate_id=att.student_id,
+                    candidate_name=cand_name,
+                    candidate_email=cand_email,
+                    attempt_id=att.id,
+                    session_token="",
+                    peer_id=f"attempt-{att.id}",
+                    role="student",
+                    camera_status=cam_status,
+                    microphone_status=mic_status,
+                    stream_status=stream_status,
+                    audio_level="no_input",
+                    network_quality=net_quality,
+                    device_info=None,
+                    is_active=True,
+                    is_pinned=False,
+                    is_audio_listened=False,
+                    last_heartbeat_at=hb_at,
+                    created_at=att.started_at or now,
+                )
+            )
+
         db.commit()
 
         return MediaFeedResponse(
             quiz_id=room.quiz_id,
             room_id=room.id,
             recording_enabled=room.recording_enabled,
-            total_active_participants=len(sessions),
+            total_active_participants=len(participant_items),
             connected_cameras=connected_cameras,
             connected_microphones=connected_microphones,
             active_audio_listening_student_id=active_listened_id,

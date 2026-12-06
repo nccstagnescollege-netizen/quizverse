@@ -24,11 +24,12 @@ import {
   FrameAnalysisResult,
   AudioAnalysisResult,
 } from '@/services/aiProctoringService';
-import { monitoringService } from '@/services/monitoringService';
+import { monitoringService, WebRTCSignalMessage } from '@/services/monitoringService';
 import { recordingService } from '@/services/recordingService';
 
 interface LiveProctoringMonitorProps {
   attemptId: string;
+  quizId?: string;
   policy: ProctoringPolicy & {
     recording_storage_enabled?: boolean;
     webcam_recording_enabled?: boolean;
@@ -42,6 +43,7 @@ interface LiveProctoringMonitorProps {
 
 export function LiveProctoringMonitor({
   attemptId,
+  quizId,
   policy,
   sessionId: initialSessionId,
   isAccommodated = false,
@@ -88,6 +90,12 @@ export function LiveProctoringMonitor({
   const loopIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const pendingSignalsRef = useRef<ProctoringSignal[]>([]);
   const consecutiveAbsentRef = useRef<number>(0);
+
+  // Phase 31 Live WebRTC Streaming Refs
+  const mediaSessionTokenRef = useRef<string | null>(null);
+  const studentPeerIdRef = useRef<string>(`student-peer-${attemptId.slice(0, 8)}-${Math.random().toString(36).substring(2, 7)}`);
+  const peerConnectionsRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const outgoingWebRTCSignalsRef = useRef<WebRTCSignalMessage[]>([]);
 
   // 1. Session Initialization if not provided via props
   useEffect(() => {
@@ -292,6 +300,120 @@ export function LiveProctoringMonitor({
       videoRef.current.play().catch(() => {});
     }
   }, [stream, isMinimized]);
+
+  // 2.2. Phase 31: Live WebRTC Media Session Registration, Signaling & Heartbeat
+  useEffect(() => {
+    if (!quizId || !studentToken) return;
+
+    let isMounted = true;
+    const peerId = studentPeerIdRef.current;
+
+    const createOfferForPeer = async (targetPeerId: string) => {
+      try {
+        const existing = peerConnectionsRef.current.get(targetPeerId);
+        if (existing) {
+          existing.close();
+          peerConnectionsRef.current.delete(targetPeerId);
+        }
+
+        const pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+        });
+        peerConnectionsRef.current.set(targetPeerId, pc);
+
+        if (stream) {
+          stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+        }
+
+        pc.onicecandidate = (ev) => {
+          if (ev.candidate) {
+            outgoingWebRTCSignalsRef.current.push({
+              type: 'candidate',
+              sender_peer_id: peerId,
+              target_peer_id: targetPeerId,
+              candidate: ev.candidate.toJSON() as Record<string, any>,
+            });
+          }
+        };
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        outgoingWebRTCSignalsRef.current.push({
+          type: 'offer',
+          sender_peer_id: peerId,
+          target_peer_id: targetPeerId,
+          sdp: offer.sdp,
+        });
+      } catch (e) {
+        console.warn('Student WebRTC offer creation warning:', e);
+      }
+    };
+
+    const startMediaSessionAndSignalLoop = async () => {
+      try {
+        const hasCam = Boolean(stream && stream.getVideoTracks().some((t) => t.readyState === 'live'));
+        const hasMic = Boolean(stream && stream.getAudioTracks().some((t) => t.readyState === 'live'));
+        const sess = await monitoringService.initMediaSession(studentToken, quizId, {
+          peer_id: peerId,
+          role: 'student',
+          attempt_id: attemptId,
+          camera_status: hasCam ? 'Connected' : 'Disconnected',
+          microphone_status: hasMic ? 'Connected' : 'Disconnected',
+        });
+        if (!isMounted) return;
+        mediaSessionTokenRef.current = sess.session_token;
+      } catch (e) {
+        console.warn('Student live media session init deferred:', e);
+        return;
+      }
+
+      const pollSignals = async () => {
+        const sessTok = mediaSessionTokenRef.current;
+        if (!isMounted || !sessTok) return;
+        const outgoing = outgoingWebRTCSignalsRef.current.splice(0);
+        try {
+          const resp = await monitoringService.sendWebRTCSignals(sessTok, outgoing);
+          if (!isMounted) return;
+          for (const sig of resp.signals || []) {
+            const sender = sig.sender_peer_id;
+            if (!sender) continue;
+            if (sig.type === 'join' && sig.metadata?.role === 'invigilator') {
+              await createOfferForPeer(sender);
+            } else if (sig.type === 'answer' && sig.sdp) {
+              const pc = peerConnectionsRef.current.get(sender);
+              if (pc && pc.signalingState !== 'stable') {
+                await pc.setRemoteDescription(new RTCSessionDescription({ type: 'answer', sdp: sig.sdp }));
+              }
+            } else if (sig.type === 'candidate' && sig.candidate) {
+              const pc = peerConnectionsRef.current.get(sender);
+              if (pc) {
+                await pc.addIceCandidate(new RTCIceCandidate(sig.candidate as RTCIceCandidateInit)).catch(() => {});
+              }
+            }
+          }
+        } catch {
+          // Heartbeat / signaling poll retry on next tick
+        }
+      };
+
+      await pollSignals();
+      const timer = setInterval(pollSignals, 3000);
+      return timer;
+    };
+
+    let intervalTimer: NodeJS.Timeout | undefined;
+    startMediaSessionAndSignalLoop().then((t) => {
+      if (isMounted) intervalTimer = t;
+      else if (t) clearInterval(t);
+    });
+
+    return () => {
+      isMounted = false;
+      if (intervalTimer) clearInterval(intervalTimer);
+      peerConnectionsRef.current.forEach((pc) => pc.close());
+      peerConnectionsRef.current.clear();
+    };
+  }, [quizId, studentToken, attemptId, stream]);
 
   // 3. Periodic On-Device Inference & Telemetry Dispatch Loop
   const performCycle = useCallback(async () => {
