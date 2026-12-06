@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Award,
   Search,
@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Check,
   X,
+  ChevronDown,
   ChevronRight,
   User,
   BookOpen,
@@ -46,7 +47,17 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
 
   // Filters
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [isStudentDropdownOpen, setIsStudentDropdownOpen] = useState(false);
+  const [knownStudents, setKnownStudents] = useState<Array<{ id: string; name: string; email: string; rollNo?: string | null }>>([]);
+
   const [quizIdFilter, setQuizIdFilter] = useState('');
+  const [quizSearchQuery, setQuizSearchQuery] = useState('');
+  const [isQuizDropdownOpen, setIsQuizDropdownOpen] = useState(false);
+
+  const studentSearchRef = useRef<HTMLDivElement>(null);
+  const quizSearchRef = useRef<HTMLDivElement>(null);
+
   const [isApprovedFilter, setIsApprovedFilter] = useState<string>('all');
   const [isPublishedFilter, setIsPublishedFilter] = useState<string>('all');
   const [isPassedFilter, setIsPassedFilter] = useState<string>('all');
@@ -89,6 +100,26 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
       });
   }, [token]);
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (studentSearchRef.current && !studentSearchRef.current.contains(event.target as Node)) {
+        setIsStudentDropdownOpen(false);
+      }
+      if (quizSearchRef.current && !quizSearchRef.current.contains(event.target as Node)) {
+        setIsQuizDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   const mergedQuizOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const q of quizOptions) {
@@ -101,6 +132,27 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
     }
     return Array.from(map.entries()).map(([id, title]) => ({ id, title }));
   }, [quizOptions, resultsData]);
+
+  const filteredQuizOptions = useMemo(() => {
+    const q = quizSearchQuery.trim().toLowerCase();
+    if (!q) return mergedQuizOptions;
+    return mergedQuizOptions.filter(
+      (item) => item.title.toLowerCase().includes(q) || item.id.toLowerCase().includes(q)
+    );
+  }, [mergedQuizOptions, quizSearchQuery]);
+
+  const filteredStudentSuggestions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return knownStudents.slice(0, 10);
+    return knownStudents
+      .filter(
+        (s) =>
+          s.name.toLowerCase().includes(q) ||
+          s.email.toLowerCase().includes(q) ||
+          (s.rollNo && s.rollNo.toLowerCase().includes(q))
+      )
+      .slice(0, 12);
+  }, [knownStudents, search]);
 
   const loadResults = useCallback(async () => {
     if (!token) {
@@ -115,7 +167,7 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
       setError(null);
       const res = await evaluationService.listResults(token, {
         quiz_id: quizIdFilter || undefined,
-        search: search || undefined,
+        search: debouncedSearch || undefined,
         is_approved: isApprovedFilter === 'all' ? undefined : isApprovedFilter === 'true',
         is_published: isPublishedFilter === 'all' ? undefined : isPublishedFilter === 'true',
         is_passed: isPassedFilter === 'all' ? undefined : isPassedFilter === 'true',
@@ -123,12 +175,28 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
         limit: 15,
       });
       setResultsData(res);
+      if (res?.items?.length) {
+        setKnownStudents((prev) => {
+          const map = new Map(prev.map((s) => [s.id, s]));
+          for (const item of res.items) {
+            if (item.student_id) {
+              map.set(item.student_id, {
+                id: item.student_id,
+                name: item.student_name,
+                email: item.student_email,
+                rollNo: item.student_roll_no,
+              });
+            }
+          }
+          return Array.from(map.values());
+        });
+      }
     } catch (err: any) {
       setError(err.message || 'Failed to fetch results');
     } finally {
       setLoading(false);
     }
-  }, [token, authLoading, quizIdFilter, search, isApprovedFilter, isPublishedFilter, isPassedFilter, page]);
+  }, [token, authLoading, quizIdFilter, debouncedSearch, isApprovedFilter, isPublishedFilter, isPassedFilter, page]);
 
   useEffect(() => {
     loadResults();
@@ -330,40 +398,160 @@ export default function ResultsManagementView({ isSuperAdmin = false }: ResultsM
       )}
 
       {/* Filter Toolbar */}
-      <div className="glass-card rounded-2xl border border-surface-border p-4 shadow-lg space-y-3">
+      <div className="glass-card rounded-2xl border border-surface-border p-4 shadow-lg space-y-3 relative z-20">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {/* Search */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          {/* Student Searchable Combobox */}
+          <div className="relative" ref={studentSearchRef}>
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
             <input
               type="text"
               value={search}
+              onFocus={() => setIsStudentDropdownOpen(true)}
               onChange={(e) => {
                 setSearch(e.target.value);
+                setIsStudentDropdownOpen(true);
                 setPage(1);
               }}
-              placeholder="Candidate name or email..."
-              className="w-full bg-slate-900 border border-surface-border rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary-500"
+              placeholder="Search student name, email, ID..."
+              className="w-full bg-slate-900 border border-surface-border rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary-500"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setDebouncedSearch('');
+                  setIsStudentDropdownOpen(false);
+                  setPage(1);
+                }}
+                title="Clear student search"
+                className="absolute right-2.5 top-2 text-slate-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {isStudentDropdownOpen && knownStudents.length > 0 && (
+              <div className="absolute left-0 right-0 mt-1.5 z-40 rounded-xl bg-slate-950 border border-slate-700/80 shadow-2xl max-h-60 overflow-y-auto py-1">
+                {filteredStudentSuggestions.length > 0 ? (
+                  filteredStudentSuggestions.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => {
+                        const val = s.name || s.email;
+                        setSearch(val);
+                        setDebouncedSearch(val);
+                        setIsStudentDropdownOpen(false);
+                        setPage(1);
+                      }}
+                      className="w-full text-left px-3 py-2 text-xs hover:bg-slate-800/90 transition-colors flex flex-col gap-0.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-white truncate">{s.name}</span>
+                        {s.rollNo && (
+                          <span className="text-[10px] font-mono text-cyan-400 shrink-0">{s.rollNo}</span>
+                        )}
+                      </div>
+                      {s.email && (
+                        <span className="text-[10px] text-slate-400 truncate">{s.email}</span>
+                      )}
+                    </button>
+                  ))
+                ) : (
+                  <div className="px-3 py-2 text-xs text-slate-500">
+                    No cached students match &quot;{search}&quot; — searching server...
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Quiz Selector */}
-          <div>
-            <select
-              value={quizIdFilter}
+          {/* Quiz Searchable Combobox */}
+          <div className="relative" ref={quizSearchRef}>
+            <BookOpen className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+            <input
+              type="text"
+              value={quizSearchQuery}
+              onFocus={() => setIsQuizDropdownOpen(true)}
               onChange={(e) => {
-                setQuizIdFilter(e.target.value);
-                setPage(1);
+                const val = e.target.value;
+                setQuizSearchQuery(val);
+                setIsQuizDropdownOpen(true);
+                if (!val.trim()) {
+                  setQuizIdFilter('');
+                  setPage(1);
+                }
               }}
-              className="w-full bg-slate-900 border border-surface-border rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-primary-500"
-            >
-              <option value="">All Quizzes ({mergedQuizOptions.length})</option>
-              {mergedQuizOptions.map((q) => (
-                <option key={q.id} value={q.id}>
-                  {q.title}
-                </option>
-              ))}
-            </select>
+              placeholder={`Search quiz (${mergedQuizOptions.length} available)...`}
+              className="w-full bg-slate-900 border border-surface-border rounded-xl pl-8 pr-8 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-primary-500"
+            />
+            {quizSearchQuery || quizIdFilter ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuizSearchQuery('');
+                  setQuizIdFilter('');
+                  setIsQuizDropdownOpen(false);
+                  setPage(1);
+                }}
+                title="Clear quiz filter"
+                className="absolute right-2.5 top-2 text-slate-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsQuizDropdownOpen((o) => !o)}
+                title="Show quizzes"
+                className="absolute right-2.5 top-2 text-slate-400 hover:text-white"
+              >
+                <ChevronDown className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {isQuizDropdownOpen && (
+              <div className="absolute left-0 right-0 mt-1.5 z-40 rounded-xl bg-slate-950 border border-slate-700/80 shadow-2xl max-h-60 overflow-y-auto py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuizIdFilter('');
+                    setQuizSearchQuery('');
+                    setIsQuizDropdownOpen(false);
+                    setPage(1);
+                  }}
+                  className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-800/90 transition-colors flex items-center justify-between ${
+                    !quizIdFilter ? 'text-cyan-400 font-semibold bg-slate-900/60' : 'text-slate-300'
+                  }`}
+                >
+                  <span>All Authorized Quizzes ({mergedQuizOptions.length})</span>
+                  {!quizIdFilter && <Check className="w-3.5 h-3.5" />}
+                </button>
+                {filteredQuizOptions.length > 0 ? (
+                  filteredQuizOptions.map((q) => (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => {
+                        setQuizIdFilter(q.id);
+                        setQuizSearchQuery(q.title);
+                        setIsQuizDropdownOpen(false);
+                        setPage(1);
+                      }}
+                      className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-800/90 transition-colors flex items-center justify-between gap-2 ${
+                        quizIdFilter === q.id ? 'text-cyan-400 font-semibold bg-slate-900/60' : 'text-slate-200'
+                      }`}
+                    >
+                      <span className="truncate">{q.title}</span>
+                      {quizIdFilter === q.id && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  ))
+                ) : (
+                  <div className="px-3 py-2 text-xs text-slate-500">No quizzes matching &quot;{quizSearchQuery}&quot;.</div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Approval Filter */}

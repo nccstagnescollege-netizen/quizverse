@@ -1228,9 +1228,15 @@ class EvaluationService:
             if not target_quiz or not EvaluationService.check_quiz_access(db, admin, target_quiz):
                 raise HTTPException(status_code=403, detail="Not authorized to access results for this quiz")
 
-        query = db.query(ExaminationResult).join(Quiz).join(Student).options(
-            joinedload(ExaminationResult.quiz).joinedload(Quiz.subject),
-            joinedload(ExaminationResult.student).joinedload(Student.profile),
+        query = (
+            db.query(ExaminationResult)
+            .join(Quiz)
+            .join(Student)
+            .outerjoin(StudentProfile, StudentProfile.student_id == Student.id)
+            .options(
+                joinedload(ExaminationResult.quiz).joinedload(Quiz.subject),
+                joinedload(ExaminationResult.student).joinedload(Student.profile),
+            )
         )
 
         if not is_super:
@@ -1243,12 +1249,14 @@ class EvaluationService:
             query = query.filter(ExaminationResult.is_approved == is_approved)
         if is_passed is not None:
             query = query.filter(ExaminationResult.is_passed == is_passed)
-        if search:
+        if search and search.strip():
+            search_lower = search.strip().lower()
             query = query.filter(
                 or_(
-                    Student.full_name.ilike(f"%{search}%"),
-                    Student.email.ilike(f"%{search}%"),
-                    Quiz.title.ilike(f"%{search}%"),
+                    func.lower(Student.full_name).contains(search_lower),
+                    func.lower(Student.email).contains(search_lower),
+                    func.lower(Quiz.title).contains(search_lower),
+                    func.lower(func.coalesce(StudentProfile.student_identifier, "")).contains(search_lower),
                 )
             )
 
