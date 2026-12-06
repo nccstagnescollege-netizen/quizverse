@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { DashboardCard } from '@/components/ui/DashboardCard';
 import { ThemeSelectorCard } from '@/components/ui/ThemeSelectorCard';
+import { ChangePasswordCard } from '@/components/settings/ChangePasswordCard';
 
 export default function SuperAdminSettingsPage() {
   return (
@@ -14,8 +15,11 @@ export default function SuperAdminSettingsPage() {
 
       <PageHeader
         title="Platform &amp; System Settings"
-        description="Manage global appearance theme, security parameters, database connections, and platform infrastructure."
+        description="Manage personal password security, global appearance theme, security parameters, database connections, and platform infrastructure."
       />
+
+      {/* Personal Password & Security */}
+      <ChangePasswordCard />
 
       {/* Global Theme Selector */}
       <ThemeSelectorCard />

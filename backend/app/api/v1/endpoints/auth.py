@@ -3,9 +3,16 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 from backend.app.core.database import get_db
-from backend.app.models.auth_rbac import Admin, Role, AdminRole
-from backend.app.schemas.auth import LoginRequest, TokenResponse, AdminProfileResponse
+from backend.app.models.auth_rbac import Admin, AdminSession, Role, AdminRole
+from backend.app.schemas.auth import (
+    LoginRequest,
+    TokenResponse,
+    AdminProfileResponse,
+    ChangePasswordRequest,
+    ChangePasswordResponse,
+)
 from backend.app.services.auth_service import (
+    hash_password,
     verify_password,
     create_access_token,
     create_session,
@@ -194,4 +201,89 @@ async def get_me(
         permissions=permissions,
         last_login_at=current_admin.last_login_at,
         created_at=current_admin.created_at,
+    )
+
+
+@router.post(
+    "/change-password",
+    response_model=ChangePasswordResponse,
+    summary="Change current administrator password",
+)
+async def change_own_password(
+    request: Request,
+    payload: ChangePasswordRequest,
+    current_admin: Admin = Depends(get_current_admin),
+    db: Session = Depends(get_db),
+):
+    """
+    Allows any authenticated administrator (User Admin or Super Admin) to update
+    their own password after verifying their current password, revoking other active sessions.
+    """
+    client_ip = request.client.host if request.client else "unknown"
+
+    if not current_admin.password_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Account uses an external authentication provider; password cannot be changed locally.",
+        )
+
+    if not verify_password(payload.current_password, current_admin.password_hash):
+        log_audit_event(
+            db,
+            admin_id=current_admin.id,
+            action="admin.password_change_failed",
+            entity_type="admin",
+            entity_id=str(current_admin.id),
+            details={"ip_address": client_ip, "reason": "Incorrect current password"},
+            ip_address=client_ip,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect.",
+        )
+
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be different from your current password.",
+        )
+
+    current_jti = None
+    try:
+        raw_token = request.headers.get("authorization", "").replace("Bearer ", "").strip()
+        if raw_token:
+            current_jti = decode_token(raw_token).get("jti")
+    except Exception:
+        current_jti = None
+
+    current_admin.password_hash = hash_password(payload.new_password)
+    current_admin.updated_at = datetime.now(timezone.utc)
+
+    other_sessions_query = db.query(AdminSession).filter(
+        AdminSession.admin_id == current_admin.id,
+        AdminSession.is_revoked == False,
+    )
+    if current_jti:
+        other_sessions_query = other_sessions_query.filter(AdminSession.token_jti != current_jti)
+
+    other_sessions = other_sessions_query.all()
+    for sess in other_sessions:
+        sess.is_revoked = True
+
+    db.commit()
+
+    log_audit_event(
+        db,
+        admin_id=current_admin.id,
+        action="admin.password_changed",
+        entity_type="admin",
+        entity_id=str(current_admin.id),
+        details={"ip_address": client_ip, "revoked_other_sessions": len(other_sessions)},
+        ip_address=client_ip,
+    )
+
+    return ChangePasswordResponse(
+        success=True,
+        message="Password updated successfully.",
+        revoked_other_sessions=len(other_sessions),
     )

@@ -165,7 +165,7 @@ export function DashboardTopNavbar({
                     </Link>
 
                     <Link
-                      href="/admin/settings"
+                      href={isSuperAdmin ? '/super-admin/settings' : '/admin/settings'}
                       onClick={() => setIsProfileMenuOpen(false)}
                       className="flex items-center gap-2.5 px-3.5 py-2 text-xs text-slate-300 hover:text-white hover:bg-surface-elevated transition-colors"
                     >

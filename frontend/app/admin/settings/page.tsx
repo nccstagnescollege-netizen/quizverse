@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { Breadcrumb } from '@/components/ui/Breadcrumb';
 import { DashboardCard } from '@/components/ui/DashboardCard';
 import { ThemeSelectorCard } from '@/components/ui/ThemeSelectorCard';
+import { ChangePasswordCard } from '@/components/settings/ChangePasswordCard';
 
 export default function AdminSettingsPage() {
   return (
@@ -13,8 +14,11 @@ export default function AdminSettingsPage() {
 
       <PageHeader
         title="Settings &amp; Preferences"
-        description="Configure theme appearance, FastAPI backend parameters, Supabase database connections, and operational options."
+        description="Configure theme appearance, password security, FastAPI backend parameters, Supabase database connections, and operational options."
       />
+
+      {/* Personal Password & Security */}
+      <ChangePasswordCard />
 
       {/* Theme & Visual Appearance Preference */}
       <ThemeSelectorCard />

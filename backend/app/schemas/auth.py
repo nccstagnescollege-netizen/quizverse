@@ -50,4 +50,15 @@ class SessionInfo(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=8)
+
+
+class ChangePasswordResponse(BaseModel):
+    success: bool = True
+    message: str
+    revoked_other_sessions: int = 0
+
+
 TokenResponse.model_rebuild()
