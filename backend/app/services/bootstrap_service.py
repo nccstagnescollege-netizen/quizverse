@@ -2123,26 +2123,45 @@ def ensure_supabase_rls_security_policies_exist(db: Session) -> None:
         "exam_recording_audit_logs",
     ]
 
+    # Read existing RLS state & policy presence in 2 lock-free catalog queries
+    try:
+        rls_rows = db.execute(text("""
+            SELECT c.relname, c.relrowsecurity
+            FROM pg_class c
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relkind = 'r'
+        """)).fetchall()
+        rls_enabled_map = {r[0]: bool(r[1]) for r in rls_rows}
+
+        policy_rows = db.execute(text("""
+            SELECT DISTINCT tablename
+            FROM pg_policies
+            WHERE policyname = 'service_role_full_access'
+        """)).fetchall()
+        policy_exists_set = {r[0] for r in policy_rows}
+    except Exception as e:
+        logger.warning(f"RLS catalog inspection warning: {e}")
+        db.rollback()
+        rls_enabled_map = {}
+        policy_exists_set = set()
+
     for tbl in protected_tables:
+        if tbl not in rls_enabled_map:
+            continue
+        needs_rls = not rls_enabled_map.get(tbl, False)
+        needs_policy = tbl not in policy_exists_set
+        if not needs_rls and not needs_policy:
+            continue
         try:
-            # 1. Enable RLS
-            db.execute(text(f"ALTER TABLE IF EXISTS {tbl} ENABLE ROW LEVEL SECURITY;"))
-            
-            # 2. Add service_role policy for backend API access
-            policy_ddl = f"""
-            DO $$
-            BEGIN
-                IF NOT EXISTS (
-                    SELECT 1 FROM pg_policies 
-                    WHERE tablename = '{tbl}' AND policyname = 'service_role_full_access'
-                ) THEN
-                    CREATE POLICY service_role_full_access ON {tbl} 
-                    FOR ALL TO authenticated, service_role 
+            db.execute(text("SET LOCAL lock_timeout = '1500ms';"))
+            if needs_rls:
+                db.execute(text(f"ALTER TABLE IF EXISTS {tbl} ENABLE ROW LEVEL SECURITY;"))
+            if needs_policy:
+                db.execute(text(f"""
+                    CREATE POLICY service_role_full_access ON {tbl}
+                    FOR ALL TO authenticated, service_role
                     USING (true) WITH CHECK (true);
-                END IF;
-            END $$;
-            """
-            db.execute(text(policy_ddl))
+                """))
             db.commit()
         except Exception as e:
             logger.warning(f"RLS enablement non-fatal warning on table [{tbl}]: {e}")
