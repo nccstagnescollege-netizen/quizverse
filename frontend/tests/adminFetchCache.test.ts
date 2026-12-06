@@ -1,5 +1,6 @@
-import { describe, it, beforeEach } from 'node:test';
+import { describe, it, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import type * as AdminFetchCacheModule from '../lib/adminFetchCache';
 
 function createMockSessionStorage() {
   const map = new Map<string, string>();
@@ -29,12 +30,17 @@ function createMockSessionStorage() {
 const mockStorage = createMockSessionStorage();
 (globalThis as any).window = { sessionStorage: mockStorage };
 
-const {
-  cachedAdminFetchJson,
-  invalidateAdminCache,
-} = await import('../lib/adminFetchCache.ts');
-
 describe('adminFetchCache (SWR, token isolation, dedup, invalidation)', () => {
+  let cachedAdminFetchJson: typeof AdminFetchCacheModule.cachedAdminFetchJson;
+  let invalidateAdminCache: typeof AdminFetchCacheModule.invalidateAdminCache;
+
+  before(async () => {
+    const cacheModulePath: string = '../lib/adminFetchCache.ts';
+    const mod = (await import(cacheModulePath)) as typeof AdminFetchCacheModule;
+    cachedAdminFetchJson = mod.cachedAdminFetchJson;
+    invalidateAdminCache = mod.invalidateAdminCache;
+  });
+
   beforeEach(() => {
     mockStorage.clear();
     invalidateAdminCache();
