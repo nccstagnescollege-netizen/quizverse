@@ -19,6 +19,7 @@ import { DashboardCard } from '@/components/ui/DashboardCard';
 import { StatCard } from '@/components/ui/StatCard';
 import { fetchBackendHealth } from '@/services/api';
 import type { BackendHealthResponse } from '@/types';
+import { useAuth } from '@/contexts/AuthContext';
 
 // Lazy-load heavy 3D scene to prevent blocking main thread
 const HeroScene = dynamic(() => import('@/components/3d/HeroScene'), {
@@ -34,6 +35,7 @@ export default function LandingPage() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [healthData, setHealthData] = useState<BackendHealthResponse | null>(null);
   const [isCheckingHealth, setIsCheckingHealth] = useState(true);
+  const { isAuthenticated, isSuperAdmin } = useAuth();
 
   useEffect(() => {
     fetchBackendHealth()
@@ -87,12 +89,17 @@ export default function LandingPage() {
                 </button>
               </Link>
 
-              <Link href="/admin/dashboard" className="w-full sm:w-auto">
-                <button className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-surface-elevated border border-surface-border text-slate-200 text-xs sm:text-sm font-medium hover:text-white hover:border-brand-500/40 transition-colors">
-                  <ShieldCheck className="w-4 h-4 text-brand-400" />
-                  Administrator Suite
-                </button>
-              </Link>
+              {isAuthenticated && (
+                <Link
+                  href={isSuperAdmin ? '/super-admin/dashboard' : '/admin/dashboard'}
+                  className="w-full sm:w-auto"
+                >
+                  <button className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-surface-elevated border border-surface-border text-slate-200 text-xs sm:text-sm font-medium hover:text-white hover:border-brand-500/40 transition-colors">
+                    <ShieldCheck className="w-4 h-4 text-brand-400" />
+                    Administrator Suite
+                  </button>
+                </Link>
+              )}
             </div>
           </div>
 

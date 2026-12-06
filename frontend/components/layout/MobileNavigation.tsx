@@ -3,8 +3,9 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { X, Layers, ShieldCheck, KeyRound, Sparkles, Home, Info } from 'lucide-react';
+import { X, Layers, KeyRound, Sparkles, Home, Info, LayoutDashboard } from 'lucide-react';
 import { ADMIN_NAV_ITEMS } from './ResponsiveSidebar';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface MobileNavigationProps {
   isOpen: boolean;
@@ -13,8 +14,14 @@ interface MobileNavigationProps {
 
 export function MobileNavigation({ isOpen, onClose }: MobileNavigationProps) {
   const pathname = usePathname();
+  const { isAuthenticated, isSuperAdmin } = useAuth();
 
   if (!isOpen) return null;
+
+  const visibleAdminItems = ADMIN_NAV_ITEMS.filter(
+    (item) => !item.href.startsWith('/super-admin') || isSuperAdmin
+  );
+  const dashboardHref = isSuperAdmin ? '/super-admin/dashboard' : '/admin/dashboard';
 
   return (
     <div
@@ -22,7 +29,7 @@ export function MobileNavigation({ isOpen, onClose }: MobileNavigationProps) {
       aria-modal="true"
       className="fixed inset-0 z-50 md:hidden bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
     >
-      <div className="fixed inset-y-0 left-0 w-4/5 max-w-sm glass-card bg-surface-base border-r border-surface-border p-5 flex flex-col justify-between">
+      <div className="fixed inset-y-0 left-0 w-4/5 max-w-sm glass-card bg-surface-base border-r border-surface-border p-5 flex flex-col justify-between overflow-y-auto">
         <div>
           {/* Header */}
           <div className="flex items-center justify-between pb-4 border-b border-surface-border">
@@ -82,48 +89,59 @@ export function MobileNavigation({ isOpen, onClose }: MobileNavigationProps) {
               </nav>
             </div>
 
-            <div>
-              <p className="text-[10px] font-mono uppercase text-slate-400 tracking-wider mb-2">
-                Admin Console
-              </p>
-              <nav className="space-y-1.5">
-                {ADMIN_NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = pathname === item.href;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={onClose}
-                      className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium min-h-[44px] transition-colors ${
-                        isActive ? 'bg-brand-600 text-white shadow-glow-primary font-semibold' : 'text-slate-300 hover:text-white hover:bg-surface-elevated'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span>{item.label}</span>
-                      </div>
-                      {item.badge && (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/10 font-mono">
-                          {item.badge}
-                        </span>
-                      )}
-                    </Link>
-                  );
-                })}
-              </nav>
-            </div>
+            {isAuthenticated && (
+              <div>
+                <p className="text-[10px] font-mono uppercase text-slate-400 tracking-wider mb-2">
+                  Admin Console
+                </p>
+                <nav className="space-y-1.5">
+                  {visibleAdminItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = pathname === item.href;
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={onClose}
+                        className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium min-h-[44px] transition-colors ${
+                          isActive ? 'bg-brand-600 text-white shadow-glow-primary font-semibold' : 'text-slate-300 hover:text-white hover:bg-surface-elevated'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span>{item.label}</span>
+                        </div>
+                        {item.badge && (
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-white/10 font-mono">
+                            {item.badge}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Bottom Auth Action */}
         <div className="pt-4 border-t border-surface-border">
-          <Link href="/login" onClick={onClose} className="block w-full">
-            <button className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-brand-600 to-cyber-purple text-white text-xs font-semibold shadow-glow-purple min-h-[44px]">
-              <Sparkles className="w-4 h-4" />
-              Sign In to Account
-            </button>
-          </Link>
+          {isAuthenticated ? (
+            <Link href={dashboardHref} onClick={onClose} className="block w-full">
+              <button className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-brand-600 to-cyber-purple text-white text-xs font-semibold shadow-glow-purple min-h-[44px]">
+                <LayoutDashboard className="w-4 h-4" />
+                Open Admin Console
+              </button>
+            </Link>
+          ) : (
+            <Link href="/login" onClick={onClose} className="block w-full">
+              <button className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-brand-600 to-cyber-purple text-white text-xs font-semibold shadow-glow-purple min-h-[44px]">
+                <Sparkles className="w-4 h-4" />
+                Sign In to Account
+              </button>
+            </Link>
+          )}
         </div>
       </div>
     </div>

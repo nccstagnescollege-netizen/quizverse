@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/contexts/AuthContext';
 
 export const ADMIN_NAV_ITEMS = [
   {
@@ -65,6 +66,15 @@ interface ResponsiveSidebarProps {
 export function ResponsiveSidebar({ className }: ResponsiveSidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const pathname = usePathname();
+  const { isAuthenticated, isSuperAdmin } = useAuth();
+
+  if (!isAuthenticated) {
+    return null;
+  }
+
+  const visibleItems = ADMIN_NAV_ITEMS.filter(
+    (item) => !item.href.startsWith('/super-admin') || isSuperAdmin
+  );
 
   return (
     <aside
@@ -108,7 +118,7 @@ export function ResponsiveSidebar({ className }: ResponsiveSidebarProps) {
             Navigation
           </p>
         )}
-        {ADMIN_NAV_ITEMS.map((item) => {
+        {visibleItems.map((item) => {
           const Icon = item.icon;
           const isActive = pathname === item.href;
           return (

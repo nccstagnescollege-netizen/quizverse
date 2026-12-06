@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { Layers, ShieldCheck, KeyRound, Sparkles } from 'lucide-react';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { NotificationPanel } from '../ui/NotificationPanel';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface TopNavbarProps {
   onToggleMobileMenu?: () => void;
@@ -14,6 +15,8 @@ interface TopNavbarProps {
 
 export function TopNavbar({ onToggleMobileMenu, isMobileMenuOpen }: TopNavbarProps) {
   const pathname = usePathname();
+  const { isAuthenticated, isSuperAdmin } = useAuth();
+  const adminHref = isSuperAdmin ? '/super-admin/dashboard' : '/admin/dashboard';
 
   const isCurrent = (path: string) => pathname === path;
 
@@ -93,26 +96,30 @@ export function TopNavbar({ onToggleMobileMenu, isMobileMenuOpen }: TopNavbarPro
               <KeyRound className="w-3.5 h-3.5" />
               Candidate Exam
             </Link>
-            <Link
-              href="/admin/dashboard"
-              className={`text-xs font-medium transition-colors flex items-center gap-1.5 ${
-                pathname?.startsWith('/admin') ? 'text-brand-400' : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Admin Portal
-            </Link>
+            {isAuthenticated && (
+              <Link
+                href={adminHref}
+                className={`text-xs font-medium transition-colors flex items-center gap-1.5 ${
+                  pathname?.startsWith('/admin') || pathname?.startsWith('/super-admin')
+                    ? 'text-brand-400'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Admin Portal
+              </Link>
+            )}
           </nav>
 
           {/* Right Action Icons & Auth */}
           <div className="flex items-center gap-2.5">
             <ThemeToggle />
-            <NotificationPanel />
+            {isAuthenticated && <NotificationPanel />}
 
-            <Link href="/login">
+            <Link href={isAuthenticated ? adminHref : '/login'}>
               <button className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-brand-600 to-cyber-purple hover:from-brand-500 hover:to-purple-500 text-white text-xs font-medium shadow-glow-purple border border-purple-400/30 transition-all">
                 <Sparkles className="w-3.5 h-3.5" />
-                Sign In
+                {isAuthenticated ? 'Dashboard' : 'Sign In'}
               </button>
             </Link>
           </div>
