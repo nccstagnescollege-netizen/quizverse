@@ -91,14 +91,34 @@ export interface UnitDistributionPayload {
   unit_quotas?: Record<string, number>;
 }
 
+export interface GeneratorSectionConfig {
+  id: string;
+  title: string;
+  description?: string;
+  instructions?: string;
+  section_order: number;
+  selection_rule?: 'all_compulsory' | 'all_optional' | 'answer_n_of_m' | 'custom';
+  required_question_count?: number | null;
+}
+
+export type SectionAllocationMode =
+  | 'none'
+  | 'sequential'
+  | 'round_robin'
+  | 'by_difficulty'
+  | 'by_question_type';
+
 export interface ExamSettingsPayload {
   title: string;
+  category?: string;
   description?: string;
   instructions?: string;
   duration_minutes: number;
   passing_percentage: number;
   shuffle_questions: boolean;
   shuffle_options: boolean;
+  sections?: GeneratorSectionConfig[];
+  section_allocation_mode?: SectionAllocationMode;
 }
 
 export interface PreflightCheckPayload {
@@ -156,6 +176,8 @@ export interface SelectedOption {
 export interface GeneratedQuestionItem {
   question_id: string;
   display_order: number;
+  section_id?: string | null;
+  section_title?: string | null;
   marks: number | string;
   negative_marks: number | string;
   is_locked: boolean;
@@ -415,7 +437,13 @@ export const quizGeneratorService = {
   updateQuestionSettings: async (
     generationId: string,
     questionId: string,
-    settings: { marks?: number; negative_marks?: number; is_locked?: boolean },
+    settings: {
+      marks?: number;
+      negative_marks?: number;
+      is_locked?: boolean;
+      section_id?: string | null;
+      clear_section?: boolean;
+    },
     token?: string | null
   ): Promise<GenerationSession> => {
     return fetchWithAuth<GenerationSession>(
@@ -427,7 +455,33 @@ export const quizGeneratorService = {
           marks: settings.marks,
           negative_marks: settings.negative_marks,
           is_locked: settings.is_locked,
+          section_id: settings.section_id ?? undefined,
+          clear_section: Boolean(settings.clear_section),
         }),
+      },
+      token
+    );
+  },
+
+  updateSessionDetails: async (
+    generationId: string,
+    details: {
+      title?: string;
+      category?: string;
+      description?: string;
+      instructions?: string;
+      duration_minutes?: number;
+      passing_percentage?: number;
+      sections?: GeneratorSectionConfig[];
+      question_section_map?: Record<string, string | null>;
+    },
+    token?: string | null
+  ): Promise<GenerationSession> => {
+    return fetchWithAuth<GenerationSession>(
+      `/quiz-generator/sessions/${generationId}/details`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(details),
       },
       token
     );
@@ -456,10 +510,12 @@ export const quizGeneratorService = {
     generationId: string,
     settings?: {
       exam_title?: string;
+      category?: string;
       exam_description?: string;
       instructions?: string;
       duration_minutes?: number;
       passing_percentage?: number;
+      sections?: GeneratorSectionConfig[];
     },
     token?: string | null
   ): Promise<SaveAsDraftResponse> => {

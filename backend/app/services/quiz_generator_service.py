@@ -13,7 +13,7 @@ from backend.app.core.logging import logger
 from backend.app.models.auth_rbac import Admin, Permission
 from backend.app.models.academic import Subject, Unit, Chapter, Topic, Institution, Programme, Semester, AcademicSession
 from backend.app.models.question_bank import Question, QuestionOption
-from backend.app.models.quiz import Quiz, QuizQuestion, GenerationHistory
+from backend.app.models.quiz import Quiz, QuizQuestion, QuizSection, GenerationHistory
 from backend.app.schemas.quiz_generator import (
     AcademicScopeRequest,
     DifficultyConfig,
@@ -29,6 +29,7 @@ from backend.app.schemas.quiz_generator import (
     GenerationSessionResponse,
     ReplaceQuestionRequest,
     ReplacementCandidateItem,
+    UpdateSessionDetailsRequest,
     SaveAsDraftResponse,
 )
 from backend.app.services.rbac_service import has_permission, check_academic_scope, get_admin_effective_permissions
@@ -307,6 +308,53 @@ def preflight_availability_check(
     )
 
 
+def _resolve_initial_section_assignments(
+    items_count: int,
+    difficulties: List[str],
+    question_types: List[str],
+    sections: List[Dict[str, Any]],
+    mode: str,
+) -> List[Optional[str]]:
+    """Compute initial section IDs for generated questions according to allocation mode."""
+    if not sections or mode == "none" or items_count <= 0:
+        return [None] * items_count
+
+    ordered_sections = sorted(sections, key=lambda s: int(s.get("section_order", 0)))
+    num_sections = len(ordered_sections)
+    assignments: List[Optional[str]] = []
+
+    if mode == "round_robin":
+        for idx in range(items_count):
+            assignments.append(ordered_sections[idx % num_sections]["id"])
+    elif mode == "by_difficulty":
+        diff_order = {"easy": 0, "medium": 1, "hard": 2}
+        for idx in range(items_count):
+            bucket = diff_order.get((difficulties[idx] or "").lower(), 0)
+            assignments.append(ordered_sections[bucket % num_sections]["id"])
+    elif mode == "by_question_type":
+        seen_types: Dict[str, int] = {}
+        for idx in range(items_count):
+            qtype = question_types[idx] or "single_choice"
+            if qtype not in seen_types:
+                seen_types[qtype] = len(seen_types)
+            assignments.append(ordered_sections[seen_types[qtype] % num_sections]["id"])
+    else:
+        for idx in range(items_count):
+            sec_idx = min((idx * num_sections) // max(1, items_count), num_sections - 1)
+            assignments.append(ordered_sections[sec_idx]["id"])
+
+    return assignments
+
+
+def _safe_uuid(value: Any) -> Optional[uuid.UUID]:
+    if not value:
+        return None
+    try:
+        return uuid.UUID(str(value))
+    except (ValueError, TypeError):
+        return None
+
+
 def generate_question_paper(
     db: Session,
     admin: Admin,
@@ -374,9 +422,18 @@ def generate_question_paper(
     if req.exam_settings.shuffle_questions:
         rng.shuffle(selected_pool)
 
-    # 7. Build Selected Items & Calculate Marks
+    # 7. Build Selected Items & Calculate Marks (with optional initial Section allocation)
     selected_items: List[SelectedQuestionItem] = []
     running_total_marks = Decimal("0.00")
+    configured_sections = [s.model_dump(mode="json") for s in (req.exam_settings.sections or [])]
+    section_title_map = {s["id"]: s["title"] for s in configured_sections}
+    initial_section_ids = _resolve_initial_section_assignments(
+        len(selected_pool),
+        [q.difficulty for q in selected_pool],
+        [q.question_type for q in selected_pool],
+        configured_sections,
+        req.exam_settings.section_allocation_mode,
+    )
 
     for order_idx, q in enumerate(selected_pool, start=1):
         # Effective Marks calculation
@@ -409,9 +466,12 @@ def generate_question_paper(
                 is_correct=opt.is_correct,  # Admin view only
             ))
 
+        assigned_section_id = initial_section_ids[order_idx - 1]
         selected_items.append(SelectedQuestionItem(
             question_id=q.id,
             display_order=order_idx,
+            section_id=assigned_section_id,
+            section_title=section_title_map.get(assigned_section_id) if assigned_section_id else None,
             marks=effective_marks,
             negative_marks=effective_neg,
             is_locked=False,
@@ -643,6 +703,7 @@ def replace_question_in_session(
     new_item = {
         "question_id": str(replacement_q.id),
         "display_order": target_item.get("display_order", target_idx + 1),
+        "section_id": target_item.get("section_id"),
         "marks": str(target_item.get("marks", replacement_q.default_marks)),
         "negative_marks": str(target_item.get("negative_marks", Decimal("0.00"))),
         "is_locked": False,
@@ -722,11 +783,22 @@ def update_question_settings_in_session(
     marks: Optional[Decimal] = None,
     negative_marks: Optional[Decimal] = None,
     is_locked: Optional[bool] = None,
+    section_id: Optional[str] = None,
+    clear_section: bool = False,
 ) -> GenerationSessionResponse:
-    """Updates individual question marks, negative marks, or locked status."""
+    """Updates individual question marks, negative marks, locked status, or section allocation."""
     session = db.query(GenerationHistory).filter(GenerationHistory.id == generation_id).first()
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Generation session not found.")
+
+    if section_id and not clear_section:
+        valid_section_ids = {
+            str(s.get("id"))
+            for s in ((session.exam_settings or {}).get("sections") or [])
+            if s.get("id")
+        }
+        if str(section_id) not in valid_section_ids:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Target section does not exist in this generation session.")
 
     current_items = session.selected_questions or []
     updated = False
@@ -738,6 +810,10 @@ def update_question_settings_in_session(
                 item["negative_marks"] = str(negative_marks)
             if is_locked is not None:
                 item["is_locked"] = is_locked
+            if clear_section:
+                item["section_id"] = None
+            elif section_id is not None:
+                item["section_id"] = str(section_id) if section_id else None
             updated = True
             break
 
@@ -746,6 +822,80 @@ def update_question_settings_in_session(
 
     session.selected_questions = list(current_items)
     flag_modified(session, "selected_questions")
+    session.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(session)
+
+    return _to_generation_session_response(session, session.subject.subject_name if session.subject else "")
+
+
+def update_session_details(
+    db: Session,
+    admin: Admin,
+    generation_id: uuid.UUID,
+    req: UpdateSessionDetailsRequest,
+) -> GenerationSessionResponse:
+    """Updates title, category, exam settings, sections, and optional bulk question-to-section map."""
+    session = db.query(GenerationHistory).filter(GenerationHistory.id == generation_id).first()
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Generation session not found.")
+
+    if not admin.is_super_admin and session.generated_by != admin.id:
+        if session.subject_id and not check_academic_scope(db, admin, subject_id=session.subject_id):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied: Generation session is outside your academic scope.")
+
+    exam_settings = dict(session.exam_settings or {})
+    if req.title is not None:
+        clean_title = req.title.strip()
+        exam_settings["title"] = clean_title
+        session.session_title = clean_title
+    if req.category is not None:
+        exam_settings["category"] = req.category.strip() or "examination"
+    if req.description is not None:
+        exam_settings["description"] = req.description
+    if req.instructions is not None:
+        exam_settings["instructions"] = req.instructions
+    if req.duration_minutes is not None:
+        exam_settings["duration_minutes"] = int(req.duration_minutes)
+    if req.passing_percentage is not None:
+        exam_settings["passing_percentage"] = float(req.passing_percentage)
+
+    if req.sections is not None:
+        serialized_sections = [
+            s.model_dump(mode="json")
+            for s in sorted(req.sections, key=lambda sec: sec.section_order)
+        ]
+        for order_idx, sec_dict in enumerate(serialized_sections):
+            sec_dict["section_order"] = order_idx
+        exam_settings["sections"] = serialized_sections
+
+        valid_section_ids = {s["id"] for s in serialized_sections}
+        current_items = list(session.selected_questions or [])
+        for item in current_items:
+            if item.get("section_id") and str(item.get("section_id")) not in valid_section_ids:
+                item["section_id"] = None
+        session.selected_questions = current_items
+        flag_modified(session, "selected_questions")
+
+    if req.question_section_map is not None:
+        valid_section_ids = {
+            str(s.get("id"))
+            for s in (exam_settings.get("sections") or [])
+            if s.get("id")
+        }
+        current_items = list(session.selected_questions or [])
+        for item in current_items:
+            qid_str = str(item.get("question_id"))
+            if qid_str in req.question_section_map:
+                target_sec = req.question_section_map[qid_str]
+                if target_sec and str(target_sec) not in valid_section_ids:
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid section_id '{target_sec}' for question allocation.")
+                item["section_id"] = str(target_sec) if target_sec else None
+        session.selected_questions = current_items
+        flag_modified(session, "selected_questions")
+
+    session.exam_settings = exam_settings
+    flag_modified(session, "exam_settings")
     session.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(session)
@@ -800,8 +950,17 @@ def regenerate_unlocked_questions(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Insufficient remaining questions in Question Bank to regenerate ({len(candidates)} available, {needed_count} required).")
 
         selected_new = rng.sample(candidates, needed_count)
+        exam_sections = (session.exam_settings or {}).get("sections") or []
+        alloc_mode = (session.exam_settings or {}).get("section_allocation_mode", "sequential")
+        new_section_ids = _resolve_initial_section_assignments(
+            len(selected_new),
+            [q.difficulty for q in selected_new],
+            [q.question_type for q in selected_new],
+            exam_sections,
+            alloc_mode,
+        )
         new_items = []
-        for q in selected_new:
+        for idx, q in enumerate(selected_new):
             options_data = [
                 {"id": str(opt.id), "option_text": opt.option_text, "option_order": opt.option_order, "is_correct": opt.is_correct}
                 for opt in q.options
@@ -809,6 +968,7 @@ def regenerate_unlocked_questions(
             new_items.append({
                 "question_id": str(q.id),
                 "display_order": 0,
+                "section_id": new_section_ids[idx] if idx < len(new_section_ids) else None,
                 "marks": str(q.default_marks),
                 "negative_marks": str(q.default_negative_marks),
                 "is_locked": False,
@@ -860,16 +1020,26 @@ def save_generation_as_draft(
     if not session:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Generation session not found.")
 
-    exam_settings = session.exam_settings or {}
+    exam_settings = dict(session.exam_settings or {})
     if override_settings:
-        exam_settings.update(override_settings)
+        if override_settings.get("exam_title") is not None:
+            exam_settings["title"] = override_settings["exam_title"]
+        if override_settings.get("exam_description") is not None:
+            exam_settings["description"] = override_settings["exam_description"]
+        for key in ("category", "instructions", "duration_minutes", "passing_percentage", "sections"):
+            if override_settings.get(key) is not None:
+                exam_settings[key] = override_settings[key]
+        session.exam_settings = exam_settings
+        flag_modified(session, "exam_settings")
 
     items = session.selected_questions or []
     if not items:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot save empty paper draft.")
 
-    title = exam_settings.get("title", session.session_title or "Generated Examination Paper")
+    title = (exam_settings.get("title") or session.session_title or "Generated Examination Paper").strip()
+    category = (exam_settings.get("category") or "examination").strip()
     total_marks = sum(Decimal(str(it.get("marks", 1.0))) for it in items)
+    scope = session.academic_scope or {}
 
     # 1. Create Quiz Entity
     new_quiz = Quiz(
@@ -878,7 +1048,13 @@ def save_generation_as_draft(
         slug=slugify(title),
         description=exam_settings.get("description"),
         instructions=exam_settings.get("instructions"),
+        institution_id=_safe_uuid(scope.get("institution_id")),
+        programme_id=_safe_uuid(scope.get("programme_id")),
+        academic_session_id=_safe_uuid(scope.get("academic_session_id")),
+        semester_id=_safe_uuid(scope.get("semester_id")),
         subject_id=session.subject_id,
+        category=category,
+        academic_scope=scope,
         duration_minutes=int(exam_settings.get("duration_minutes", 60)),
         total_marks=total_marks,
         passing_percentage=Decimal(str(exam_settings.get("passing_percentage", 40.0))),
@@ -895,7 +1071,35 @@ def save_generation_as_draft(
     db.add(new_quiz)
     db.flush()
 
-    # 2. Create QuizQuestions with immutable snapshots
+    # 2. Create QuizSections (if configured) and map client section IDs -> DB QuizSection IDs
+    section_client_to_db: Dict[str, uuid.UUID] = {}
+    configured_sections = sorted(
+        exam_settings.get("sections") or [],
+        key=lambda s: int(s.get("section_order", 0)),
+    )
+    for sec_idx, sec in enumerate(configured_sections):
+        sec_client_id = str(sec.get("id") or "")
+        if not sec_client_id:
+            continue
+        assigned_items = [it for it in items if str(it.get("section_id") or "") == sec_client_id]
+        sec_marks = sum((Decimal(str(it.get("marks", 1.0))) for it in assigned_items), Decimal("0.00"))
+        db_section = QuizSection(
+            id=uuid.uuid4(),
+            quiz_id=new_quiz.id,
+            title=(sec.get("title") or f"Section {sec_idx + 1}").strip(),
+            description=sec.get("description"),
+            instructions=sec.get("instructions"),
+            section_order=sec_idx,
+            selection_rule=sec.get("selection_rule") or "all_compulsory",
+            required_question_count=sec.get("required_question_count"),
+            total_questions_count=len(assigned_items),
+            section_total_marks=sec_marks,
+        )
+        db.add(db_section)
+        section_client_to_db[sec_client_id] = db_section.id
+    db.flush()
+
+    # 3. Create QuizQuestions with immutable snapshots & section assignments
     for it in items:
         q_id = uuid.UUID(it["question_id"])
         db_q = db.query(Question).filter(Question.id == q_id).first()
@@ -926,10 +1130,12 @@ def save_generation_as_draft(
             "frozen_at": datetime.now(timezone.utc).isoformat(),
         }
 
+        mapped_section_id = section_client_to_db.get(str(it.get("section_id") or ""))
         qq = QuizQuestion(
             id=uuid.uuid4(),
             quiz_id=new_quiz.id,
             question_id=db_q.id,
+            section_id=mapped_section_id,
             question_order=it.get("display_order", 1),
             marks=Decimal(str(it.get("marks", 1.0))),
             negative_marks=Decimal(str(it.get("negative_marks", 0.0))),
@@ -937,7 +1143,8 @@ def save_generation_as_draft(
         )
         db.add(qq)
 
-    # 3. Update GenerationHistory session
+    # 4. Update GenerationHistory session
+    session.session_title = title
     session.quiz_id = new_quiz.id
     session.status = "saved_as_draft"
     session.updated_at = datetime.now(timezone.utc)
@@ -960,6 +1167,12 @@ def save_generation_as_draft(
 
 def _to_generation_session_response(s: GenerationHistory, subject_name: str) -> GenerationSessionResponse:
     items = s.selected_questions or []
+    exam_settings = s.exam_settings or {}
+    section_title_map = {
+        str(sec.get("id")): sec.get("title")
+        for sec in (exam_settings.get("sections") or [])
+        if sec.get("id")
+    }
     question_items: List[SelectedQuestionItem] = []
     running_total = Decimal("0.00")
 
@@ -978,9 +1191,12 @@ def _to_generation_session_response(s: GenerationHistory, subject_name: str) -> 
             for opt in it.get("options", [])
         ]
 
+        sec_id = it.get("section_id")
         question_items.append(SelectedQuestionItem(
             question_id=uuid.UUID(it["question_id"]),
             display_order=it.get("display_order", 1),
+            section_id=sec_id,
+            section_title=section_title_map.get(str(sec_id)) if sec_id else None,
             marks=marks_dec,
             negative_marks=neg_dec,
             is_locked=bool(it.get("is_locked", False)),

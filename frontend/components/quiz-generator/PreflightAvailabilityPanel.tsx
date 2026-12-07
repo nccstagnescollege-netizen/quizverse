@@ -96,11 +96,34 @@ export function PreflightAvailabilityPanel({
       </div>
 
       {/* Specification Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="p-3.5 rounded-xl bg-slate-900/60 border border-surface-border space-y-1">
+          <span className="text-[10px] uppercase font-mono text-slate-400">Quiz Title</span>
+          <div className="text-xs font-bold text-white truncate" title={examSettings.title}>
+            {examSettings.title || 'Untitled Quiz'}
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-slate-900/60 border border-surface-border space-y-1">
+          <span className="text-[10px] uppercase font-mono text-slate-400">Category</span>
+          <div className="text-xs font-bold text-primary-300 capitalize truncate">
+            {examSettings.category || 'examination'}
+          </div>
+        </div>
+
         <div className="p-3.5 rounded-xl bg-slate-900/60 border border-surface-border space-y-1">
           <span className="text-[10px] uppercase font-mono text-slate-400">Target Subject</span>
           <div className="text-xs font-bold text-white truncate" title={subjectName}>
             {subjectName}
+          </div>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-slate-900/60 border border-surface-border space-y-1">
+          <span className="text-[10px] uppercase font-mono text-slate-400">Sections</span>
+          <div className="text-xs font-bold text-amber-300 font-mono">
+            {examSettings.sections && examSettings.sections.length > 0
+              ? `${examSettings.sections.length} (${examSettings.section_allocation_mode || 'sequential'})`
+              : 'Flat (No sections)'}
           </div>
         </div>
 
@@ -112,16 +135,9 @@ export function PreflightAvailabilityPanel({
         </div>
 
         <div className="p-3.5 rounded-xl bg-slate-900/60 border border-surface-border space-y-1">
-          <span className="text-[10px] uppercase font-mono text-slate-400">Duration</span>
+          <span className="text-[10px] uppercase font-mono text-slate-400">Duration / Neg</span>
           <div className="text-xs font-bold text-white font-mono">
-            {examSettings.duration_minutes} Mins
-          </div>
-        </div>
-
-        <div className="p-3.5 rounded-xl bg-slate-900/60 border border-surface-border space-y-1">
-          <span className="text-[10px] uppercase font-mono text-slate-400">Negative Marks</span>
-          <div className="text-xs font-bold text-white">
-            {negativeMarking.enabled ? `-${negativeMarking.custom_value || 0.25}m` : 'None'}
+            {examSettings.duration_minutes}m · {negativeMarking.enabled ? `-${negativeMarking.custom_value || 0.25}m` : 'No neg'}
           </div>
         </div>
       </div>

@@ -15,6 +15,7 @@ from backend.app.schemas.quiz_generator import (
     ReplacementCandidateItem,
     ReorderQuestionsRequest,
     UpdateQuestionSettingsRequest,
+    UpdateSessionDetailsRequest,
     RegeneratePaperRequest,
     SaveAsDraftRequest,
     SaveAsDraftResponse,
@@ -30,6 +31,7 @@ from backend.app.services.quiz_generator_service import (
     replace_question_in_session,
     reorder_questions_in_session,
     update_question_settings_in_session,
+    update_session_details,
     regenerate_unlocked_questions,
     save_generation_as_draft,
 )
@@ -175,14 +177,30 @@ def api_update_question_settings(
     admin: Admin = Depends(get_current_admin),
 ):
     """
-    Updates custom marks, negative marks, or locked status for a specific question.
+    Updates custom marks, negative marks, locked status, or section assignment for a specific question.
     """
     return update_question_settings_in_session(
         db, admin, generation_id, req.question_id,
         marks=req.marks,
         negative_marks=req.negative_marks,
         is_locked=req.is_locked,
+        section_id=req.section_id,
+        clear_section=req.clear_section,
     )
+
+
+@router.patch("/sessions/{generation_id}/details", response_model=GenerationSessionResponse)
+@redis_invalidate_after("quiz_generator")
+def api_update_session_details(
+    generation_id: uuid.UUID,
+    req: UpdateSessionDetailsRequest,
+    db: Session = Depends(get_db),
+    admin: Admin = Depends(get_current_admin),
+):
+    """
+    Updates quiz title, category, sections, and bulk question-to-section allocations for a generation session.
+    """
+    return update_session_details(db, admin, generation_id, req)
 
 
 @router.post("/sessions/{generation_id}/regenerate", response_model=GenerationSessionResponse)

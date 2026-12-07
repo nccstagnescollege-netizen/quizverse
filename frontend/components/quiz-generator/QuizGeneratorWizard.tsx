@@ -86,10 +86,13 @@ export function QuizGeneratorWizard({ basePath, token: propToken }: QuizGenerato
   // Step 4: Exam Settings
   const [examSettings, setExamSettings] = useState<ExamSettingsPayload>({
     title: '',
+    category: 'examination',
     duration_minutes: 60,
     passing_percentage: 40,
     shuffle_questions: true,
     shuffle_options: true,
+    sections: [],
+    section_allocation_mode: 'sequential',
   });
 
   // Step 5: Generation

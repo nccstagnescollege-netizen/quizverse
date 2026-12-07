@@ -61,16 +61,34 @@ class UnitDistributionConfig(BaseModel):
     unit_quotas: Optional[Dict[str, int]] = None
 
 
+class GeneratorSectionConfig(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str = Field(..., min_length=1, max_length=100)
+    title: str = Field(..., min_length=1, max_length=255)
+    description: Optional[str] = None
+    instructions: Optional[str] = None
+    section_order: int = 0
+    selection_rule: str = Field("all_compulsory", pattern="^(all_compulsory|all_optional|answer_n_of_m|custom)$")
+    required_question_count: Optional[int] = Field(None, ge=1)
+
+
 class ExamSettingsRequest(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     title: str = Field(..., min_length=3, max_length=255)
+    category: Optional[str] = Field("examination", max_length=100)
     description: Optional[str] = None
     instructions: Optional[str] = None
     duration_minutes: int = Field(60, ge=5, le=600)
     passing_percentage: Decimal = Field(Decimal("40.00"), ge=0, le=100)
     shuffle_questions: bool = True
     shuffle_options: bool = True
+    sections: List[GeneratorSectionConfig] = Field(default_factory=list)
+    section_allocation_mode: str = Field(
+        "sequential",
+        pattern="^(none|sequential|round_robin|by_difficulty|by_question_type)$",
+    )
 
 
 # Preflight Availability Check
@@ -129,6 +147,8 @@ class SelectedQuestionOption(BaseModel):
 class SelectedQuestionItem(BaseModel):
     question_id: uuid.UUID
     display_order: int
+    section_id: Optional[str] = None
+    section_title: Optional[str] = None
     marks: Decimal
     negative_marks: Decimal
     is_locked: bool = False
@@ -201,6 +221,19 @@ class UpdateQuestionSettingsRequest(BaseModel):
     marks: Optional[Decimal] = Field(None, ge=0)
     negative_marks: Optional[Decimal] = Field(None, ge=0)
     is_locked: Optional[bool] = None
+    section_id: Optional[str] = None
+    clear_section: bool = False
+
+
+class UpdateSessionDetailsRequest(BaseModel):
+    title: Optional[str] = Field(None, min_length=3, max_length=255)
+    category: Optional[str] = Field(None, max_length=100)
+    description: Optional[str] = None
+    instructions: Optional[str] = None
+    duration_minutes: Optional[int] = Field(None, ge=5, le=600)
+    passing_percentage: Optional[Decimal] = Field(None, ge=0, le=100)
+    sections: Optional[List[GeneratorSectionConfig]] = None
+    question_section_map: Optional[Dict[str, Optional[str]]] = None
 
 
 class RegeneratePaperRequest(BaseModel):
@@ -210,10 +243,12 @@ class RegeneratePaperRequest(BaseModel):
 
 class SaveAsDraftRequest(BaseModel):
     exam_title: Optional[str] = None
+    category: Optional[str] = None
     exam_description: Optional[str] = None
     instructions: Optional[str] = None
     duration_minutes: Optional[int] = None
     passing_percentage: Optional[Decimal] = None
+    sections: Optional[List[GeneratorSectionConfig]] = None
 
 
 class SaveAsDraftResponse(BaseModel):
