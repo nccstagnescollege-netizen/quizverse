@@ -23,6 +23,7 @@ import {
 } from '@/services/studentExamService';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { WatermarkOverlay } from '@/components/exam/WatermarkOverlay';
+import { stopPersistentExamMedia } from '@/components/exam/PersistentExamProctoringHost';
 
 function ExamResultContent() {
   const params = useParams();
@@ -39,8 +40,9 @@ function ExamResultContent() {
   const [pdfError, setPdfError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Mark this attempt/candidate concluded without blocking new registrations on the same browser
+    // Mark this attempt/candidate concluded and ensure proctoring media stops cleanly
     if (typeof window !== 'undefined' && token) {
+      stopPersistentExamMedia(token);
       studentExamService.clearLegacyConcluded(token);
       const sess = studentExamService.getSession(token);
       const keyId = sess.attemptId || searchParams?.get('reg_code') || sess.registrationCode;

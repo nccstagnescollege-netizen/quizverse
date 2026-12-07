@@ -44,7 +44,10 @@ import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { DynamicWatermark } from '@/components/exam/DynamicWatermark';
 import { CaptureSignalMonitor } from '@/components/exam/CaptureSignalMonitor';
 import { CaptureCapabilityCheck } from '@/components/exam/CaptureCapabilityCheck';
-import { LiveProctoringMonitor } from '@/components/exam/LiveProctoringMonitor';
+import {
+  publishPersistentProctoringConfig,
+  stopPersistentExamMedia,
+} from '@/components/exam/PersistentExamProctoringHost';
 import { interruptionService } from '@/services/interruptionService';
 import { InterruptionRecoveryModal, InterruptionType } from '@/components/exam/InterruptionRecoveryModal';
 import { FullscreenGate } from '@/components/exam/FullscreenGate';
@@ -167,6 +170,15 @@ export default function ExamAttemptPage() {
         const data = await studentExamService.getAttemptQuestions(session.attemptId, session.sessionToken);
         setAttemptDetail(data);
         setRemainingSeconds(data.remaining_seconds);
+        if (data.attempt_id && data.proctoring_policy) {
+          publishPersistentProctoringConfig(token, {
+            attemptId: data.attempt_id,
+            quizId: data.quiz_id,
+            policy: data.proctoring_policy,
+            isAccommodated: Boolean(data.proctoring_policy?.is_accommodated_exempt),
+            studentToken: session.sessionToken || token,
+          });
+        }
 
         // Prepopulate answers from attempt records
         const initialAnswers: Record<string, any> = {};
@@ -202,6 +214,7 @@ export default function ExamAttemptPage() {
         const msg = (err.message || '').toLowerCase();
         if (msg.includes('submitted') || msg.includes('concluded') || msg.includes('finalized') || msg.includes('403')) {
           const sess = studentExamService.getSession(token);
+          stopPersistentExamMedia(token);
           studentExamService.markConcluded(token, sess.attemptId || sess.registrationCode);
           router.replace(`/exam/${token}/result`);
           return;
@@ -384,9 +397,7 @@ export default function ExamAttemptPage() {
 
       if (recoveryRes.recovery_status === 'EXPIRED') {
         setExamConcluded(true);
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new Event('qv:stop-exam-media'));
-        }
+        stopPersistentExamMedia(token);
         router.replace(`/exam/${token}/result`);
         return;
       }
@@ -687,9 +698,7 @@ export default function ExamAttemptPage() {
     submitActionLockRef.current = true;
     setNavigatingToReview(true);
     setExamConcluded(true);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('qv:stop-exam-media'));
-    }
+    stopPersistentExamMedia(token);
     if (!attemptDetail || !sessionToken) return;
     if (currentQuestion) {
       const ans = localAnswers[currentQuestion.id];
@@ -1919,16 +1928,7 @@ export default function ExamAttemptPage() {
         </>
       )}
 
-      {/* Phase 26 & Phase 32: Advanced AI-Assisted Live Proctoring & Stream Recording */}
-      {attemptDetail?.attempt_id && attemptDetail.proctoring_policy && !examConcluded && (
-        <LiveProctoringMonitor
-          attemptId={attemptDetail.attempt_id}
-          quizId={attemptDetail.quiz_id}
-          policy={attemptDetail.proctoring_policy as any}
-          isAccommodated={Boolean(attemptDetail.proctoring_policy?.is_accommodated_exempt)}
-          studentToken={sessionToken || token}
-        />
-      )}
+      {/* Live Proctoring & Stream Recording stay persistently mounted in exam/[token]/layout.tsx across /attempt and /review */}
 
       {/* Phase 14: Non-Accusatory Security Reminder Modal */}
       {securityWarning && (

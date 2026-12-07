@@ -17,6 +17,7 @@ import {
   X,
   AlertCircle,
   ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   studentExamService,
@@ -24,6 +25,7 @@ import {
 } from '@/services/studentExamService';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { FullscreenGate } from '@/components/exam/FullscreenGate';
+import { stopPersistentExamMedia } from '@/components/exam/PersistentExamProctoringHost';
 
 export default function ExamReviewPage() {
   const params = useParams();
@@ -69,6 +71,7 @@ export default function ExamReviewPage() {
       const sess = studentExamService.getSession(token);
       const keyId = sess.attemptId || sess.registrationCode;
       if (keyId && studentExamService.isConcluded(token, keyId)) {
+        stopPersistentExamMedia(token);
         router.replace(`/exam/${token}/result`);
       }
     }
@@ -98,6 +101,7 @@ export default function ExamReviewPage() {
         const msg = (err.message || '').toLowerCase();
         if (msg.includes('submitted') || msg.includes('concluded') || msg.includes('finalized') || msg.includes('403')) {
           const sess = studentExamService.getSession(token);
+          stopPersistentExamMedia(token);
           studentExamService.markConcluded(token, sess.attemptId || sess.registrationCode);
           router.replace(`/exam/${token}/result`);
           return;
@@ -126,6 +130,7 @@ export default function ExamReviewPage() {
       setSyncingPending(false);
 
       await studentExamService.submitAttempt(session.attemptId, session.sessionToken);
+      stopPersistentExamMedia(token);
       studentExamService.markConcluded(token, session.attemptId || session.registrationCode);
       router.replace(`/exam/${token}/result`);
     } catch (err: any) {
@@ -173,9 +178,15 @@ export default function ExamReviewPage() {
         {/* Top Header */}
         <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-surface-border pb-4">
           <div className="space-y-1 min-w-0">
-            <span className="text-[10px] uppercase font-mono tracking-wider text-primary-500 font-semibold block">
-              Pre-Submission Verification
-            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[10px] uppercase font-mono tracking-wider text-primary-500 font-semibold">
+                Pre-Submission Verification
+              </span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[10px] font-semibold text-emerald-500">
+                <ShieldCheck className="w-3 h-3" />
+                <span>Camera, Mic &amp; Screen Monitoring Active Until Submit</span>
+              </span>
+            </div>
             <h1 className="text-lg sm:text-2xl font-bold text-foreground">
               Examination Answer Summary
             </h1>
@@ -194,10 +205,11 @@ export default function ExamReviewPage() {
             <button
               type="button"
               onClick={() => setShowConfirmModal(true)}
-              className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-md shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+              disabled={submitting || showConfirmModal}
+              className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold shadow-md shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Submit</span>
+              <span>{submitting ? 'Submitting...' : 'Submit'}</span>
             </button>
 
             <ThemeToggle size="sm" showDropdown />
