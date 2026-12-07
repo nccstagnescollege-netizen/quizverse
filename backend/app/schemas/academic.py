@@ -417,6 +417,7 @@ class SyllabusBulkImportRequest(BaseModel):
     rows: List[SyllabusBulkRow] = Field(..., min_length=1, max_length=1000)
     policy: str = Field("import_valid", pattern="^(import_valid|all_or_nothing)$")
     duplicate_strategy: str = Field("skip", pattern="^(skip|fail)$")
+    import_descriptions: bool = True
 
 
 class SyllabusBulkImportErrorItem(BaseModel):
@@ -439,11 +440,14 @@ class SyllabusBulkPreviewRowResult(BaseModel):
     unit_number: Optional[int] = None
     unit_code: Optional[str] = None
     unit_name: Optional[str] = None
+    unit_description: Optional[str] = None
     chapter_number: Optional[int] = None
     chapter_code: Optional[str] = None
     chapter_name: Optional[str] = None
+    chapter_description: Optional[str] = None
     topic_code: Optional[str] = None
     topic_name: Optional[str] = None
+    topic_description: Optional[str] = None
     parsed_data: Optional[SyllabusBulkRow] = None
     errors: List[str] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)

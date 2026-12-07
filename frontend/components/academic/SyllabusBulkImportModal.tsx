@@ -63,14 +63,25 @@ function parseQuickOutlineText(raw: string): SyllabusBulkImportRow[] {
         unit_name: parts[0],
         chapter_name: parts[1] || undefined,
         topic_name: parts[2] || undefined,
+        topic_description: parts[3] || undefined,
+        chapter_description: parts[4] || undefined,
+        unit_description: parts[5] || undefined,
       });
     }
     return rows;
   }
 
+  const splitNameAndDesc = (segment: string): { name: string; description?: string } => {
+    const idx = segment.indexOf('::');
+    if (idx === -1) return { name: segment.trim() };
+    const name = segment.slice(0, idx).trim();
+    const desc = segment.slice(idx + 2).trim();
+    return { name, description: desc || undefined };
+  };
+
   const rows: SyllabusBulkImportRow[] = [];
-  let currentUnit: { unit_number?: number; unit_name: string } | null = null;
-  let currentChapter: { chapter_number?: number; chapter_name: string } | null = null;
+  let currentUnit: { unit_number?: number; unit_name: string; unit_description?: string } | null = null;
+  let currentChapter: { chapter_number?: number; chapter_name: string; chapter_description?: string } | null = null;
   let currentUnitHasChildren = false;
   let currentChapterHasTopics = false;
   let unitCounter = 0;
@@ -81,6 +92,7 @@ function parseQuickOutlineText(raw: string): SyllabusBulkImportRow[] {
       rows.push({
         unit_number: currentUnit.unit_number,
         unit_name: currentUnit.unit_name,
+        unit_description: currentUnit.unit_description,
       });
     }
   };
@@ -90,8 +102,10 @@ function parseQuickOutlineText(raw: string): SyllabusBulkImportRow[] {
       rows.push({
         unit_number: currentUnit.unit_number,
         unit_name: currentUnit.unit_name,
+        unit_description: currentUnit.unit_description,
         chapter_number: currentChapter.chapter_number,
         chapter_name: currentChapter.chapter_name,
+        chapter_description: currentChapter.chapter_description,
       });
     }
   };
@@ -110,9 +124,9 @@ function parseQuickOutlineText(raw: string): SyllabusBulkImportRow[] {
       unitCounter += 1;
       chapterCounter = 0;
       const parsedNum = unitMatch?.[1] ? parseInt(unitMatch[1], 10) : unitCounter;
-      const name = (unitMatch?.[2] || trimmed).trim();
+      const { name, description } = splitNameAndDesc(unitMatch?.[2] || trimmed);
       if (name.length >= 1) {
-        currentUnit = { unit_number: parsedNum, unit_name: name };
+        currentUnit = { unit_number: parsedNum, unit_name: name, unit_description: description };
         currentChapter = null;
         currentUnitHasChildren = false;
         currentChapterHasTopics = false;
@@ -126,16 +140,16 @@ function parseQuickOutlineText(raw: string): SyllabusBulkImportRow[] {
       flushChapterIfLeaf();
       chapterCounter += 1;
       const parsedChNum = chapMatch?.[1] ? parseInt(chapMatch[1], 10) : chapterCounter;
-      const cName = (chapMatch?.[2] || trimmed).trim();
+      const { name: cName, description: cDesc } = splitNameAndDesc(chapMatch?.[2] || trimmed);
       if (cName.length >= 1) {
-        currentChapter = { chapter_number: parsedChNum, chapter_name: cName };
+        currentChapter = { chapter_number: parsedChNum, chapter_name: cName, chapter_description: cDesc };
         currentUnitHasChildren = true;
         currentChapterHasTopics = false;
       }
       continue;
     }
 
-    const tName = (topicMatch?.[1] || trimmed).trim();
+    const { name: tName, description: tDesc } = splitNameAndDesc(topicMatch?.[1] || trimmed);
     if (tName.length >= 1) {
       if (!currentChapter) {
         chapterCounter += 1;
@@ -145,9 +159,12 @@ function parseQuickOutlineText(raw: string): SyllabusBulkImportRow[] {
       rows.push({
         unit_number: currentUnit.unit_number,
         unit_name: currentUnit.unit_name,
+        unit_description: currentUnit.unit_description,
         chapter_number: currentChapter.chapter_number,
         chapter_name: currentChapter.chapter_name,
+        chapter_description: currentChapter.chapter_description,
         topic_name: tName,
+        topic_description: tDesc,
       });
       currentChapterHasTopics = true;
       currentUnitHasChildren = true;
@@ -189,6 +206,7 @@ export function SyllabusBulkImportModal({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [policy, setPolicy] = useState<'import_valid' | 'all_or_nothing'>('import_valid');
   const [duplicateStrategy, setDuplicateStrategy] = useState<'skip' | 'fail'>('skip');
+  const [importDescriptions, setImportDescriptions] = useState<boolean>(true);
   const [selectedIssueRow, setSelectedIssueRow] = useState<SyllabusBulkPreviewRow | null>(null);
   const [result, setResult] = useState<SyllabusBulkImportResult | null>(null);
 
@@ -259,8 +277,8 @@ export function SyllabusBulkImportModal({
     try {
       const res =
         mode === 'file' && selectedFile
-          ? await academicService.previewSyllabusFile(token, subject.id, selectedFile)
-          : await academicService.previewSyllabusRows(token, subject.id, outlineRows);
+          ? await academicService.previewSyllabusFile(token, subject.id, selectedFile, importDescriptions)
+          : await academicService.previewSyllabusRows(token, subject.id, outlineRows, importDescriptions);
       setPreview(res);
       setStatusFilter('all');
       setStage('preview');
@@ -296,14 +314,16 @@ export function SyllabusBulkImportModal({
               subject.id,
               selectedFile,
               policy,
-              duplicateStrategy
+              duplicateStrategy,
+              importDescriptions
             )
           : await academicService.bulkImportSyllabusRows(
               token,
               subject.id,
               outlineRows,
               policy,
-              duplicateStrategy
+              duplicateStrategy,
+              importDescriptions
             );
       setResult(res);
       setStage('result');
@@ -457,7 +477,7 @@ export function SyllabusBulkImportModal({
                   <span>Official Syllabus Import Templates</span>
                 </h4>
                 <p className="text-slate-300 text-xs mt-1">
-                  Columns: <span className="font-mono text-cyan-300">unit_number, unit_code, unit_name, chapter_number, chapter_code, chapter_name, topic_code, topic_name</span>. Strict validation detects bad numbers, 1-char names, code/name mismatches, and duplicates.
+                  Columns: <span className="font-mono text-cyan-300">unit_number, unit_code, unit_name, chapter_number, chapter_code, chapter_name, topic_code, topic_name</span> plus optional <span className="font-mono text-emerald-300">unit_description, chapter_description, topic_description</span>. Strict validation checks bad numbers, 1-char names, code/name mismatches, and duplicates.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -586,11 +606,14 @@ export function SyllabusBulkImportModal({
               </div>
             ) : (
               <div className="space-y-3">
+                <p className="text-[11px] text-slate-400">
+                  Optional descriptions: append <code className="text-emerald-300">:: Description text</code> to any Unit/Chapter/Topic line, or use <code className="text-cyan-300">Unit | Chapter | Topic | Topic Description</code>.
+                </p>
                 <textarea
                   rows={9}
                   value={outlineText}
                   onChange={(e) => setOutlineText(e.target.value)}
-                  placeholder="Paste Units, Chapters & Topics outline or `Unit | Chapter | Topic` rows..."
+                  placeholder="Paste Units, Chapters & Topics outline or `Unit | Chapter | Topic | Optional Description` rows..."
                   className="w-full rounded-xl bg-slate-950 border border-slate-800 p-3.5 text-xs font-mono text-slate-100 focus:outline-none focus:border-brand-500"
                 />
                 <div className="flex items-center justify-between flex-wrap gap-2 p-3 rounded-xl bg-slate-950/70 border border-slate-800 text-xs">
@@ -606,6 +629,22 @@ export function SyllabusBulkImportModal({
                 </div>
               </div>
             )}
+
+            {/* Optional Description Import Toggle */}
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-950/70 border border-slate-800 cursor-pointer text-xs">
+              <input
+                type="checkbox"
+                checked={importDescriptions}
+                onChange={(e) => setImportDescriptions(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded text-emerald-500"
+              />
+              <div>
+                <span className="font-semibold text-white block">Import Descriptions (Optional)</span>
+                <span className="text-[11px] text-slate-400">
+                  Save <code className="text-slate-300">unit_description</code>, <code className="text-slate-300">chapter_description</code>, and <code className="text-slate-300">topic_description</code> when provided; uncheck to skip importing descriptions.
+                </span>
+              </div>
+            </label>
 
             <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
               <button
@@ -746,17 +785,32 @@ export function SyllabusBulkImportModal({
                             {row.unit_code && (
                               <span className="block font-mono text-[10px] text-amber-300">{row.unit_code}</span>
                             )}
+                            {importDescriptions && row.unit_description && (
+                              <span className="block text-[10px] text-slate-400 truncate max-w-[170px]" title={row.unit_description}>
+                                {row.unit_description}
+                              </span>
+                            )}
                           </td>
                           <td className="py-2.5 px-3">
                             <span className="text-slate-200">{row.chapter_name || '—'}</span>
                             {row.chapter_code && (
                               <span className="block font-mono text-[10px] text-cyan-300">{row.chapter_code}</span>
                             )}
+                            {importDescriptions && row.chapter_description && (
+                              <span className="block text-[10px] text-slate-400 truncate max-w-[170px]" title={row.chapter_description}>
+                                {row.chapter_description}
+                              </span>
+                            )}
                           </td>
                           <td className="py-2.5 px-3">
                             <span className="text-slate-200">{row.topic_name || '—'}</span>
                             {row.topic_code && (
                               <span className="block font-mono text-[10px] text-emerald-300">{row.topic_code}</span>
+                            )}
+                            {importDescriptions && row.topic_description && (
+                              <span className="block text-[10px] text-slate-400 truncate max-w-[170px]" title={row.topic_description}>
+                                {row.topic_description}
+                              </span>
                             )}
                           </td>
                           <td className="py-2.5 px-3 text-right">
@@ -894,6 +948,21 @@ export function SyllabusBulkImportModal({
                   </label>
                 </div>
               </div>
+
+              <label className="flex items-start gap-2.5 p-2.5 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer text-xs">
+                <input
+                  type="checkbox"
+                  checked={importDescriptions}
+                  onChange={(e) => setImportDescriptions(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded text-emerald-500"
+                />
+                <div>
+                  <span className="font-semibold text-white block">Include Optional Descriptions</span>
+                  <span className="text-[11px] text-slate-400">
+                    When checked, imports Unit, Chapter, and Topic descriptions if supplied; uncheck to omit descriptions.
+                  </span>
+                </div>
+              </label>
             </div>
 
             {/* Preview Footer */}

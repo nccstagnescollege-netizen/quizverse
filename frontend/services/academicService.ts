@@ -178,11 +178,14 @@ export interface SyllabusBulkPreviewRow {
   unit_number?: number | null;
   unit_code?: string | null;
   unit_name?: string | null;
+  unit_description?: string | null;
   chapter_number?: number | null;
   chapter_code?: string | null;
   chapter_name?: string | null;
+  chapter_description?: string | null;
   topic_code?: string | null;
   topic_name?: string | null;
+  topic_description?: string | null;
   parsed_data?: SyllabusBulkImportRow | null;
   errors: string[];
   warnings: string[];
@@ -513,25 +516,31 @@ export const academicService = {
   previewSyllabusRows: (
     token: string,
     subjectId: string,
-    rows: SyllabusBulkImportRow[]
+    rows: SyllabusBulkImportRow[],
+    importDescriptions: boolean = true
   ) =>
     fetchWithAuth<SyllabusBulkPreviewResult>(`/academic/subjects/${subjectId}/syllabus/bulk-import/preview`, token, {
       method: 'POST',
-      body: JSON.stringify({ rows }),
+      body: JSON.stringify({ rows, import_descriptions: importDescriptions }),
     }),
 
   previewSyllabusFile: async (
     token: string,
     subjectId: string,
-    file: File
+    file: File,
+    importDescriptions: boolean = true
   ): Promise<SyllabusBulkPreviewResult> => {
     const formData = new FormData();
     formData.append('file', file);
-    const res = await fetch(`${API_BASE}/academic/subjects/${subjectId}/syllabus/bulk-import/preview-upload`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-    });
+    const qs = new URLSearchParams({ import_descriptions: String(importDescriptions) });
+    const res = await fetch(
+      `${API_BASE}/academic/subjects/${subjectId}/syllabus/bulk-import/preview-upload?${qs.toString()}`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      }
+    );
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err?.detail || err?.message || 'Syllabus validation preview failed.');
@@ -544,7 +553,8 @@ export const academicService = {
     subjectId: string,
     rows: SyllabusBulkImportRow[],
     policy: 'import_valid' | 'all_or_nothing' = 'import_valid',
-    duplicateStrategy: 'skip' | 'fail' = 'skip'
+    duplicateStrategy: 'skip' | 'fail' = 'skip',
+    importDescriptions: boolean = true
   ) =>
     fetchWithAuth<SyllabusBulkImportResult>(`/academic/subjects/${subjectId}/syllabus/bulk-import`, token, {
       method: 'POST',
@@ -552,6 +562,7 @@ export const academicService = {
         rows,
         policy,
         duplicate_strategy: duplicateStrategy,
+        import_descriptions: importDescriptions,
       }),
     }),
 
@@ -560,11 +571,16 @@ export const academicService = {
     subjectId: string,
     file: File,
     policy: 'import_valid' | 'all_or_nothing' = 'import_valid',
-    duplicateStrategy: 'skip' | 'fail' = 'skip'
+    duplicateStrategy: 'skip' | 'fail' = 'skip',
+    importDescriptions: boolean = true
   ): Promise<SyllabusBulkImportResult> => {
     const formData = new FormData();
     formData.append('file', file);
-    const qs = new URLSearchParams({ policy, duplicate_strategy: duplicateStrategy });
+    const qs = new URLSearchParams({
+      policy,
+      duplicate_strategy: duplicateStrategy,
+      import_descriptions: String(importDescriptions),
+    });
     const res = await fetch(
       `${API_BASE}/academic/subjects/${subjectId}/syllabus/bulk-import/upload?${qs.toString()}`,
       {

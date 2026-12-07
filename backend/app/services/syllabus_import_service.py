@@ -446,6 +446,7 @@ def _execute_staged_syllabus_import(
     dry_run: bool,
     policy: str = "import_valid",
     duplicate_strategy: str = "skip",
+    import_descriptions: bool = True,
     file_name: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Unified dry-run preview and transactional execution engine."""
@@ -563,7 +564,7 @@ def _execute_staged_syllabus_import(
                                     unit_number=u_num,
                                     unit_name=u_name_clean,
                                     unit_code=u_code,
-                                    description=row_model.unit_description,
+                                    description=row_model.unit_description if import_descriptions else None,
                                     display_order=next_unit_order,
                                     status="active",
                                 )
@@ -657,7 +658,8 @@ def _execute_staged_syllabus_import(
                                 if archived_chap:
                                     archived_chap.status = "active"
                                     archived_chap.chapter_name = c_name_clean
-                                    archived_chap.description = row_model.chapter_description or archived_chap.description
+                                    if import_descriptions:
+                                        archived_chap.description = row_model.chapter_description or archived_chap.description
                                     chap_obj = archived_chap
                                     reused_existing_chapter_ids.add(chap_obj.id)
                                     row_warnings.append(f"Reactivated previously archived chapter '{c_code}'.")
@@ -667,7 +669,7 @@ def _execute_staged_syllabus_import(
                                         chapter_number=c_num,
                                         chapter_name=c_name_clean,
                                         chapter_code=c_code,
-                                        description=row_model.chapter_description,
+                                        description=row_model.chapter_description if import_descriptions else None,
                                         display_order=c_order,
                                         status="active",
                                     )
@@ -762,7 +764,7 @@ def _execute_staged_syllabus_import(
                                         chapter_id=chap_obj.id,
                                         topic_name=t_name_clean,
                                         topic_code=t_code,
-                                        description=row_model.topic_description,
+                                        description=row_model.topic_description if import_descriptions else None,
                                         display_order=t_order,
                                         status="active",
                                     )
@@ -802,11 +804,14 @@ def _execute_staged_syllabus_import(
                     unit_number=raw_or_model.get("unit_number") if isinstance(raw_or_model.get("unit_number"), int) else None,
                     unit_code=raw_or_model.get("unit_code"),
                     unit_name=raw_or_model.get("unit_name"),
+                    unit_description=raw_or_model.get("unit_description") if import_descriptions else None,
                     chapter_number=raw_or_model.get("chapter_number") if isinstance(raw_or_model.get("chapter_number"), int) else None,
                     chapter_code=raw_or_model.get("chapter_code"),
                     chapter_name=raw_or_model.get("chapter_name"),
+                    chapter_description=raw_or_model.get("chapter_description") if import_descriptions else None,
                     topic_code=raw_or_model.get("topic_code"),
                     topic_name=raw_or_model.get("topic_name"),
+                    topic_description=raw_or_model.get("topic_description") if import_descriptions else None,
                     parsed_data=row_model,
                     errors=row_errors,
                     warnings=row_warnings,
@@ -921,6 +926,8 @@ def preview_syllabus_upload(
     subject_id: uuid.UUID,
     filename: str,
     content: bytes,
+    *,
+    import_descriptions: bool = True,
 ) -> SyllabusBulkPreviewResponse:
     staged, fatal_errors = parse_syllabus_upload_to_stage(filename, content)
     if fatal_errors and not staged:
@@ -958,6 +965,7 @@ def preview_syllabus_upload(
         subject_id,
         staged,
         dry_run=True,
+        import_descriptions=import_descriptions,
         file_name=filename,
     )
     return out["preview"]
@@ -968,6 +976,8 @@ def preview_syllabus_rows(
     admin: Admin,
     subject_id: uuid.UUID,
     rows: List[SyllabusBulkRow],
+    *,
+    import_descriptions: bool = True,
 ) -> SyllabusBulkPreviewResponse:
     staged = stage_json_rows(rows)
     out = _execute_staged_syllabus_import(
@@ -976,6 +986,7 @@ def preview_syllabus_rows(
         subject_id,
         staged,
         dry_run=True,
+        import_descriptions=import_descriptions,
         file_name="pasted-outline",
     )
     return out["preview"]
@@ -989,6 +1000,7 @@ def execute_syllabus_rows_import(
     *,
     policy: str = "import_valid",
     duplicate_strategy: str = "skip",
+    import_descriptions: bool = True,
 ) -> SyllabusBulkImportResponse:
     staged = stage_json_rows(rows)
     out = _execute_staged_syllabus_import(
@@ -999,6 +1011,7 @@ def execute_syllabus_rows_import(
         dry_run=False,
         policy=policy,
         duplicate_strategy=duplicate_strategy,
+        import_descriptions=import_descriptions,
     )
     return out["import_result"]
 
@@ -1012,6 +1025,7 @@ def execute_syllabus_file_import(
     *,
     policy: str = "import_valid",
     duplicate_strategy: str = "skip",
+    import_descriptions: bool = True,
 ) -> SyllabusBulkImportResponse:
     staged, fatal_errors = parse_syllabus_upload_to_stage(filename, content)
     if fatal_errors and not staged:
@@ -1041,6 +1055,7 @@ def execute_syllabus_file_import(
         dry_run=False,
         policy=policy,
         duplicate_strategy=duplicate_strategy,
+        import_descriptions=import_descriptions,
         file_name=filename,
     )
     return out["import_result"]

@@ -1792,13 +1792,20 @@ async def preview_syllabus_bulk_rows(
     admin: Admin = Depends(require_permission("academic.create")),
 ):
     """Dry-run validate pasted/structured Units, Chapters, and Topics without committing."""
-    return preview_syllabus_rows(db, admin, subject_id, payload.rows)
+    return preview_syllabus_rows(
+        db,
+        admin,
+        subject_id,
+        payload.rows,
+        import_descriptions=payload.import_descriptions,
+    )
 
 
 @router.post("/subjects/{subject_id}/syllabus/bulk-import/preview-upload", response_model=SyllabusBulkPreviewResponse)
 async def preview_syllabus_bulk_file(
     subject_id: uuid.UUID,
     file: UploadFile = File(...),
+    import_descriptions: bool = Query(True),
     db: Session = Depends(get_db),
     admin: Admin = Depends(require_permission("academic.create")),
 ):
@@ -1808,7 +1815,14 @@ async def preview_syllabus_bulk_file(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
     if len(content) > 5 * 1024 * 1024:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File exceeds 5MB limit.")
-    return preview_syllabus_upload(db, admin, subject_id, file.filename or "syllabus.csv", content)
+    return preview_syllabus_upload(
+        db,
+        admin,
+        subject_id,
+        file.filename or "syllabus.csv",
+        content,
+        import_descriptions=import_descriptions,
+    )
 
 
 @router.post("/subjects/{subject_id}/syllabus/bulk-import", response_model=SyllabusBulkImportResponse)
@@ -1827,6 +1841,7 @@ async def bulk_import_syllabus_rows(
         payload.rows,
         policy=payload.policy,
         duplicate_strategy=payload.duplicate_strategy,
+        import_descriptions=payload.import_descriptions,
     )
 
 
@@ -1837,6 +1852,7 @@ async def bulk_import_syllabus_file(
     file: UploadFile = File(...),
     policy: str = Query("import_valid", pattern="^(import_valid|all_or_nothing)$"),
     duplicate_strategy: str = Query("skip", pattern="^(skip|fail)$"),
+    import_descriptions: bool = Query(True),
     db: Session = Depends(get_db),
     admin: Admin = Depends(require_permission("academic.create")),
 ):
@@ -1854,6 +1870,7 @@ async def bulk_import_syllabus_file(
         content,
         policy=policy,
         duplicate_strategy=duplicate_strategy,
+        import_descriptions=import_descriptions,
     )
 
 
