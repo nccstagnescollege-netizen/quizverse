@@ -150,6 +150,35 @@ export interface AcademicTreeNode {
   children: AcademicTreeNode[];
 }
 
+export interface SyllabusBulkImportRow {
+  unit_number?: number;
+  unit_code?: string;
+  unit_name: string;
+  unit_description?: string;
+  chapter_number?: number;
+  chapter_code?: string;
+  chapter_name?: string;
+  chapter_description?: string;
+  topic_code?: string;
+  topic_name?: string;
+  topic_description?: string;
+}
+
+export interface SyllabusBulkImportResult {
+  success: boolean;
+  subject_id: string;
+  subject_code: string;
+  subject_name: string;
+  total_rows_processed: number;
+  units_created: number;
+  units_reused: number;
+  chapters_created: number;
+  chapters_reused: number;
+  topics_created: number;
+  topics_skipped: number;
+  errors: Array<{ row: number; message: string }>;
+}
+
 async function fetchWithAuth<T>(
   endpoint: string,
   token?: string | null,
@@ -410,4 +439,61 @@ export const academicService = {
     fetchWithAuth<{ success: boolean; message: string }>(`/academic/scopes/${scopeId}`, token, {
       method: 'DELETE',
     }),
+
+  // Syllabus Bulk Import (Units, Chapters & Topics)
+  downloadSyllabusTemplate: async (
+    token: string,
+    format: 'csv' | 'xlsx',
+    subjectId?: string
+  ) => {
+    const params = new URLSearchParams({ format });
+    if (subjectId) params.append('subject_id', subjectId);
+    const res = await fetch(`${API_BASE}/academic/syllabus/import-template?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new Error('Failed to download syllabus import template.');
+    }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `syllabus_import_template.${format}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
+  bulkImportSyllabusRows: (
+    token: string,
+    subjectId: string,
+    rows: SyllabusBulkImportRow[]
+  ) =>
+    fetchWithAuth<SyllabusBulkImportResult>(`/academic/subjects/${subjectId}/syllabus/bulk-import`, token, {
+      method: 'POST',
+      body: JSON.stringify({ rows }),
+    }),
+
+  bulkImportSyllabusFile: async (
+    token: string,
+    subjectId: string,
+    file: File
+  ): Promise<SyllabusBulkImportResult> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch(`${API_BASE}/academic/subjects/${subjectId}/syllabus/bulk-import/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err?.detail || err?.message || 'Syllabus bulk file upload failed.');
+    }
+    invalidateAdminCache('/academic');
+    invalidateAdminCache('/dashboard');
+    invalidateAdminCache('/quiz-generator');
+    return res.json();
+  },
 };

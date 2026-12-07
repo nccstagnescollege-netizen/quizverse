@@ -1,7 +1,8 @@
 import uuid
 from typing import List, Optional, Dict, Any
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, or_, and_, func
 
@@ -57,6 +58,14 @@ from backend.app.schemas.academic import (
     AcademicTreeNode,
     ReorderItemsRequest,
     AssignAcademicScopeRequest,
+    SyllabusBulkImportRequest,
+    SyllabusBulkImportResponse,
+)
+from backend.app.services.syllabus_import_service import (
+    bulk_import_syllabus_hierarchy,
+    generate_syllabus_csv_template,
+    generate_syllabus_xlsx_template,
+    parse_syllabus_upload_bytes,
 )
 from backend.app.services.rbac_service import (
     get_current_admin,
@@ -1736,6 +1745,91 @@ async def archive_topic(
     topic.status = "archived"
     db.commit()
     return {"success": True, "message": f"Topic '{topic.topic_name}' archived."}
+
+
+@router.get("/syllabus/import-template")
+async def download_syllabus_import_template(
+    format: str = Query("csv", pattern="^(csv|xlsx)$"),
+    subject_id: Optional[uuid.UUID] = Query(None),
+    db: Session = Depends(get_db),
+    admin: Admin = Depends(require_permission("academic.view")),
+):
+    """Download CSV or Excel (.xlsx) template for bulk importing Units, Chapters, and Topics."""
+    subject_code = "CS101"
+    if subject_id:
+        subj = db.query(Subject).filter(Subject.id == subject_id).first()
+        if subj and subj.subject_code:
+            subject_code = subj.subject_code
+
+    if format == "xlsx":
+        xlsx_bytes = generate_syllabus_xlsx_template(subject_code)
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": f'attachment; filename="{subject_code.lower()}_syllabus_template.xlsx"'
+            },
+        )
+
+    csv_text = generate_syllabus_csv_template(subject_code)
+    return Response(
+        content=csv_text.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{subject_code.lower()}_syllabus_template.csv"'
+        },
+    )
+
+
+@router.post("/subjects/{subject_id}/syllabus/bulk-import", response_model=SyllabusBulkImportResponse)
+@redis_invalidate_after("academic", "dashboard", "question_stats")
+async def bulk_import_syllabus_rows(
+    subject_id: uuid.UUID,
+    payload: SyllabusBulkImportRequest,
+    db: Session = Depends(get_db),
+    admin: Admin = Depends(require_permission("academic.create")),
+):
+    """Bulk import Units, Chapters, and Topics for a Master Subject from structured JSON/pasted rows."""
+    indexed = [(idx, row) for idx, row in enumerate(payload.rows, start=1)]
+    return bulk_import_syllabus_hierarchy(db, admin, subject_id, indexed)
+
+
+@router.post("/subjects/{subject_id}/syllabus/bulk-import/upload", response_model=SyllabusBulkImportResponse)
+@redis_invalidate_after("academic", "dashboard", "question_stats")
+async def bulk_import_syllabus_file(
+    subject_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin: Admin = Depends(require_permission("academic.create")),
+):
+    """Bulk import Units, Chapters, and Topics for a Master Subject from a CSV or Excel (.xlsx) upload."""
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File exceeds 5MB limit.")
+
+    parsed_rows, parse_errors = parse_syllabus_upload_bytes(file.filename or "syllabus.csv", content)
+    if not parsed_rows and parse_errors:
+        subject = db.query(Subject).filter(Subject.id == subject_id).first()
+        if not subject:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found.")
+        return SyllabusBulkImportResponse(
+            success=False,
+            subject_id=subject.id,
+            subject_code=subject.subject_code,
+            subject_name=subject.subject_name,
+            total_rows_processed=len(parse_errors),
+            units_created=0,
+            units_reused=0,
+            chapters_created=0,
+            chapters_reused=0,
+            topics_created=0,
+            topics_skipped=0,
+            errors=parse_errors,
+        )
+
+    return bulk_import_syllabus_hierarchy(db, admin, subject_id, parsed_rows, initial_errors=parse_errors)
 
 
 # ==============================================================================

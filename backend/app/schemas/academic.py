@@ -397,3 +397,41 @@ class AssignAcademicScopeRequest(BaseModel):
     subject_id: Optional[uuid.UUID] = None
     unit_id: Optional[uuid.UUID] = None
     topic_id: Optional[uuid.UUID] = None
+
+
+class SyllabusBulkRow(BaseModel):
+    unit_number: Optional[int] = Field(None, ge=1)
+    unit_code: Optional[str] = Field(None, max_length=64)
+    unit_name: str = Field(..., min_length=2, max_length=255)
+    unit_description: Optional[str] = None
+    chapter_number: Optional[int] = Field(None, ge=1)
+    chapter_code: Optional[str] = Field(None, max_length=64)
+    chapter_name: Optional[str] = Field(None, max_length=255)
+    chapter_description: Optional[str] = None
+    topic_code: Optional[str] = Field(None, max_length=64)
+    topic_name: Optional[str] = Field(None, max_length=255)
+    topic_description: Optional[str] = None
+
+
+class SyllabusBulkImportRequest(BaseModel):
+    rows: List[SyllabusBulkRow] = Field(..., min_length=1, max_length=1000)
+
+
+class SyllabusBulkImportErrorItem(BaseModel):
+    row: int
+    message: str
+
+
+class SyllabusBulkImportResponse(BaseModel):
+    success: bool
+    subject_id: uuid.UUID
+    subject_code: str
+    subject_name: str
+    total_rows_processed: int
+    units_created: int
+    units_reused: int
+    chapters_created: int
+    chapters_reused: int
+    topics_created: int
+    topics_skipped: int
+    errors: List[SyllabusBulkImportErrorItem] = Field(default_factory=list)

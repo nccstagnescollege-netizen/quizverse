@@ -29,6 +29,7 @@ import {
   ChevronDown,
   Info,
   X,
+  Upload,
 } from 'lucide-react';
 
 import { useAuth } from '@/contexts/AuthContext';
@@ -38,6 +39,7 @@ import { ResponsiveTable, TableColumn } from '@/components/ui/ResponsiveTable';
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { VisualHierarchyTree } from '@/components/academic/VisualHierarchyTree';
+import { SyllabusBulkImportModal } from '@/components/academic/SyllabusBulkImportModal';
 import {
   academicService,
   Institution,
@@ -122,6 +124,7 @@ export default function SuperAdminAcademicPage() {
   const [programmeSemesters, setProgrammeSemesters] = useState<any[]>([]);
 
   const [showUnitModal, setShowUnitModal] = useState(false);
+  const [showSyllabusBulkModal, setShowSyllabusBulkModal] = useState(false);
   const [unitForm, setUnitForm] = useState({ unit_name: '', unit_code: '', unit_number: 1, description: '' });
 
   // Chapter & Topic Hierarchy State
@@ -899,13 +902,26 @@ export default function SuperAdminAcademicPage() {
                   </select>
                 </div>
 
-                <button
-                  onClick={() => setShowUnitModal(true)}
-                  className="px-3.5 py-2 text-xs font-medium rounded-lg bg-brand-600 hover:bg-brand-500 text-white flex items-center gap-2 shrink-0"
-                >
-                  <PlusCircle className="w-3.5 h-3.5" />
-                  Add Syllabus Unit
-                </button>
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  <button
+                    type="button"
+                    disabled={!selectedSubjectId}
+                    onClick={() => setShowSyllabusBulkModal(true)}
+                    className="px-3.5 py-2 text-xs font-medium rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 disabled:opacity-40 flex items-center gap-2 transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Bulk Import (Units / Chapters / Topics)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowUnitModal(true)}
+                    className="px-3.5 py-2 text-xs font-medium rounded-lg bg-brand-600 hover:bg-brand-500 text-white flex items-center gap-2 shrink-0"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    Add Syllabus Unit
+                  </button>
+                </div>
               </div>
 
               {/* Units List */}
@@ -1765,6 +1781,28 @@ export default function SuperAdminAcademicPage() {
                 </form>
               </div>
             </div>
+          )}
+
+          {/* 8. Syllabus Bulk Import Modal (Units, Chapters & Topics) */}
+          {showSyllabusBulkModal && token && subjects.find((s) => s.id === selectedSubjectId) && (
+            <SyllabusBulkImportModal
+              isOpen={showSyllabusBulkModal}
+              onClose={() => setShowSyllabusBulkModal(false)}
+              subject={subjects.find((s) => s.id === selectedSubjectId)!}
+              token={token}
+              onImported={async () => {
+                setUnitChapters({});
+                setChapterTopics({});
+                setExpandedUnits({});
+                setExpandedChapters({});
+                if (selectedSubjectId) {
+                  const refreshedUnits = await academicService.getUnits(token, selectedSubjectId);
+                  setUnits(refreshedUnits);
+                }
+                loadData(false);
+                if (treeData.length > 0) loadTreeData();
+              }}
+            />
           )}
     </div>
   );
