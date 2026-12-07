@@ -1069,7 +1069,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                               autoPlay
                               playsInline
                               muted={true}
-                              className={`relative z-10 w-full h-full object-contain transition-opacity ${
+                              className={`relative z-[5] w-full h-full object-contain transition-opacity ${
                                 isScreenPlaying ? 'opacity-100' : 'opacity-0'
                               }`}
                             />
@@ -1085,7 +1085,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                               </span>
                             </div>
                           )}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+                          <div className="absolute inset-0 z-10 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
                         </div>
                       );
                     }
@@ -1142,7 +1142,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                             autoPlay
                             playsInline
                             muted={true}
-                            className={`relative z-10 w-full h-full object-contain transition-opacity ${
+                            className={`relative z-[5] w-full h-full object-contain transition-opacity ${
                               isVideoPlaying ? 'opacity-100' : 'opacity-0'
                             }`}
                           />
@@ -1158,13 +1158,13 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
                             </span>
                           </div>
                         )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+                        <div className="absolute inset-0 z-10 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
                       </div>
                     );
                   })()}
 
                   {/* Top Bar Controls on Video */}
-                  <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-auto">
+                  <div className="absolute top-2 left-2 right-2 z-20 flex items-center justify-between pointer-events-auto">
                     <div className="flex items-center space-x-1">
                       <span
                         className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold backdrop-blur-sm ${
@@ -1230,7 +1230,7 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
 
                   {/* Audio Listening Active Indicator Badge */}
                   {isListening && (
-                    <div className="absolute bottom-2 left-2 bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded flex items-center space-x-1 shadow-md">
+                    <div className="absolute bottom-2 left-2 z-20 bg-emerald-600 text-white text-[10px] font-bold px-2 py-0.5 rounded flex items-center space-x-1 shadow-md">
                       <Volume2 className="w-3 h-3 animate-bounce" />
                       <span>AUDIO ACTIVE</span>
                     </div>
