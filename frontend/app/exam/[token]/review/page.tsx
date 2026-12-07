@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
@@ -35,6 +35,32 @@ export default function ExamReviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [syncingPending, setSyncingPending] = useState(false);
+  const submitLockRef = useRef(false);
+
+  const syncCachedPendingAnswers = async (attemptId: string, sessionToken: string) => {
+    if (typeof window === 'undefined') return;
+    const raw = localStorage.getItem(`qv_pending_answers_${attemptId}`);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    const entries = Object.entries(parsed || {});
+    if (entries.length === 0) {
+      localStorage.removeItem(`qv_pending_answers_${attemptId}`);
+      return;
+    }
+
+    const operations = entries.map(([qid, ansData]: [string, any]) => ({
+      quiz_question_id: qid,
+      selected_option_ids: ansData?.selected_option_ids || [],
+      text_response: ansData?.text_response || '',
+      is_flagged_for_review: Boolean(ansData?.is_flagged_for_review),
+      time_spent_seconds: ansData?.time_spent_seconds || 5,
+      idempotency_key: ansData?.idempotency_key || `ans_${attemptId}_${qid}_${Date.now()}`,
+    }));
+
+    await studentExamService.batchSaveAnswers(attemptId, sessionToken, operations);
+    localStorage.removeItem(`qv_pending_answers_${attemptId}`);
+  };
 
   // 0. Guard against accessing concluded examinations (scoped by attempt/candidate)
   useEffect(() => {
@@ -60,6 +86,12 @@ export default function ExamReviewPage() {
           return;
         }
 
+        try {
+          await syncCachedPendingAnswers(session.attemptId, session.sessionToken);
+        } catch {
+          // Will retry during final submit if pending answers remain
+        }
+
         const data = await studentExamService.getAttemptReviewSummary(session.attemptId, session.sessionToken);
         setSummary(data);
       } catch (err: any) {
@@ -79,7 +111,8 @@ export default function ExamReviewPage() {
   }, [token, router]);
 
   const handleFinalSubmit = async () => {
-    if (!token) return;
+    if (!token || submitLockRef.current || submitting) return;
+    submitLockRef.current = true;
     try {
       setSubmitting(true);
       setError(null);
@@ -88,10 +121,16 @@ export default function ExamReviewPage() {
         throw new Error('Active session missing');
       }
 
+      setSyncingPending(true);
+      await syncCachedPendingAnswers(session.attemptId, session.sessionToken);
+      setSyncingPending(false);
+
       await studentExamService.submitAttempt(session.attemptId, session.sessionToken);
       studentExamService.markConcluded(token, session.attemptId || session.registrationCode);
       router.replace(`/exam/${token}/result`);
     } catch (err: any) {
+      submitLockRef.current = false;
+      setSyncingPending(false);
       setError(err.message || 'Submission failed. Please verify your connection.');
       setSubmitting(false);
       setShowConfirmModal(false);
@@ -288,10 +327,11 @@ export default function ExamReviewPage() {
           <button
             type="button"
             onClick={() => setShowConfirmModal(true)}
-            className="w-full sm:w-auto min-h-[44px] px-7 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs sm:text-sm font-bold shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+            disabled={submitting || showConfirmModal}
+            className="w-full sm:w-auto min-h-[44px] px-7 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
           >
             <Send className="w-4 h-4 shrink-0" />
-            <span>Submit Examination Now</span>
+            <span>{submitting ? 'Submitting...' : 'Submit Examination Now'}</span>
           </button>
         </div>
       </div>
@@ -333,9 +373,9 @@ export default function ExamReviewPage() {
                 type="button"
                 onClick={handleFinalSubmit}
                 disabled={submitting}
-                className="w-full sm:w-1/2 min-h-[42px] py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 disabled:opacity-50 text-white text-xs font-semibold shadow-lg shadow-primary-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full sm:w-1/2 min-h-[42px] py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold shadow-lg shadow-primary-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                {submitting ? 'Submitting...' : 'Yes, Submit Exam'}
+                {syncingPending ? 'Syncing Answers...' : submitting ? 'Submitting...' : 'Yes, Submit Exam'}
               </button>
             </div>
           </div>
@@ -355,10 +395,11 @@ export default function ExamReviewPage() {
         <button
           type="button"
           onClick={() => setShowConfirmModal(true)}
-          className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+          disabled={submitting || showConfirmModal}
+          className="flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
         >
           <Send className="w-3.5 h-3.5" />
-          <span>Submit Examination Now</span>
+          <span>{submitting ? 'Submitting...' : 'Submit Examination Now'}</span>
         </button>
       </div>
     </div>

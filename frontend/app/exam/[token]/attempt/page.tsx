@@ -82,7 +82,10 @@ export default function ExamAttemptPage() {
   // Authoritative Server Countdown Timer
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [examConcluded, setExamConcluded] = useState<boolean>(false);
+  const [navigatingToReview, setNavigatingToReview] = useState<boolean>(false);
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const submitActionLockRef = useRef<boolean>(false);
+  const inFlightFlushRef = useRef<Promise<boolean> | null>(null);
 
   // Time spent per question tracking & debounced batch answer queue
   const questionStartTimeRef = useRef<number>(Date.now());
@@ -212,7 +215,7 @@ export default function ExamAttemptPage() {
   }, [token, router]);
 
   // 2. Offline Queue Flusher
-  const flushOfflineQueues = useCallback(async (attId: string, sessToken: string) => {
+  const flushOfflineQueues = useCallback(async (attId: string, sessToken: string): Promise<boolean> => {
     try {
       const pendingEventsRaw = localStorage.getItem(`qv_pending_events_${attId}`);
       if (pendingEventsRaw) {
@@ -226,33 +229,32 @@ export default function ExamAttemptPage() {
 
     try {
       const pendingAnswersRaw = localStorage.getItem(`qv_pending_answers_${attId}`);
-      if (pendingAnswersRaw) {
-        const answersMap = JSON.parse(pendingAnswersRaw);
-        const entries = Object.entries(answersMap);
-        if (entries.length > 0) {
-          const syncList = entries.map(([qid, ansData]: [string, any]) => ({
-            quiz_question_id: qid,
-            selected_option_ids: ansData.selected_option_ids || [],
-            text_response: ansData.text_response || '',
-            time_spent_seconds: ansData.time_spent_seconds || 5,
-            client_timestamp: new Date().toISOString(),
-            idempotency_key: `ans_${attId}_${qid}_${Date.now()}`,
-          }));
-
-          // Batch idempotent sync
-          if (attemptDetail?.quiz_id) {
-            await interruptionService.syncPendingAnswers(sessToken, {
-              attempt_id: attId,
-              quiz_id: attemptDetail.quiz_id,
-              answers: syncList,
-            });
-          }
-        }
+      if (!pendingAnswersRaw) return true;
+      const answersMap = JSON.parse(pendingAnswersRaw);
+      const entries = Object.entries(answersMap);
+      if (entries.length === 0) {
         localStorage.removeItem(`qv_pending_answers_${attId}`);
         setQueuedAnswersCount(0);
+        return true;
       }
-    } catch {}
-  }, [attemptDetail?.quiz_id]);
+
+      const batchList = entries.map(([qid, ansData]: [string, any]) => ({
+        quiz_question_id: qid,
+        selected_option_ids: ansData.selected_option_ids || [],
+        text_response: ansData.text_response || '',
+        is_flagged_for_review: Boolean(ansData.is_flagged_for_review),
+        time_spent_seconds: ansData.time_spent_seconds || 5,
+        idempotency_key: ansData.idempotency_key || `ans_${attId}_${qid}_${Date.now()}`,
+      }));
+
+      await studentExamService.batchSaveAnswers(attId, sessToken, batchList);
+      localStorage.removeItem(`qv_pending_answers_${attId}`);
+      setQueuedAnswersCount(0);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
 
   // 2. Network connectivity listeners
   useEffect(() => {
@@ -681,12 +683,32 @@ export default function ExamAttemptPage() {
   }, [remainingSeconds]);
 
   const handleTimeExpired = async () => {
+    if (submitActionLockRef.current || examConcluded) return;
+    submitActionLockRef.current = true;
+    setNavigatingToReview(true);
     setExamConcluded(true);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('qv:stop-exam-media'));
     }
     if (!attemptDetail || !sessionToken) return;
+    if (currentQuestion) {
+      const ans = localAnswers[currentQuestion.id];
+      if (ans && (ans.selected_option_ids.length > 0 || ans.text_response.trim().length > 0 || ans.is_flagged_for_review || pendingAnswerBatchRef.current[currentQuestion.id])) {
+        const timeSpent = Math.max(1, Math.round((Date.now() - questionStartTimeRef.current) / 1000));
+        questionStartTimeRef.current = Date.now();
+        const prevQueued = pendingAnswerBatchRef.current[currentQuestion.id];
+        pendingAnswerBatchRef.current[currentQuestion.id] = {
+          quiz_question_id: currentQuestion.id,
+          selected_option_ids: ans.selected_option_ids,
+          text_response: ans.text_response,
+          is_flagged_for_review: ans.is_flagged_for_review,
+          time_spent_seconds: prevQueued ? prevQueued.time_spent_seconds + timeSpent : timeSpent,
+          idempotency_key: `ans_${attemptDetail.attempt_id}_${currentQuestion.id}_${Date.now()}`,
+        };
+      }
+    }
     await flushAnswerBatch();
+    await flushOfflineQueues(attemptDetail.attempt_id, sessionToken);
     try {
       await studentExamService.submitAttempt(attemptDetail.attempt_id, sessionToken);
     } catch {
@@ -722,48 +744,70 @@ export default function ExamAttemptPage() {
   const currentQuestion: StudentQuestionItem | undefined = sectionQuestions[currentQuestionIndex];
 
   // Flush any debounced answer updates atomically in one batch request
-  const flushAnswerBatch = useCallback(async () => {
+  const flushAnswerBatch = useCallback(async (): Promise<boolean> => {
     if (answerDebounceTimerRef.current) {
       clearTimeout(answerDebounceTimerRef.current);
       answerDebounceTimerRef.current = null;
     }
-    if (!attemptDetail || !sessionToken) return;
-    const queuedEntries = Object.values(pendingAnswerBatchRef.current);
-    if (queuedEntries.length === 0) return;
-    pendingAnswerBatchRef.current = {};
-
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setSyncStatus('offline');
-      setNetworkToast('offline');
-      try {
-        const pending = JSON.parse(localStorage.getItem(`qv_pending_answers_${attemptDetail.attempt_id}`) || '{}');
-        queuedEntries.forEach((op) => {
-          pending[op.quiz_question_id] = op;
-        });
-        localStorage.setItem(`qv_pending_answers_${attemptDetail.attempt_id}`, JSON.stringify(pending));
-        setQueuedAnswersCount(Object.keys(pending).length);
-      } catch {}
-      return;
+    if (inFlightFlushRef.current) {
+      await inFlightFlushRef.current.catch(() => false);
     }
+    if (!attemptDetail || !sessionToken) return true;
 
-    try {
-      setSyncStatus('syncing');
-      await studentExamService.batchSaveAnswers(attemptDetail.attempt_id, sessionToken, queuedEntries);
-      setSyncStatus('saved');
-      if (networkToast === 'offline' || networkToast === 'syncing') {
-        showTimedSyncedToast();
+    const runFlush = async (): Promise<boolean> => {
+      let allSucceeded = true;
+      while (Object.keys(pendingAnswerBatchRef.current).length > 0) {
+        const queuedEntries = Object.values(pendingAnswerBatchRef.current);
+        pendingAnswerBatchRef.current = {};
+
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          setSyncStatus('offline');
+          setNetworkToast('offline');
+          try {
+            const pending = JSON.parse(localStorage.getItem(`qv_pending_answers_${attemptDetail.attempt_id}`) || '{}');
+            queuedEntries.forEach((op) => {
+              pending[op.quiz_question_id] = op;
+            });
+            localStorage.setItem(`qv_pending_answers_${attemptDetail.attempt_id}`, JSON.stringify(pending));
+            setQueuedAnswersCount(Object.keys(pending).length);
+          } catch {}
+          allSucceeded = false;
+          break;
+        }
+
+        try {
+          setSyncStatus('syncing');
+          await studentExamService.batchSaveAnswers(attemptDetail.attempt_id, sessionToken, queuedEntries);
+          setSyncStatus('saved');
+          if (networkToast === 'offline' || networkToast === 'syncing') {
+            showTimedSyncedToast();
+          }
+        } catch {
+          setSyncStatus('failed');
+          setNetworkToast('offline');
+          try {
+            const pending = JSON.parse(localStorage.getItem(`qv_pending_answers_${attemptDetail.attempt_id}`) || '{}');
+            queuedEntries.forEach((op) => {
+              pending[op.quiz_question_id] = op;
+            });
+            localStorage.setItem(`qv_pending_answers_${attemptDetail.attempt_id}`, JSON.stringify(pending));
+            setQueuedAnswersCount(Object.keys(pending).length);
+          } catch {}
+          allSucceeded = false;
+          break;
+        }
       }
-    } catch {
-      setSyncStatus('failed');
-      setNetworkToast('offline');
-      try {
-        const pending = JSON.parse(localStorage.getItem(`qv_pending_answers_${attemptDetail.attempt_id}`) || '{}');
-        queuedEntries.forEach((op) => {
-          pending[op.quiz_question_id] = op;
-        });
-        localStorage.setItem(`qv_pending_answers_${attemptDetail.attempt_id}`, JSON.stringify(pending));
-        setQueuedAnswersCount(Object.keys(pending).length);
-      } catch {}
+      return allSucceeded;
+    };
+
+    const promise = runFlush();
+    inFlightFlushRef.current = promise;
+    try {
+      return await promise;
+    } finally {
+      if (inFlightFlushRef.current === promise) {
+        inFlightFlushRef.current = null;
+      }
     }
   }, [attemptDetail, sessionToken, networkToast, showTimedSyncedToast]);
 
@@ -779,8 +823,51 @@ export default function ExamAttemptPage() {
   }, [flushAnswerBatch]);
 
   const handleGoToReview = async () => {
-    await flushAnswerBatch();
-    router.push(`/exam/${token}/review`);
+    if (submitActionLockRef.current || navigatingToReview || examConcluded) return;
+    submitActionLockRef.current = true;
+    setNavigatingToReview(true);
+
+    try {
+      if (currentQuestion && attemptDetail && sessionToken) {
+        const ans = localAnswers[currentQuestion.id];
+        if (
+          ans &&
+          (ans.selected_option_ids.length > 0 ||
+            ans.text_response.trim().length > 0 ||
+            ans.is_flagged_for_review ||
+            pendingAnswerBatchRef.current[currentQuestion.id])
+        ) {
+          const timeSpent = Math.max(1, Math.round((Date.now() - questionStartTimeRef.current) / 1000));
+          questionStartTimeRef.current = Date.now();
+          const prevQueued = pendingAnswerBatchRef.current[currentQuestion.id];
+          pendingAnswerBatchRef.current[currentQuestion.id] = {
+            quiz_question_id: currentQuestion.id,
+            selected_option_ids: ans.selected_option_ids,
+            text_response: ans.text_response,
+            is_flagged_for_review: ans.is_flagged_for_review,
+            time_spent_seconds: prevQueued ? prevQueued.time_spent_seconds + timeSpent : timeSpent,
+            idempotency_key: `ans_${attemptDetail.attempt_id}_${currentQuestion.id}_${Date.now()}`,
+          };
+        }
+      }
+
+      const batchOk = await flushAnswerBatch();
+      if (attemptDetail && sessionToken) {
+        const offlineOk = await flushOfflineQueues(attemptDetail.attempt_id, sessionToken);
+        if (!batchOk || !offlineOk) {
+          setSyncStatus('failed');
+          setNetworkToast('offline');
+          submitActionLockRef.current = false;
+          setNavigatingToReview(false);
+          return;
+        }
+      }
+
+      router.push(`/exam/${token}/review`);
+    } catch {
+      submitActionLockRef.current = false;
+      setNavigatingToReview(false);
+    }
   };
 
   // Helper to persist answer updates (caches immediately locally, batches server sync over a 1.5s debounce window)
@@ -1514,10 +1601,11 @@ export default function ExamAttemptPage() {
                   <button
                     type="button"
                     onClick={handleGoToReview}
-                    className="min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-xs font-bold text-white shadow-lg shadow-emerald-500/30 ring-2 ring-emerald-500/40 transition-all cursor-pointer"
+                    disabled={navigatingToReview || examConcluded}
+                    className="min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 disabled:cursor-not-allowed text-xs font-bold text-white shadow-lg shadow-emerald-500/30 ring-2 ring-emerald-500/40 transition-all cursor-pointer"
                   >
                     <Send className="w-4 h-4 shrink-0" />
-                    <span>Submit Examination</span>
+                    <span>{navigatingToReview ? 'Syncing Answers...' : 'Submit Examination'}</span>
                   </button>
                 )}
 
@@ -1526,11 +1614,12 @@ export default function ExamAttemptPage() {
                   <button
                     type="button"
                     onClick={handleGoToReview}
-                    className="hidden sm:inline-flex min-h-[40px] items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-xs font-semibold transition-colors cursor-pointer"
+                    disabled={navigatingToReview || examConcluded}
+                    className="hidden sm:inline-flex min-h-[40px] items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 disabled:opacity-60 disabled:cursor-not-allowed text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-xs font-semibold transition-colors cursor-pointer"
                     title="Review answers & finalize submission"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Submit</span>
+                    <span>{navigatingToReview ? 'Syncing...' : 'Submit'}</span>
                   </button>
                 )}
               </div>
@@ -1684,14 +1773,15 @@ export default function ExamAttemptPage() {
           <button
             type="button"
             onClick={handleGoToReview}
-            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-lg flex items-center gap-1.5 transition-all cursor-pointer shrink-0 ${
+            disabled={navigatingToReview || examConcluded}
+            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold text-white shadow-lg flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shrink-0 ${
               isLastQuestion
                 ? 'bg-gradient-to-r from-emerald-600 to-teal-600 shadow-emerald-500/30 ring-2 ring-emerald-400/40'
                 : 'bg-emerald-600 hover:bg-emerald-500'
             }`}
           >
             <Send className="w-3.5 h-3.5" />
-            <span>{isLastQuestion ? 'Submit Exam' : 'Submit'}</span>
+            <span>{navigatingToReview ? 'Syncing...' : isLastQuestion ? 'Submit Exam' : 'Submit'}</span>
           </button>
         </div>
       </div>
@@ -1788,10 +1878,11 @@ export default function ExamAttemptPage() {
               <button
                 type="button"
                 onClick={handleGoToReview}
-                className="w-full min-h-[44px] flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-bold shadow-lg shadow-emerald-500/25 transition-all text-center cursor-pointer"
+                disabled={navigatingToReview || examConcluded}
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold shadow-lg shadow-emerald-500/25 transition-all text-center cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>Review &amp; Submit Examination</span>
+                <span>{navigatingToReview ? 'Syncing Answers...' : 'Review & Submit Examination'}</span>
               </button>
             </div>
           </div>
