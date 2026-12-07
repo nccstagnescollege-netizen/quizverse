@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Upload,
   FileSpreadsheet,
@@ -234,7 +235,7 @@ export function SyllabusBulkImportModal({
     return preview.rows.filter((r) => r.validation_status === statusFilter);
   }, [preview, statusFilter]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
   const validateAndSelectFile = (file: File) => {
     const ext = file.name.split('.').pop()?.toLowerCase();
@@ -424,8 +425,8 @@ export function SyllabusBulkImportModal({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
       <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-5xl max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-5 shadow-2xl">
         {/* Modal Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
@@ -1122,7 +1123,7 @@ export function SyllabusBulkImportModal({
 
         {/* Row Issue Detail Modal */}
         {selectedIssueRow && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70">
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/70">
             <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full p-5 space-y-3 shadow-2xl">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                 <h4 className="text-sm font-semibold text-white">
@@ -1165,6 +1166,7 @@ export function SyllabusBulkImportModal({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
