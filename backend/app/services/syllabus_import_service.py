@@ -1,4 +1,4 @@
-"""Syllabus Bulk Import service supporting CSV, Excel (.xlsx), and structured row imports."""
+"""Syllabus Bulk Import service supporting CSV, Excel (.xlsx), strict validation, dry-run preview, and commit."""
 
 import csv
 import io
@@ -16,7 +16,10 @@ from backend.app.models.auth_rbac import Admin
 from backend.app.schemas.academic import (
     SyllabusBulkImportErrorItem,
     SyllabusBulkImportResponse,
+    SyllabusBulkPreviewResponse,
+    SyllabusBulkPreviewRowResult,
     SyllabusBulkRow,
+    SyllabusDuplicateDetail,
 )
 from backend.app.services.audit_service import log_audit_event
 from backend.app.services.rbac_service import check_academic_scope
@@ -38,19 +41,28 @@ TEMPLATE_COLUMNS = [
 HEADER_ALIASES = {
     "unit_no": "unit_number",
     "unit_num": "unit_number",
-    "unit_#": "unit_number",
+    "unit_number": "unit_number",
     "unit": "unit_name",
     "unit_title": "unit_name",
+    "unit_name": "unit_name",
+    "unit_code": "unit_code",
     "unit_desc": "unit_description",
+    "unit_description": "unit_description",
     "chapter_no": "chapter_number",
     "chapter_num": "chapter_number",
-    "chapter_#": "chapter_number",
+    "chapter_number": "chapter_number",
     "chapter": "chapter_name",
     "chapter_title": "chapter_name",
+    "chapter_name": "chapter_name",
+    "chapter_code": "chapter_code",
     "chapter_desc": "chapter_description",
+    "chapter_description": "chapter_description",
     "topic": "topic_name",
     "topic_title": "topic_name",
+    "topic_name": "topic_name",
+    "topic_code": "topic_code",
     "topic_desc": "topic_description",
+    "topic_description": "topic_description",
 }
 
 
@@ -61,15 +73,30 @@ def _clean_str(val: Any) -> Optional[str]:
     return s if s else None
 
 
-def _parse_optional_int(val: Any) -> Optional[int]:
-    s = _clean_str(val)
+def _parse_strict_positive_int(val: Any, field_name: str) -> Tuple[Optional[int], Optional[str]]:
+    """Validate optional positive integer field without silently ignoring invalid values."""
+    if val is None:
+        return None, None
+    if isinstance(val, bool):
+        return None, f"Invalid {field_name} '{val}' (must be a positive integer >= 1)."
+    if isinstance(val, int):
+        if val < 1:
+            return None, f"Invalid {field_name} '{val}' (must be >= 1)."
+        return val, None
+    if isinstance(val, float):
+        if not val.is_integer() or val < 1:
+            return None, f"Invalid {field_name} '{val}' (must be a whole integer >= 1)."
+        return int(val), None
+
+    s = str(val).strip()
     if not s:
-        return None
-    try:
+        return None, None
+    if re.fullmatch(r"[+-]?\d+(?:\.0+)?", s):
         num = int(float(s))
-        return num if num >= 1 else None
-    except (ValueError, TypeError):
-        return None
+        if num < 1:
+            return None, f"Invalid {field_name} '{s}' (must be >= 1)."
+        return num, None
+    return None, f"Invalid {field_name} '{s}' (must be a positive integer >= 1)."
 
 
 def _normalize_header(raw: Any) -> str:
@@ -154,13 +181,176 @@ def generate_syllabus_xlsx_template(subject_code: str = "CS101") -> bytes:
     return out.getvalue()
 
 
-def parse_syllabus_upload_bytes(
+class _StagingRow:
+    __slots__ = ("row_number", "raw", "pre_errors", "pre_warnings", "model")
+
+    def __init__(
+        self,
+        row_number: int,
+        raw: Dict[str, Any],
+        pre_errors: List[str],
+        pre_warnings: List[str],
+        model: Optional[SyllabusBulkRow],
+    ):
+        self.row_number = row_number
+        self.raw = raw
+        self.pre_errors = pre_errors
+        self.pre_warnings = pre_warnings
+        self.model = model
+
+
+def _validate_raw_record_to_stage(
+    row_idx: int,
+    rec: Dict[str, Any],
+    last_unit: Dict[str, Any],
+    last_chapter: Dict[str, Any],
+) -> _StagingRow:
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    raw_unit_name = _clean_str(rec.get("unit_name"))
+    raw_unit_code = _clean_str(rec.get("unit_code"))
+    raw_unit_num_val = rec.get("unit_number")
+    raw_unit_desc = _clean_str(rec.get("unit_description"))
+
+    unit_number, unit_num_err = _parse_strict_positive_int(raw_unit_num_val, "unit_number")
+    if unit_num_err:
+        errors.append(unit_num_err)
+
+    unit_name = raw_unit_name
+    unit_code = raw_unit_code
+    unit_desc = raw_unit_desc
+
+    # Sparse carry-forward only when ALL unit identifiers are omitted and prior unit exists
+    if unit_name:
+        if len(unit_name) < 2:
+            errors.append(f"unit_name '{unit_name}' must be at least 2 characters.")
+        if len(unit_name) > 255:
+            errors.append("unit_name cannot exceed 255 characters.")
+        if unit_code and len(unit_code) > 64:
+            errors.append("unit_code cannot exceed 64 characters.")
+        last_unit.clear()
+        last_unit.update(
+            {
+                "unit_name": unit_name,
+                "unit_code": unit_code,
+                "unit_number": unit_number,
+                "unit_description": unit_desc,
+            }
+        )
+        last_chapter.clear()
+    elif raw_unit_code or _clean_str(raw_unit_num_val) is not None:
+        errors.append("Missing required 'unit_name' (unit_code/unit_number provided without unit_name).")
+    elif last_unit:
+        unit_name = last_unit["unit_name"]
+        unit_code = last_unit.get("unit_code")
+        unit_number = unit_number or last_unit.get("unit_number")
+        unit_desc = unit_desc or last_unit.get("unit_description")
+    else:
+        errors.append("Missing required 'unit_name'.")
+
+    raw_chap_name = _clean_str(rec.get("chapter_name"))
+    raw_chap_code = _clean_str(rec.get("chapter_code"))
+    raw_chap_num_val = rec.get("chapter_number")
+    raw_chap_desc = _clean_str(rec.get("chapter_description"))
+
+    chapter_number, chap_num_err = _parse_strict_positive_int(raw_chap_num_val, "chapter_number")
+    if chap_num_err:
+        errors.append(chap_num_err)
+
+    raw_topic_name = _clean_str(rec.get("topic_name"))
+    raw_topic_code = _clean_str(rec.get("topic_code"))
+    raw_topic_desc = _clean_str(rec.get("topic_description"))
+
+    chapter_name = raw_chap_name
+    chapter_code = raw_chap_code
+    chapter_desc = raw_chap_desc
+
+    if chapter_name:
+        if len(chapter_name) < 2:
+            errors.append(f"chapter_name '{chapter_name}' must be at least 2 characters.")
+        if len(chapter_name) > 255:
+            errors.append("chapter_name cannot exceed 255 characters.")
+        if chapter_code and len(chapter_code) > 64:
+            errors.append("chapter_code cannot exceed 64 characters.")
+        last_chapter.clear()
+        last_chapter.update(
+            {
+                "chapter_name": chapter_name,
+                "chapter_code": chapter_code,
+                "chapter_number": chapter_number,
+                "chapter_description": chapter_desc,
+            }
+        )
+    elif raw_chap_code or _clean_str(raw_chap_num_val) is not None:
+        errors.append("Missing 'chapter_name' (chapter_code or chapter_number provided without chapter_name).")
+    elif raw_topic_name and last_chapter:
+        chapter_name = last_chapter["chapter_name"]
+        chapter_code = last_chapter.get("chapter_code")
+        chapter_number = chapter_number or last_chapter.get("chapter_number")
+        chapter_desc = chapter_desc or last_chapter.get("chapter_description")
+    elif raw_topic_name and not chapter_name:
+        errors.append(
+            f"Topic '{raw_topic_name}' requires a 'chapter_name' on this row or a previous row in the same unit."
+        )
+
+    if raw_topic_code and not raw_topic_name:
+        errors.append(f"topic_code '{raw_topic_code}' provided without 'topic_name'.")
+    if raw_topic_name:
+        if len(raw_topic_name) < 2:
+            errors.append(f"topic_name '{raw_topic_name}' must be at least 2 characters.")
+        if len(raw_topic_name) > 255:
+            errors.append("topic_name cannot exceed 255 characters.")
+    if raw_topic_code and len(raw_topic_code) > 64:
+        errors.append("topic_code cannot exceed 64 characters.")
+
+    raw_snapshot = {
+        "unit_number": unit_number if unit_num_err is None else raw_unit_num_val,
+        "unit_code": unit_code,
+        "unit_name": unit_name,
+        "chapter_number": chapter_number if chap_num_err is None else raw_chap_num_val,
+        "chapter_code": chapter_code,
+        "chapter_name": chapter_name,
+        "topic_code": raw_topic_code,
+        "topic_name": raw_topic_name,
+    }
+
+    model: Optional[SyllabusBulkRow] = None
+    if not errors and unit_name:
+        try:
+            model = SyllabusBulkRow(
+                unit_number=unit_number,
+                unit_code=unit_code,
+                unit_name=unit_name,
+                unit_description=unit_desc,
+                chapter_number=chapter_number,
+                chapter_code=chapter_code,
+                chapter_name=chapter_name,
+                chapter_description=chapter_desc,
+                topic_code=raw_topic_code,
+                topic_name=raw_topic_name,
+                topic_description=raw_topic_desc,
+            )
+        except Exception as e:
+            errors.append(str(e))
+
+    return _StagingRow(
+        row_number=row_idx,
+        raw=raw_snapshot,
+        pre_errors=errors,
+        pre_warnings=warnings,
+        model=model,
+    )
+
+
+def parse_syllabus_upload_to_stage(
     filename: str,
     content: bytes,
-) -> Tuple[List[Tuple[int, SyllabusBulkRow]], List[SyllabusBulkImportErrorItem]]:
-    """Parse CSV or XLSX syllabus upload into indexed rows with sparse unit/chapter carry-forward."""
+) -> Tuple[List[_StagingRow], List[SyllabusBulkImportErrorItem]]:
+    """Parse CSV or XLSX syllabus file into staged rows preserving per-row validation errors."""
     lower_name = (filename or "").lower()
     raw_records: List[Tuple[int, Dict[str, Any]]] = []
+    headers: List[str] = []
 
     if lower_name.endswith(".xlsx"):
         try:
@@ -195,6 +385,7 @@ def parse_syllabus_upload_bytes(
         reader = csv.DictReader(io.StringIO(decoded))
         if not reader.fieldnames:
             return [], [SyllabusBulkImportErrorItem(row=1, message="CSV file has no header row.")]
+        headers = [_normalize_header(h) for h in reader.fieldnames if h]
         for row_idx, raw_row in enumerate(reader, start=2):
             rec = {_normalize_header(k): v for k, v in raw_row.items() if k}
             if all(_clean_str(v) is None for v in rec.values()):
@@ -204,94 +395,37 @@ def parse_syllabus_upload_bytes(
         return [], [
             SyllabusBulkImportErrorItem(
                 row=1,
-                message="Unsupported file format. Please upload a .csv or .xlsx file.",
+                message="Unsupported file format. Only .csv and .xlsx files are permitted.",
             )
         ]
 
-    parsed_rows: List[Tuple[int, SyllabusBulkRow]] = []
-    errors: List[SyllabusBulkImportErrorItem] = []
+    if "unit_name" not in headers and "unit_code" not in headers:
+        return [], [
+            SyllabusBulkImportErrorItem(
+                row=1,
+                message="Missing required 'unit_name' column in file header. Please download and use the template.",
+            )
+        ]
 
-    # Carry forward unit/chapter for grouped spreadsheets that leave parent columns blank on sub-rows
+    if not raw_records:
+        return [], [SyllabusBulkImportErrorItem(row=1, message="File contains headers but no data rows.")]
+
+    staged: List[_StagingRow] = []
     last_unit: Dict[str, Any] = {}
     last_chapter: Dict[str, Any] = {}
-
     for row_idx, rec in raw_records:
-        unit_name = _clean_str(rec.get("unit_name"))
-        unit_code = _clean_str(rec.get("unit_code"))
-        unit_number = _parse_optional_int(rec.get("unit_number"))
-        unit_desc = _clean_str(rec.get("unit_description"))
+        staged.append(_validate_raw_record_to_stage(row_idx, rec, last_unit, last_chapter))
+    return staged, []
 
-        if unit_name:
-            last_unit = {
-                "unit_name": unit_name,
-                "unit_code": unit_code,
-                "unit_number": unit_number,
-                "unit_description": unit_desc,
-            }
-            last_chapter = {}
-        elif last_unit:
-            unit_name = last_unit["unit_name"]
-            unit_code = unit_code or last_unit.get("unit_code")
-            unit_number = unit_number or last_unit.get("unit_number")
-            unit_desc = unit_desc or last_unit.get("unit_description")
-        else:
-            errors.append(
-                SyllabusBulkImportErrorItem(
-                    row=row_idx,
-                    message="Missing required 'unit_name'.",
-                )
-            )
-            continue
 
-        chapter_name = _clean_str(rec.get("chapter_name"))
-        chapter_code = _clean_str(rec.get("chapter_code"))
-        chapter_number = _parse_optional_int(rec.get("chapter_number"))
-        chapter_desc = _clean_str(rec.get("chapter_description"))
-
-        topic_name = _clean_str(rec.get("topic_name"))
-        topic_code = _clean_str(rec.get("topic_code"))
-        topic_desc = _clean_str(rec.get("topic_description"))
-
-        if chapter_name:
-            last_chapter = {
-                "chapter_name": chapter_name,
-                "chapter_code": chapter_code,
-                "chapter_number": chapter_number,
-                "chapter_description": chapter_desc,
-            }
-        elif topic_name and last_chapter:
-            chapter_name = last_chapter["chapter_name"]
-            chapter_code = chapter_code or last_chapter.get("chapter_code")
-            chapter_number = chapter_number or last_chapter.get("chapter_number")
-            chapter_desc = chapter_desc or last_chapter.get("chapter_description")
-        elif topic_name and not chapter_name:
-            errors.append(
-                SyllabusBulkImportErrorItem(
-                    row=row_idx,
-                    message=f"Topic '{topic_name}' requires a 'chapter_name' on this row or a previous row in the same unit.",
-                )
-            )
-            continue
-
-        try:
-            row_model = SyllabusBulkRow(
-                unit_number=unit_number,
-                unit_code=unit_code,
-                unit_name=unit_name,
-                unit_description=unit_desc,
-                chapter_number=chapter_number,
-                chapter_code=chapter_code,
-                chapter_name=chapter_name,
-                chapter_description=chapter_desc,
-                topic_code=topic_code,
-                topic_name=topic_name,
-                topic_description=topic_desc,
-            )
-            parsed_rows.append((row_idx, row_model))
-        except Exception as val_err:
-            errors.append(SyllabusBulkImportErrorItem(row=row_idx, message=str(val_err)))
-
-    return parsed_rows, errors
+def stage_json_rows(rows: List[SyllabusBulkRow]) -> List[_StagingRow]:
+    staged: List[_StagingRow] = []
+    last_unit: Dict[str, Any] = {}
+    last_chapter: Dict[str, Any] = {}
+    for idx, r in enumerate(rows, start=1):
+        rec = r.model_dump()
+        staged.append(_validate_raw_record_to_stage(idx, rec, last_unit, last_chapter))
+    return staged
 
 
 def _unique_auto_unit_code(db: Session, base_prefix: str, unit_num: int) -> str:
@@ -303,14 +437,18 @@ def _unique_auto_unit_code(db: Session, base_prefix: str, unit_num: int) -> str:
     return candidate
 
 
-def bulk_import_syllabus_hierarchy(
+def _execute_staged_syllabus_import(
     db: Session,
     admin: Admin,
     subject_id: uuid.UUID,
-    indexed_rows: List[Tuple[int, SyllabusBulkRow]],
-    initial_errors: Optional[List[SyllabusBulkImportErrorItem]] = None,
-) -> SyllabusBulkImportResponse:
-    """Import/upsert Units, Chapters, and Topics for a given Subject safely in one transaction."""
+    staged_rows: List[_StagingRow],
+    *,
+    dry_run: bool,
+    policy: str = "import_valid",
+    duplicate_strategy: str = "skip",
+    file_name: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Unified dry-run preview and transactional execution engine."""
     subject = db.query(Subject).filter(Subject.id == subject_id, Subject.status != "archived").first()
     if not subject:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found.")
@@ -327,210 +465,418 @@ def bulk_import_syllabus_hierarchy(
         .order_by(Unit.display_order)
         .all()
     )
+    pre_existing_unit_ids = {u.id for u in existing_units}
     units_by_code: Dict[str, Unit] = {u.unit_code.upper(): u for u in existing_units if u.unit_code}
     units_by_name: Dict[str, Unit] = {u.unit_name.strip().lower(): u for u in existing_units}
     next_unit_num = max([u.unit_number for u in existing_units], default=0) + 1
     next_unit_order = max([u.display_order for u in existing_units], default=-1) + 1
 
+    pre_existing_chapter_ids: set = set()
     chapters_by_unit: Dict[uuid.UUID, Dict[str, Chapter]] = {}
     chapters_by_unit_name: Dict[uuid.UUID, Dict[str, Chapter]] = {}
+    pre_existing_topic_ids: set = set()
     topics_by_chapter: Dict[uuid.UUID, Dict[str, Topic]] = {}
     topics_by_chapter_code: Dict[uuid.UUID, Dict[str, Topic]] = {}
 
-    seen_unit_ids = set()
-    reused_unit_ids = set()
-    seen_chapter_ids = set()
-    reused_chapter_ids = set()
+    seen_unit_ids_in_batch = set()
+    reused_existing_unit_ids = set()
+    seen_chapter_ids_in_batch = set()
+    reused_existing_chapter_ids = set()
 
     units_created = 0
     chapters_created = 0
     topics_created = 0
     topics_skipped = 0
-    errors: List[SyllabusBulkImportErrorItem] = list(initial_errors or [])
+
+    preview_rows: List[SyllabusBulkPreviewRowResult] = []
+    errors: List[SyllabusBulkImportErrorItem] = []
+    warnings_out: List[SyllabusBulkImportErrorItem] = []
+    skipped_duplicates: List[SyllabusDuplicateDetail] = []
 
     subject_prefix = re.sub(r"[^A-Za-z0-9_-]", "", (subject.subject_code or "SUBJ").upper())[:24] or "SUBJ"
 
-    for row_idx, row in indexed_rows:
-        try:
-            with db.begin_nested():
-                u_name_clean = row.unit_name.strip()
-                u_name_key = u_name_clean.lower()
-                u_code_explicit = row.unit_code.strip().upper() if row.unit_code else None
+    # When dry_run=True we wrap all tentative DB flushes inside an outer savepoint and roll back cleanly at the end.
+    outer_sp = db.begin_nested() if dry_run else None
 
-                unit_obj: Optional[Unit] = None
-                if u_code_explicit and u_code_explicit in units_by_code:
-                    unit_obj = units_by_code[u_code_explicit]
-                elif not u_code_explicit and u_name_key in units_by_name:
-                    unit_obj = units_by_name[u_name_key]
+    try:
+        for st in staged_rows:
+            row_errors = list(st.pre_errors)
+            row_warnings = list(st.pre_warnings)
+            row_duplicate_info: Optional[SyllabusDuplicateDetail] = None
+            row_model = st.model
 
-                if unit_obj is not None:
-                    if unit_obj.id not in seen_unit_ids:
-                        reused_unit_ids.add(unit_obj.id)
-                    seen_unit_ids.add(unit_obj.id)
-                else:
-                    if u_code_explicit:
-                        global_conflict = db.query(Unit).filter(Unit.unit_code == u_code_explicit).first()
-                        if global_conflict:
-                            if global_conflict.subject_id != subject_id:
+            if not row_errors and row_model is not None:
+                try:
+                    with db.begin_nested():
+                        # 1. UNIT RESOLUTION & CODE/NAME MISMATCH DETECTION
+                        u_name_clean = row_model.unit_name.strip()
+                        u_name_key = u_name_clean.lower()
+                        u_code_explicit = row_model.unit_code.strip().upper() if row_model.unit_code else None
+
+                        unit_obj: Optional[Unit] = None
+                        if u_code_explicit and u_code_explicit in units_by_code:
+                            cand_u = units_by_code[u_code_explicit]
+                            if cand_u.unit_name.strip().lower() != u_name_key:
                                 raise ValueError(
-                                    f"Unit code '{u_code_explicit}' is already registered under another subject."
+                                    f"Code/name mismatch: Unit code '{u_code_explicit}' belongs to '{cand_u.unit_name}', not '{u_name_clean}'."
                                 )
-                            if global_conflict.status == "archived":
-                                global_conflict.status = "active"
-                                global_conflict.unit_name = u_name_clean
-                                unit_obj = global_conflict
+                            unit_obj = cand_u
+                        elif u_name_key in units_by_name:
+                            cand_u = units_by_name[u_name_key]
+                            if u_code_explicit and cand_u.unit_code and cand_u.unit_code.upper() != u_code_explicit:
+                                raise ValueError(
+                                    f"Code/name mismatch: Unit '{cand_u.unit_name}' already uses code '{cand_u.unit_code}', not '{u_code_explicit}'."
+                                )
+                            unit_obj = cand_u
+
+                        unit_was_already_known = False
+                        if unit_obj is not None:
+                            unit_was_already_known = True
+                            if unit_obj.id in pre_existing_unit_ids:
+                                reused_existing_unit_ids.add(unit_obj.id)
+                            seen_unit_ids_in_batch.add(unit_obj.id)
+                        else:
+                            if u_code_explicit:
+                                global_conflict = db.query(Unit).filter(Unit.unit_code == u_code_explicit).first()
+                                if global_conflict:
+                                    if global_conflict.subject_id != subject_id:
+                                        raise ValueError(
+                                            f"Unit code '{u_code_explicit}' is already registered under another subject."
+                                        )
+                                    if global_conflict.status == "archived":
+                                        global_conflict.status = "active"
+                                        global_conflict.unit_name = u_name_clean
+                                        unit_obj = global_conflict
+                                        reused_existing_unit_ids.add(unit_obj.id)
+                                        seen_unit_ids_in_batch.add(unit_obj.id)
+                                        row_warnings.append(
+                                            f"Reactivated previously archived unit '{u_code_explicit}'."
+                                        )
+                            if unit_obj is None:
+                                u_num = row_model.unit_number or next_unit_num
+                                next_unit_num = max(next_unit_num, u_num + 1)
+                                u_code = u_code_explicit or _unique_auto_unit_code(db, subject_prefix, u_num)
+                                if not u_code_explicit:
+                                    row_warnings.append(f"Auto-assigned unit_code '{u_code}'.")
+                                unit_obj = Unit(
+                                    subject_id=subject_id,
+                                    unit_number=u_num,
+                                    unit_name=u_name_clean,
+                                    unit_code=u_code,
+                                    description=row_model.unit_description,
+                                    display_order=next_unit_order,
+                                    status="active",
+                                )
+                                next_unit_order += 1
+                                db.add(unit_obj)
+                                db.flush()
+                                units_created += 1
+                                seen_unit_ids_in_batch.add(unit_obj.id)
+
+                            units_by_code[unit_obj.unit_code.upper()] = unit_obj
+                            units_by_name[unit_obj.unit_name.strip().lower()] = unit_obj
+
+                        row_model = row_model.model_copy(update={"unit_code": unit_obj.unit_code, "unit_number": unit_obj.unit_number})
+
+                        # 2. CHAPTER RESOLUTION & CODE/NAME MISMATCH DETECTION
+                        if unit_obj.id not in chapters_by_unit:
+                            existing_chaps = (
+                                db.query(Chapter)
+                                .filter(Chapter.unit_id == unit_obj.id, Chapter.status != "archived")
+                                .order_by(Chapter.display_order)
+                                .all()
+                            )
+                            for c in existing_chaps:
+                                pre_existing_chapter_ids.add(c.id)
+                            chapters_by_unit[unit_obj.id] = {c.chapter_code.upper(): c for c in existing_chaps if c.chapter_code}
+                            chapters_by_unit_name[unit_obj.id] = {c.chapter_name.strip().lower(): c for c in existing_chaps}
+
+                        has_chapter = bool(row_model.chapter_name or row_model.chapter_code)
+                        if not has_chapter:
+                            if unit_was_already_known:
+                                reason = (
+                                    f"Unit '{unit_obj.unit_name}' ({unit_obj.unit_code}) already exists in database."
+                                    if unit_obj.id in pre_existing_unit_ids
+                                    else f"Duplicate unit '{unit_obj.unit_name}' ({unit_obj.unit_code}) repeated in upload."
+                                )
+                                row_duplicate_info = SyllabusDuplicateDetail(
+                                    row=st.row_number,
+                                    entity_type="unit",
+                                    code=unit_obj.unit_code,
+                                    name=unit_obj.unit_name,
+                                    reason=reason,
+                                )
+                        else:
+                            c_name_clean = (row_model.chapter_name or "").strip()
+                            c_name_key = c_name_clean.lower()
+                            c_code_explicit = row_model.chapter_code.strip().upper() if row_model.chapter_code else None
+                            u_chaps_code = chapters_by_unit[unit_obj.id]
+                            u_chaps_name = chapters_by_unit_name[unit_obj.id]
+
+                            chap_obj: Optional[Chapter] = None
+                            if c_code_explicit and c_code_explicit in u_chaps_code:
+                                cand_c = u_chaps_code[c_code_explicit]
+                                if cand_c.chapter_name.strip().lower() != c_name_key:
+                                    raise ValueError(
+                                        f"Code/name mismatch: Chapter code '{c_code_explicit}' in unit '{unit_obj.unit_code}' belongs to '{cand_c.chapter_name}', not '{c_name_clean}'."
+                                    )
+                                chap_obj = cand_c
+                            elif c_name_key in u_chaps_name:
+                                cand_c = u_chaps_name[c_name_key]
+                                if c_code_explicit and cand_c.chapter_code and cand_c.chapter_code.upper() != c_code_explicit:
+                                    raise ValueError(
+                                        f"Code/name mismatch: Chapter '{cand_c.chapter_name}' in unit '{unit_obj.unit_code}' already uses code '{cand_c.chapter_code}', not '{c_code_explicit}'."
+                                    )
+                                chap_obj = cand_c
+
+                            chap_was_already_known = False
+                            if chap_obj is not None:
+                                chap_was_already_known = True
+                                if chap_obj.id in pre_existing_chapter_ids:
+                                    reused_existing_chapter_ids.add(chap_obj.id)
+                                seen_chapter_ids_in_batch.add(chap_obj.id)
                             else:
-                                unit_obj = global_conflict
-                            reused_unit_ids.add(unit_obj.id)
-                            seen_unit_ids.add(unit_obj.id)
-                    if unit_obj is None:
-                        u_num = row.unit_number or next_unit_num
-                        next_unit_num = max(next_unit_num, u_num + 1)
-                        u_code = u_code_explicit or _unique_auto_unit_code(db, subject_prefix, u_num)
-                        unit_obj = Unit(
-                            subject_id=subject_id,
-                            unit_number=u_num,
-                            unit_name=u_name_clean,
-                            unit_code=u_code,
-                            description=row.unit_description,
-                            display_order=next_unit_order,
-                            status="active",
-                        )
-                        next_unit_order += 1
-                        db.add(unit_obj)
-                        db.flush()
-                        units_created += 1
-                        seen_unit_ids.add(unit_obj.id)
+                                existing_ch_nums = [c.chapter_number for c in u_chaps_code.values()]
+                                c_num = row_model.chapter_number or (max(existing_ch_nums, default=0) + 1)
+                                c_order = max([c.display_order for c in u_chaps_code.values()], default=-1) + 1
+                                c_code = c_code_explicit
+                                if not c_code:
+                                    base_c = f"{unit_obj.unit_code}-CH{c_num}"[:64]
+                                    c_code = base_c
+                                    suf = 1
+                                    while c_code in u_chaps_code:
+                                        c_code = f"{unit_obj.unit_code}-CH{c_num}-{suf}"[:64]
+                                        suf += 1
+                                    row_warnings.append(f"Auto-assigned chapter_code '{c_code}'.")
 
-                    units_by_code[unit_obj.unit_code.upper()] = unit_obj
-                    units_by_name[unit_obj.unit_name.strip().lower()] = unit_obj
+                                archived_chap = (
+                                    db.query(Chapter)
+                                    .filter(Chapter.unit_id == unit_obj.id, Chapter.chapter_code == c_code)
+                                    .first()
+                                )
+                                if archived_chap:
+                                    archived_chap.status = "active"
+                                    archived_chap.chapter_name = c_name_clean
+                                    archived_chap.description = row_model.chapter_description or archived_chap.description
+                                    chap_obj = archived_chap
+                                    reused_existing_chapter_ids.add(chap_obj.id)
+                                    row_warnings.append(f"Reactivated previously archived chapter '{c_code}'.")
+                                else:
+                                    chap_obj = Chapter(
+                                        unit_id=unit_obj.id,
+                                        chapter_number=c_num,
+                                        chapter_name=c_name_clean,
+                                        chapter_code=c_code,
+                                        description=row_model.chapter_description,
+                                        display_order=c_order,
+                                        status="active",
+                                    )
+                                    db.add(chap_obj)
+                                    db.flush()
+                                    chapters_created += 1
 
-                # Load chapters for this unit lazily
-                if unit_obj.id not in chapters_by_unit:
-                    existing_chaps = (
-                        db.query(Chapter)
-                        .filter(Chapter.unit_id == unit_obj.id, Chapter.status != "archived")
-                        .order_by(Chapter.display_order)
-                        .all()
-                    )
-                    chapters_by_unit[unit_obj.id] = {c.chapter_code.upper(): c for c in existing_chaps if c.chapter_code}
-                    chapters_by_unit_name[unit_obj.id] = {c.chapter_name.strip().lower(): c for c in existing_chaps}
+                                seen_chapter_ids_in_batch.add(chap_obj.id)
+                                u_chaps_code[chap_obj.chapter_code.upper()] = chap_obj
+                                u_chaps_name[chap_obj.chapter_name.strip().lower()] = chap_obj
 
-                if not row.chapter_name and not row.chapter_code:
-                    continue
+                            row_model = row_model.model_copy(
+                                update={"chapter_code": chap_obj.chapter_code, "chapter_number": chap_obj.chapter_number}
+                            )
 
-                c_name_clean = (row.chapter_name or row.chapter_code or "").strip()
-                c_name_key = c_name_clean.lower()
-                c_code_explicit = row.chapter_code.strip().upper() if row.chapter_code else None
-                u_chaps_code = chapters_by_unit[unit_obj.id]
-                u_chaps_name = chapters_by_unit_name[unit_obj.id]
+                            # 3. TOPIC RESOLUTION, DUPLICATE DETECTION & CODE/NAME MISMATCH
+                            if chap_obj.id not in topics_by_chapter:
+                                existing_topics = (
+                                    db.query(Topic)
+                                    .filter(Topic.chapter_id == chap_obj.id, Topic.status != "archived")
+                                    .order_by(Topic.display_order)
+                                    .all()
+                                )
+                                for t in existing_topics:
+                                    pre_existing_topic_ids.add(t.id)
+                                topics_by_chapter[chap_obj.id] = {t.topic_name.strip().lower(): t for t in existing_topics}
+                                topics_by_chapter_code[chap_obj.id] = {
+                                    t.topic_code.strip().upper(): t for t in existing_topics if t.topic_code
+                                }
 
-                chap_obj: Optional[Chapter] = None
-                if c_code_explicit and c_code_explicit in u_chaps_code:
-                    chap_obj = u_chaps_code[c_code_explicit]
-                elif not c_code_explicit and c_name_key in u_chaps_name:
-                    chap_obj = u_chaps_name[c_name_key]
+                            if not row_model.topic_name:
+                                if chap_was_already_known:
+                                    reason = (
+                                        f"Chapter '{chap_obj.chapter_name}' ({chap_obj.chapter_code}) already exists in unit '{unit_obj.unit_code}'."
+                                        if chap_obj.id in pre_existing_chapter_ids
+                                        else f"Duplicate chapter '{chap_obj.chapter_name}' ({chap_obj.chapter_code}) repeated in upload."
+                                    )
+                                    row_duplicate_info = SyllabusDuplicateDetail(
+                                        row=st.row_number,
+                                        entity_type="chapter",
+                                        code=chap_obj.chapter_code,
+                                        name=chap_obj.chapter_name,
+                                        reason=reason,
+                                    )
+                            else:
+                                t_name_clean = row_model.topic_name.strip()
+                                t_name_key = t_name_clean.lower()
+                                t_code_explicit = row_model.topic_code.strip().upper() if row_model.topic_code else None
+                                ch_topics_name = topics_by_chapter[chap_obj.id]
+                                ch_topics_code = topics_by_chapter_code[chap_obj.id]
 
-                if chap_obj is not None:
-                    if chap_obj.id not in seen_chapter_ids:
-                        reused_chapter_ids.add(chap_obj.id)
-                    seen_chapter_ids.add(chap_obj.id)
-                else:
-                    existing_ch_nums = [c.chapter_number for c in u_chaps_code.values()]
-                    c_num = row.chapter_number or (max(existing_ch_nums, default=0) + 1)
-                    c_order = max([c.display_order for c in u_chaps_code.values()], default=-1) + 1
-                    c_code = c_code_explicit
-                    if not c_code:
-                        base_c = f"{unit_obj.unit_code}-CH{c_num}"[:64]
-                        c_code = base_c
-                        suf = 1
-                        while c_code in u_chaps_code:
-                            c_code = f"{unit_obj.unit_code}-CH{c_num}-{suf}"[:64]
-                            suf += 1
+                                dup_topic_obj: Optional[Topic] = None
+                                if t_code_explicit and t_code_explicit in ch_topics_code:
+                                    cand_t = ch_topics_code[t_code_explicit]
+                                    if cand_t.topic_name.strip().lower() != t_name_key:
+                                        raise ValueError(
+                                            f"Code/name mismatch: Topic code '{t_code_explicit}' in chapter '{chap_obj.chapter_code}' belongs to '{cand_t.topic_name}', not '{t_name_clean}'."
+                                        )
+                                    dup_topic_obj = cand_t
+                                elif t_name_key in ch_topics_name:
+                                    cand_t = ch_topics_name[t_name_key]
+                                    if t_code_explicit and cand_t.topic_code and cand_t.topic_code.upper() != t_code_explicit:
+                                        raise ValueError(
+                                            f"Code/name mismatch: Topic '{cand_t.topic_name}' in chapter '{chap_obj.chapter_code}' already uses code '{cand_t.topic_code}', not '{t_code_explicit}'."
+                                        )
+                                    dup_topic_obj = cand_t
 
-                    # Handle previously archived chapter with same unique (unit_id, chapter_code)
-                    archived_chap = (
-                        db.query(Chapter)
-                        .filter(Chapter.unit_id == unit_obj.id, Chapter.chapter_code == c_code)
-                        .first()
-                    )
-                    if archived_chap:
-                        archived_chap.status = "active"
-                        archived_chap.chapter_name = c_name_clean
-                        archived_chap.description = row.chapter_description or archived_chap.description
-                        chap_obj = archived_chap
-                        reused_chapter_ids.add(chap_obj.id)
-                    else:
-                        chap_obj = Chapter(
-                            unit_id=unit_obj.id,
-                            chapter_number=c_num,
-                            chapter_name=c_name_clean,
-                            chapter_code=c_code,
-                            description=row.chapter_description,
-                            display_order=c_order,
-                            status="active",
-                        )
-                        db.add(chap_obj)
-                        db.flush()
-                        chapters_created += 1
+                                if dup_topic_obj is not None:
+                                    topics_skipped += 1
+                                    reason = (
+                                        f"Topic '{dup_topic_obj.topic_name}' already exists in chapter '{chap_obj.chapter_name}' ({chap_obj.chapter_code})."
+                                        if dup_topic_obj.id in pre_existing_topic_ids
+                                        else f"Duplicate topic '{dup_topic_obj.topic_name}' repeated within chapter '{chap_obj.chapter_code}' in this upload."
+                                    )
+                                    row_duplicate_info = SyllabusDuplicateDetail(
+                                        row=st.row_number,
+                                        entity_type="topic",
+                                        code=dup_topic_obj.topic_code,
+                                        name=dup_topic_obj.topic_name,
+                                        reason=reason,
+                                    )
+                                else:
+                                    t_num = len(ch_topics_name) + 1
+                                    t_code = t_code_explicit or f"{chap_obj.chapter_code}-T{t_num}"[:64]
+                                    if not t_code_explicit:
+                                        suf = 1
+                                        while t_code in ch_topics_code:
+                                            t_code = f"{chap_obj.chapter_code}-T{t_num}-{suf}"[:64]
+                                            suf += 1
+                                    t_order = max([t.display_order for t in ch_topics_name.values()], default=-1) + 1
+                                    topic_obj = Topic(
+                                        chapter_id=chap_obj.id,
+                                        topic_name=t_name_clean,
+                                        topic_code=t_code,
+                                        description=row_model.topic_description,
+                                        display_order=t_order,
+                                        status="active",
+                                    )
+                                    db.add(topic_obj)
+                                    db.flush()
+                                    topics_created += 1
+                                    ch_topics_name[t_name_key] = topic_obj
+                                    if topic_obj.topic_code:
+                                        ch_topics_code[topic_obj.topic_code.upper()] = topic_obj
+                                    row_model = row_model.model_copy(update={"topic_code": topic_obj.topic_code})
+                except Exception as row_err:
+                    row_errors.append(str(row_err))
 
-                    seen_chapter_ids.add(chap_obj.id)
-                    u_chaps_code[chap_obj.chapter_code.upper()] = chap_obj
-                    u_chaps_name[chap_obj.chapter_name.strip().lower()] = chap_obj
+            if not dry_run and row_duplicate_info is not None and duplicate_strategy == "fail":
+                row_errors.append(f"Duplicate rejected: {row_duplicate_info.reason}")
 
-                # Load topics for this chapter lazily
-                if chap_obj.id not in topics_by_chapter:
-                    existing_topics = (
-                        db.query(Topic)
-                        .filter(Topic.chapter_id == chap_obj.id, Topic.status != "archived")
-                        .order_by(Topic.display_order)
-                        .all()
-                    )
-                    topics_by_chapter[chap_obj.id] = {t.topic_name.strip().lower(): t for t in existing_topics}
-                    topics_by_chapter_code[chap_obj.id] = {
-                        t.topic_code.strip().upper(): t for t in existing_topics if t.topic_code
-                    }
+            if row_errors:
+                v_status = "invalid"
+                for msg in row_errors:
+                    errors.append(SyllabusBulkImportErrorItem(row=st.row_number, message=msg))
+            elif row_duplicate_info is not None:
+                v_status = "duplicate"
+                skipped_duplicates.append(row_duplicate_info)
+                row_warnings.append(row_duplicate_info.reason)
+            elif row_warnings:
+                v_status = "warning"
+                for w_msg in row_warnings:
+                    warnings_out.append(SyllabusBulkImportErrorItem(row=st.row_number, message=w_msg))
+            else:
+                v_status = "valid"
 
-                if not row.topic_name:
-                    continue
-
-                t_name_clean = row.topic_name.strip()
-                t_name_key = t_name_clean.lower()
-                t_code_explicit = row.topic_code.strip().upper() if row.topic_code else None
-                ch_topics_name = topics_by_chapter[chap_obj.id]
-                ch_topics_code = topics_by_chapter_code[chap_obj.id]
-
-                if t_name_key in ch_topics_name or (t_code_explicit and t_code_explicit in ch_topics_code):
-                    topics_skipped += 1
-                    continue
-
-                t_num = len(ch_topics_name) + 1
-                t_code = t_code_explicit or f"{chap_obj.chapter_code}-T{t_num}"[:64]
-                if not t_code_explicit:
-                    suf = 1
-                    while t_code in ch_topics_code:
-                        t_code = f"{chap_obj.chapter_code}-T{t_num}-{suf}"[:64]
-                        suf += 1
-
-                t_order = max([t.display_order for t in ch_topics_name.values()], default=-1) + 1
-                topic_obj = Topic(
-                    chapter_id=chap_obj.id,
-                    topic_name=t_name_clean,
-                    topic_code=t_code,
-                    description=row.topic_description,
-                    display_order=t_order,
-                    status="active",
+            raw_or_model = row_model.model_dump() if row_model else st.raw
+            preview_rows.append(
+                SyllabusBulkPreviewRowResult(
+                    row_number=st.row_number,
+                    validation_status=v_status,
+                    unit_number=raw_or_model.get("unit_number") if isinstance(raw_or_model.get("unit_number"), int) else None,
+                    unit_code=raw_or_model.get("unit_code"),
+                    unit_name=raw_or_model.get("unit_name"),
+                    chapter_number=raw_or_model.get("chapter_number") if isinstance(raw_or_model.get("chapter_number"), int) else None,
+                    chapter_code=raw_or_model.get("chapter_code"),
+                    chapter_name=raw_or_model.get("chapter_name"),
+                    topic_code=raw_or_model.get("topic_code"),
+                    topic_name=raw_or_model.get("topic_name"),
+                    parsed_data=row_model,
+                    errors=row_errors,
+                    warnings=row_warnings,
+                    is_duplicate=(row_duplicate_info is not None),
                 )
-                db.add(topic_obj)
-                db.flush()
-                topics_created += 1
-                ch_topics_name[t_name_key] = topic_obj
-                if topic_obj.topic_code:
-                    ch_topics_code[topic_obj.topic_code.upper()] = topic_obj
-        except Exception as row_err:
-            errors.append(SyllabusBulkImportErrorItem(row=row_idx, message=str(row_err)))
+            )
 
-    db.commit()
+        if dry_run:
+            if outer_sp is not None:
+                outer_sp.rollback()
+            db.expire_all()
+            valid_count = sum(1 for r in preview_rows if r.validation_status == "valid")
+            invalid_count = sum(1 for r in preview_rows if r.validation_status == "invalid")
+            dup_count = sum(1 for r in preview_rows if r.validation_status == "duplicate")
+            warn_count = sum(1 for r in preview_rows if r.validation_status == "warning")
+            return {
+                "preview": SyllabusBulkPreviewResponse(
+                    subject_id=subject.id,
+                    subject_code=subject.subject_code,
+                    subject_name=subject.subject_name,
+                    file_name=file_name,
+                    total_rows=len(preview_rows),
+                    valid_rows=valid_count,
+                    invalid_rows=invalid_count,
+                    duplicate_rows=dup_count,
+                    warning_rows=warn_count,
+                    units_to_create=units_created,
+                    units_reused=len(reused_existing_unit_ids),
+                    chapters_to_create=chapters_created,
+                    chapters_reused=len(reused_existing_chapter_ids),
+                    topics_to_create=topics_created,
+                    rows=preview_rows,
+                )
+            }
+
+        # Policy enforcement before commit
+        if policy == "all_or_nothing" and len(errors) > 0:
+            db.rollback()
+            return {
+                "import_result": SyllabusBulkImportResponse(
+                    success=False,
+                    subject_id=subject.id,
+                    subject_code=subject.subject_code,
+                    subject_name=subject.subject_name,
+                    total_rows_processed=len(preview_rows),
+                    units_created=0,
+                    units_reused=0,
+                    chapters_created=0,
+                    chapters_reused=0,
+                    topics_created=0,
+                    topics_skipped=0,
+                    skipped_duplicates=skipped_duplicates,
+                    warnings=warnings_out,
+                    errors=[
+                        SyllabusBulkImportErrorItem(
+                            row=0,
+                            message=f"All-or-Nothing import aborted: {len(errors)} validation error(s) found.",
+                        ),
+                        *errors,
+                    ],
+                )
+            }
+
+        db.commit()
+    except Exception:
+        if dry_run and outer_sp is not None:
+            outer_sp.rollback()
+        else:
+            db.rollback()
+        raise
 
     log_audit_event(
         db,
@@ -544,21 +890,157 @@ def bulk_import_syllabus_hierarchy(
             "units_created": units_created,
             "chapters_created": chapters_created,
             "topics_created": topics_created,
+            "topics_skipped": topics_skipped,
             "errors_count": len(errors),
         },
     )
 
-    return SyllabusBulkImportResponse(
-        success=(units_created + chapters_created + topics_created > 0) or len(errors) == 0,
-        subject_id=subject.id,
-        subject_code=subject.subject_code,
-        subject_name=subject.subject_name,
-        total_rows_processed=len(indexed_rows) + len(initial_errors or []),
-        units_created=units_created,
-        units_reused=len(reused_unit_ids),
-        chapters_created=chapters_created,
-        chapters_reused=len(reused_chapter_ids),
-        topics_created=topics_created,
-        topics_skipped=topics_skipped,
-        errors=errors,
+    return {
+        "import_result": SyllabusBulkImportResponse(
+            success=(units_created + chapters_created + topics_created > 0) or (len(errors) == 0),
+            subject_id=subject.id,
+            subject_code=subject.subject_code,
+            subject_name=subject.subject_name,
+            total_rows_processed=len(preview_rows),
+            units_created=units_created,
+            units_reused=len(reused_existing_unit_ids),
+            chapters_created=chapters_created,
+            chapters_reused=len(reused_existing_chapter_ids),
+            topics_created=topics_created,
+            topics_skipped=topics_skipped,
+            skipped_duplicates=skipped_duplicates,
+            warnings=warnings_out,
+            errors=errors,
+        )
+    }
+
+
+def preview_syllabus_upload(
+    db: Session,
+    admin: Admin,
+    subject_id: uuid.UUID,
+    filename: str,
+    content: bytes,
+) -> SyllabusBulkPreviewResponse:
+    staged, fatal_errors = parse_syllabus_upload_to_stage(filename, content)
+    if fatal_errors and not staged:
+        subject = db.query(Subject).filter(Subject.id == subject_id, Subject.status != "archived").first()
+        if not subject:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found.")
+        return SyllabusBulkPreviewResponse(
+            subject_id=subject.id,
+            subject_code=subject.subject_code,
+            subject_name=subject.subject_name,
+            file_name=filename,
+            total_rows=len(fatal_errors),
+            valid_rows=0,
+            invalid_rows=len(fatal_errors),
+            duplicate_rows=0,
+            warning_rows=0,
+            units_to_create=0,
+            units_reused=0,
+            chapters_to_create=0,
+            chapters_reused=0,
+            topics_to_create=0,
+            rows=[
+                SyllabusBulkPreviewRowResult(
+                    row_number=err.row,
+                    validation_status="invalid",
+                    errors=[err.message],
+                )
+                for err in fatal_errors
+            ],
+        )
+
+    out = _execute_staged_syllabus_import(
+        db,
+        admin,
+        subject_id,
+        staged,
+        dry_run=True,
+        file_name=filename,
     )
+    return out["preview"]
+
+
+def preview_syllabus_rows(
+    db: Session,
+    admin: Admin,
+    subject_id: uuid.UUID,
+    rows: List[SyllabusBulkRow],
+) -> SyllabusBulkPreviewResponse:
+    staged = stage_json_rows(rows)
+    out = _execute_staged_syllabus_import(
+        db,
+        admin,
+        subject_id,
+        staged,
+        dry_run=True,
+        file_name="pasted-outline",
+    )
+    return out["preview"]
+
+
+def execute_syllabus_rows_import(
+    db: Session,
+    admin: Admin,
+    subject_id: uuid.UUID,
+    rows: List[SyllabusBulkRow],
+    *,
+    policy: str = "import_valid",
+    duplicate_strategy: str = "skip",
+) -> SyllabusBulkImportResponse:
+    staged = stage_json_rows(rows)
+    out = _execute_staged_syllabus_import(
+        db,
+        admin,
+        subject_id,
+        staged,
+        dry_run=False,
+        policy=policy,
+        duplicate_strategy=duplicate_strategy,
+    )
+    return out["import_result"]
+
+
+def execute_syllabus_file_import(
+    db: Session,
+    admin: Admin,
+    subject_id: uuid.UUID,
+    filename: str,
+    content: bytes,
+    *,
+    policy: str = "import_valid",
+    duplicate_strategy: str = "skip",
+) -> SyllabusBulkImportResponse:
+    staged, fatal_errors = parse_syllabus_upload_to_stage(filename, content)
+    if fatal_errors and not staged:
+        subject = db.query(Subject).filter(Subject.id == subject_id, Subject.status != "archived").first()
+        if not subject:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found.")
+        return SyllabusBulkImportResponse(
+            success=False,
+            subject_id=subject.id,
+            subject_code=subject.subject_code,
+            subject_name=subject.subject_name,
+            total_rows_processed=len(fatal_errors),
+            units_created=0,
+            units_reused=0,
+            chapters_created=0,
+            chapters_reused=0,
+            topics_created=0,
+            topics_skipped=0,
+            errors=fatal_errors,
+        )
+
+    out = _execute_staged_syllabus_import(
+        db,
+        admin,
+        subject_id,
+        staged,
+        dry_run=False,
+        policy=policy,
+        duplicate_strategy=duplicate_strategy,
+        file_name=filename,
+    )
+    return out["import_result"]

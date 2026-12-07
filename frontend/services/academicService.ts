@@ -164,6 +164,49 @@ export interface SyllabusBulkImportRow {
   topic_description?: string;
 }
 
+export interface SyllabusDuplicateDetail {
+  row: number;
+  entity_type: string;
+  code?: string;
+  name: string;
+  reason: string;
+}
+
+export interface SyllabusBulkPreviewRow {
+  row_number: number;
+  validation_status: 'valid' | 'invalid' | 'duplicate' | 'warning' | string;
+  unit_number?: number | null;
+  unit_code?: string | null;
+  unit_name?: string | null;
+  chapter_number?: number | null;
+  chapter_code?: string | null;
+  chapter_name?: string | null;
+  topic_code?: string | null;
+  topic_name?: string | null;
+  parsed_data?: SyllabusBulkImportRow | null;
+  errors: string[];
+  warnings: string[];
+  is_duplicate: boolean;
+}
+
+export interface SyllabusBulkPreviewResult {
+  subject_id: string;
+  subject_code: string;
+  subject_name: string;
+  file_name?: string | null;
+  total_rows: number;
+  valid_rows: number;
+  invalid_rows: number;
+  duplicate_rows: number;
+  warning_rows: number;
+  units_to_create: number;
+  units_reused: number;
+  chapters_to_create: number;
+  chapters_reused: number;
+  topics_to_create: number;
+  rows: SyllabusBulkPreviewRow[];
+}
+
 export interface SyllabusBulkImportResult {
   success: boolean;
   subject_id: string;
@@ -176,7 +219,9 @@ export interface SyllabusBulkImportResult {
   chapters_reused: number;
   topics_created: number;
   topics_skipped: number;
-  errors: Array<{ row: number; message: string }>;
+  skipped_duplicates: SyllabusDuplicateDetail[];
+  warnings: Array<{ row: number; message: string; field?: string }>;
+  errors: Array<{ row: number; message: string; field?: string }>;
 }
 
 async function fetchWithAuth<T>(
@@ -465,28 +510,69 @@ export const academicService = {
     window.URL.revokeObjectURL(url);
   },
 
-  bulkImportSyllabusRows: (
+  previewSyllabusRows: (
     token: string,
     subjectId: string,
     rows: SyllabusBulkImportRow[]
   ) =>
-    fetchWithAuth<SyllabusBulkImportResult>(`/academic/subjects/${subjectId}/syllabus/bulk-import`, token, {
+    fetchWithAuth<SyllabusBulkPreviewResult>(`/academic/subjects/${subjectId}/syllabus/bulk-import/preview`, token, {
       method: 'POST',
       body: JSON.stringify({ rows }),
+    }),
+
+  previewSyllabusFile: async (
+    token: string,
+    subjectId: string,
+    file: File
+  ): Promise<SyllabusBulkPreviewResult> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch(`${API_BASE}/academic/subjects/${subjectId}/syllabus/bulk-import/preview-upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err?.detail || err?.message || 'Syllabus validation preview failed.');
+    }
+    return res.json();
+  },
+
+  bulkImportSyllabusRows: (
+    token: string,
+    subjectId: string,
+    rows: SyllabusBulkImportRow[],
+    policy: 'import_valid' | 'all_or_nothing' = 'import_valid',
+    duplicateStrategy: 'skip' | 'fail' = 'skip'
+  ) =>
+    fetchWithAuth<SyllabusBulkImportResult>(`/academic/subjects/${subjectId}/syllabus/bulk-import`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        rows,
+        policy,
+        duplicate_strategy: duplicateStrategy,
+      }),
     }),
 
   bulkImportSyllabusFile: async (
     token: string,
     subjectId: string,
-    file: File
+    file: File,
+    policy: 'import_valid' | 'all_or_nothing' = 'import_valid',
+    duplicateStrategy: 'skip' | 'fail' = 'skip'
   ): Promise<SyllabusBulkImportResult> => {
     const formData = new FormData();
     formData.append('file', file);
-    const res = await fetch(`${API_BASE}/academic/subjects/${subjectId}/syllabus/bulk-import/upload`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-    });
+    const qs = new URLSearchParams({ policy, duplicate_strategy: duplicateStrategy });
+    const res = await fetch(
+      `${API_BASE}/academic/subjects/${subjectId}/syllabus/bulk-import/upload?${qs.toString()}`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      }
+    );
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err?.detail || err?.message || 'Syllabus bulk file upload failed.');

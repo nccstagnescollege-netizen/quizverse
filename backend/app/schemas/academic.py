@@ -406,20 +406,66 @@ class SyllabusBulkRow(BaseModel):
     unit_description: Optional[str] = None
     chapter_number: Optional[int] = Field(None, ge=1)
     chapter_code: Optional[str] = Field(None, max_length=64)
-    chapter_name: Optional[str] = Field(None, max_length=255)
+    chapter_name: Optional[str] = Field(None, min_length=2, max_length=255)
     chapter_description: Optional[str] = None
     topic_code: Optional[str] = Field(None, max_length=64)
-    topic_name: Optional[str] = Field(None, max_length=255)
+    topic_name: Optional[str] = Field(None, min_length=2, max_length=255)
     topic_description: Optional[str] = None
 
 
 class SyllabusBulkImportRequest(BaseModel):
     rows: List[SyllabusBulkRow] = Field(..., min_length=1, max_length=1000)
+    policy: str = Field("import_valid", pattern="^(import_valid|all_or_nothing)$")
+    duplicate_strategy: str = Field("skip", pattern="^(skip|fail)$")
 
 
 class SyllabusBulkImportErrorItem(BaseModel):
     row: int
     message: str
+    field: Optional[str] = None
+
+
+class SyllabusDuplicateDetail(BaseModel):
+    row: int
+    entity_type: str  # topic | chapter | unit
+    code: Optional[str] = None
+    name: str
+    reason: str
+
+
+class SyllabusBulkPreviewRowResult(BaseModel):
+    row_number: int
+    validation_status: str  # valid | invalid | duplicate | warning
+    unit_number: Optional[int] = None
+    unit_code: Optional[str] = None
+    unit_name: Optional[str] = None
+    chapter_number: Optional[int] = None
+    chapter_code: Optional[str] = None
+    chapter_name: Optional[str] = None
+    topic_code: Optional[str] = None
+    topic_name: Optional[str] = None
+    parsed_data: Optional[SyllabusBulkRow] = None
+    errors: List[str] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    is_duplicate: bool = False
+
+
+class SyllabusBulkPreviewResponse(BaseModel):
+    subject_id: uuid.UUID
+    subject_code: str
+    subject_name: str
+    file_name: Optional[str] = None
+    total_rows: int
+    valid_rows: int
+    invalid_rows: int
+    duplicate_rows: int
+    warning_rows: int
+    units_to_create: int
+    units_reused: int
+    chapters_to_create: int
+    chapters_reused: int
+    topics_to_create: int
+    rows: List[SyllabusBulkPreviewRowResult] = Field(default_factory=list)
 
 
 class SyllabusBulkImportResponse(BaseModel):
@@ -434,4 +480,6 @@ class SyllabusBulkImportResponse(BaseModel):
     chapters_reused: int
     topics_created: int
     topics_skipped: int
+    skipped_duplicates: List[SyllabusDuplicateDetail] = Field(default_factory=list)
+    warnings: List[SyllabusBulkImportErrorItem] = Field(default_factory=list)
     errors: List[SyllabusBulkImportErrorItem] = Field(default_factory=list)

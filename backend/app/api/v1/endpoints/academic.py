@@ -60,12 +60,15 @@ from backend.app.schemas.academic import (
     AssignAcademicScopeRequest,
     SyllabusBulkImportRequest,
     SyllabusBulkImportResponse,
+    SyllabusBulkPreviewResponse,
 )
 from backend.app.services.syllabus_import_service import (
-    bulk_import_syllabus_hierarchy,
+    execute_syllabus_file_import,
+    execute_syllabus_rows_import,
     generate_syllabus_csv_template,
     generate_syllabus_xlsx_template,
-    parse_syllabus_upload_bytes,
+    preview_syllabus_rows,
+    preview_syllabus_upload,
 )
 from backend.app.services.rbac_service import (
     get_current_admin,
@@ -1781,6 +1784,33 @@ async def download_syllabus_import_template(
     )
 
 
+@router.post("/subjects/{subject_id}/syllabus/bulk-import/preview", response_model=SyllabusBulkPreviewResponse)
+async def preview_syllabus_bulk_rows(
+    subject_id: uuid.UUID,
+    payload: SyllabusBulkImportRequest,
+    db: Session = Depends(get_db),
+    admin: Admin = Depends(require_permission("academic.create")),
+):
+    """Dry-run validate pasted/structured Units, Chapters, and Topics without committing."""
+    return preview_syllabus_rows(db, admin, subject_id, payload.rows)
+
+
+@router.post("/subjects/{subject_id}/syllabus/bulk-import/preview-upload", response_model=SyllabusBulkPreviewResponse)
+async def preview_syllabus_bulk_file(
+    subject_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin: Admin = Depends(require_permission("academic.create")),
+):
+    """Dry-run validate an uploaded CSV/XLSX syllabus file without committing."""
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File exceeds 5MB limit.")
+    return preview_syllabus_upload(db, admin, subject_id, file.filename or "syllabus.csv", content)
+
+
 @router.post("/subjects/{subject_id}/syllabus/bulk-import", response_model=SyllabusBulkImportResponse)
 @redis_invalidate_after("academic", "dashboard", "question_stats")
 async def bulk_import_syllabus_rows(
@@ -1790,8 +1820,14 @@ async def bulk_import_syllabus_rows(
     admin: Admin = Depends(require_permission("academic.create")),
 ):
     """Bulk import Units, Chapters, and Topics for a Master Subject from structured JSON/pasted rows."""
-    indexed = [(idx, row) for idx, row in enumerate(payload.rows, start=1)]
-    return bulk_import_syllabus_hierarchy(db, admin, subject_id, indexed)
+    return execute_syllabus_rows_import(
+        db,
+        admin,
+        subject_id,
+        payload.rows,
+        policy=payload.policy,
+        duplicate_strategy=payload.duplicate_strategy,
+    )
 
 
 @router.post("/subjects/{subject_id}/syllabus/bulk-import/upload", response_model=SyllabusBulkImportResponse)
@@ -1799,6 +1835,8 @@ async def bulk_import_syllabus_rows(
 async def bulk_import_syllabus_file(
     subject_id: uuid.UUID,
     file: UploadFile = File(...),
+    policy: str = Query("import_valid", pattern="^(import_valid|all_or_nothing)$"),
+    duplicate_strategy: str = Query("skip", pattern="^(skip|fail)$"),
     db: Session = Depends(get_db),
     admin: Admin = Depends(require_permission("academic.create")),
 ):
@@ -1808,28 +1846,15 @@ async def bulk_import_syllabus_file(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
     if len(content) > 5 * 1024 * 1024:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File exceeds 5MB limit.")
-
-    parsed_rows, parse_errors = parse_syllabus_upload_bytes(file.filename or "syllabus.csv", content)
-    if not parsed_rows and parse_errors:
-        subject = db.query(Subject).filter(Subject.id == subject_id).first()
-        if not subject:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found.")
-        return SyllabusBulkImportResponse(
-            success=False,
-            subject_id=subject.id,
-            subject_code=subject.subject_code,
-            subject_name=subject.subject_name,
-            total_rows_processed=len(parse_errors),
-            units_created=0,
-            units_reused=0,
-            chapters_created=0,
-            chapters_reused=0,
-            topics_created=0,
-            topics_skipped=0,
-            errors=parse_errors,
-        )
-
-    return bulk_import_syllabus_hierarchy(db, admin, subject_id, parsed_rows, initial_errors=parse_errors)
+    return execute_syllabus_file_import(
+        db,
+        admin,
+        subject_id,
+        file.filename or "syllabus.csv",
+        content,
+        policy=policy,
+        duplicate_strategy=duplicate_strategy,
+    )
 
 
 # ==============================================================================
