@@ -32,6 +32,7 @@ from backend.app.models.question_bank import (
     PlatformSetting,
 )
 from backend.app.models.quiz import QuizQuestion
+from backend.app.models.security_audit import AuditLog
 from backend.app.schemas.question_bank import (
     QuestionCreate,
     QuestionUpdate,
@@ -144,6 +145,7 @@ class QuestionBankService:
         question: Question,
         required_perm: str,
         is_write_op: bool = False,
+        academic_scopes: Optional[List[AdminAcademicScope]] = None,
     ) -> None:
         """
         Enforces both granular permission and academic scope isolation for question operations.
@@ -173,6 +175,7 @@ class QuestionBankService:
             unit_id=question.unit_id,
             topic_id=question.topic_id,
             strict_for_user_admin=True,
+            scopes=academic_scopes,
         )
         if not in_scope:
             raise HTTPException(
@@ -955,13 +958,20 @@ class QuestionBankService:
             )
 
         required_perm = "question.approve" if action == "approve" else "question.review"
+        academic_scopes = None
         if not admin.is_super_admin:
             perms = get_admin_effective_permissions(db, admin)
+            admin._effective_permissions = perms
             if required_perm not in perms and "*" not in perms:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"Permission denied: Missing '{required_perm}' for bulk action '{action}'.",
                 )
+            academic_scopes = (
+                db.query(AdminAcademicScope)
+                .filter(AdminAcademicScope.admin_id == admin.id)
+                .all()
+            )
 
         # De-duplicate IDs while preserving order
         seen = set()
@@ -973,6 +983,8 @@ class QuestionBankService:
 
         successful_ids: List[str] = []
         failed_items: List[Dict[str, str]] = []
+        review_entries: List[QuestionReview] = []
+        audit_entries: List[AuditLog] = []
 
         now = datetime.now(timezone.utc)
 
@@ -984,12 +996,16 @@ class QuestionBankService:
 
             # Scope & permission enforcement per question
             try:
-                cls.enforce_question_permission_and_scope(db, admin, question, required_perm, is_write_op=True)
+                cls.enforce_question_permission_and_scope(
+                    db,
+                    admin,
+                    question,
+                    required_perm,
+                    is_write_op=True,
+                    academic_scopes=academic_scopes,
+                )
             except HTTPException as e:
                 failed_items.append({"id": str(qid), "error": str(e.detail)})
-                continue
-            except Exception as e:
-                failed_items.append({"id": str(qid), "error": f"Scoping check failed: {str(e)}"})
                 continue
 
             if action == "approve":
@@ -1005,27 +1021,27 @@ class QuestionBankService:
                 question.approved_at = now
                 question.rejection_reason = None
 
-                db.add(QuestionReview(
+                review_entries.append(QuestionReview(
                     id=uuid.uuid4(),
                     question_id=question.id,
                     reviewer_id=admin.id,
                     action="approved",
                     comments=comments,
                 ))
-                log_audit_event(
-                    db=db,
+                audit_entries.append(AuditLog(
+                    id=uuid.uuid4(),
                     admin_id=admin.id,
                     action="question.approve",
                     entity_type="question",
                     entity_id=str(question.id),
                     details={"approved_by": str(admin.id), "bulk": True},
-                )
+                ))
                 successful_ids.append(str(qid))
 
             elif action in ("submit", "resubmit"):
                 question.status = "pending_review"
                 review_action = "resubmitted" if action == "resubmit" else "submitted"
-                db.add(QuestionReview(
+                review_entries.append(QuestionReview(
                     id=uuid.uuid4(),
                     question_id=question.id,
                     reviewer_id=admin.id,
@@ -1037,25 +1053,31 @@ class QuestionBankService:
             elif action == "reject":
                 question.status = "draft"
                 question.rejection_reason = comments.strip() if comments else "Rejected in bulk review"
-                db.add(QuestionReview(
+                review_entries.append(QuestionReview(
                     id=uuid.uuid4(),
                     question_id=question.id,
                     reviewer_id=admin.id,
                     action="rejected",
                     comments=question.rejection_reason,
                 ))
-                log_audit_event(
-                    db=db,
+                audit_entries.append(AuditLog(
+                    id=uuid.uuid4(),
                     admin_id=admin.id,
                     action="question.reject",
                     entity_type="question",
                     entity_id=str(question.id),
                     details={"reason": question.rejection_reason, "bulk": True},
-                )
+                ))
                 successful_ids.append(str(qid))
 
         if successful_ids:
-            db.commit()
+            try:
+                db.add_all(review_entries)
+                db.add_all(audit_entries)
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
 
         return {
             "total_requested": len(unique_ids),

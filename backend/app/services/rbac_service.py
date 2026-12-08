@@ -279,6 +279,7 @@ def check_academic_scope(
     unit_id: Optional[uuid.UUID] = None,
     topic_id: Optional[uuid.UUID] = None,
     strict_for_user_admin: bool = False,
+    scopes: Optional[List[AdminAcademicScope]] = None,
 ) -> bool:
     """
     Validates whether an administrator is authorized for an academic entity or sub-hierarchy.
@@ -288,7 +289,8 @@ def check_academic_scope(
     if admin.is_super_admin:
         return True
 
-    scopes = db.query(AdminAcademicScope).filter(AdminAcademicScope.admin_id == admin.id).all()
+    if scopes is None:
+        scopes = db.query(AdminAcademicScope).filter(AdminAcademicScope.admin_id == admin.id).all()
     if not scopes:
         # If no explicit academic restrictions exist and strict mode is off, allow access
         return not strict_for_user_admin
@@ -359,7 +361,10 @@ def check_academic_scope(
     # If checking unit, check if parent subject is allowed
     if unit_id:
         u = db.query(Unit).filter(Unit.id == unit_id).first()
-        if u and u.subject_id and (u.subject_id in allowed_subjects or check_academic_scope(db, admin, subject_id=u.subject_id)):
+        if u and u.subject_id and (
+            u.subject_id in allowed_subjects
+            or check_academic_scope(db, admin, subject_id=u.subject_id, scopes=scopes)
+        ):
             return True
 
     # If checking topic, check chapter -> unit -> subject
@@ -371,7 +376,10 @@ def check_academic_scope(
                 if chap.unit_id in allowed_units:
                     return True
                 u = db.query(Unit).filter(Unit.id == chap.unit_id).first()
-                if u and u.subject_id and (u.subject_id in allowed_subjects or check_academic_scope(db, admin, subject_id=u.subject_id)):
+                if u and u.subject_id and (
+                    u.subject_id in allowed_subjects
+                    or check_academic_scope(db, admin, subject_id=u.subject_id, scopes=scopes)
+                ):
                     return True
 
     return False

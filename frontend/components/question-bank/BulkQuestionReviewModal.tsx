@@ -44,6 +44,7 @@ export function BulkQuestionReviewModal({
   canReview = true,
 }: BulkQuestionReviewModalProps) {
   const [action, setAction] = useState<'submit' | 'approve' | 'reject' | 'resubmit'>(initialAction);
+  const [pendingQuestionIds, setPendingQuestionIds] = useState<string[]>(questionIds);
   const [comments, setComments] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +54,7 @@ export function BulkQuestionReviewModal({
   useEffect(() => {
     if (isOpen) {
       setAction(initialAction);
+      setPendingQuestionIds(questionIds);
       setComments('');
       setError(null);
       setLastResult(null);
@@ -62,16 +64,16 @@ export function BulkQuestionReviewModal({
   if (!isOpen) return null;
 
   // Selected questions subset
-  const selectedQuestions = questions.filter((q) => questionIds.includes(q.id));
-  const count = questionIds.length;
+  const pendingIdSet = new Set(pendingQuestionIds);
+  const selectedQuestions = questions.filter((q) => pendingIdSet.has(q.id));
+  const count = pendingQuestionIds.length;
 
   // Status breakdown
   const draftsCount = selectedQuestions.filter((q) => q.status === 'draft').length;
   const pendingCount = selectedQuestions.filter((q) => q.status === 'pending_review').length;
   const approvedCount = selectedQuestions.filter((q) => q.status === 'approved').length;
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSubmit() {
     setError(null);
 
     if (action === 'reject' && !comments.trim()) {
@@ -82,12 +84,13 @@ export function BulkQuestionReviewModal({
     setLoading(true);
     try {
       const res = await questionBankService.bulkWorkflowAction(
-        questionIds,
+        pendingQuestionIds,
         action,
         comments.trim() || undefined,
         token
       );
       setLastResult(res);
+      setPendingQuestionIds(res.failed_items.map((item) => item.id));
       onSuccess(res);
       if (res.failed_count === 0) {
         onClose();
@@ -117,6 +120,8 @@ export function BulkQuestionReviewModal({
           </div>
           <button
             onClick={onClose}
+            disabled={loading}
+            aria-label="Close bulk question workflow"
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-surface-border/50 transition-colors"
           >
             <X className="w-5 h-5" />
@@ -166,6 +171,11 @@ export function BulkQuestionReviewModal({
               <span className="text-sm font-bold text-emerald-300">{approvedCount}</span>
             </div>
           </div>
+          {selectedQuestions.length < count && (
+            <p className="text-[11px] text-slate-500">
+              Status counts and details are shown for {selectedQuestions.length} questions currently loaded on this page.
+            </p>
+          )}
 
           {/* Action Selector */}
           <div className="space-y-2">
@@ -174,7 +184,7 @@ export function BulkQuestionReviewModal({
               {/* Submit */}
               <button
                 type="button"
-                disabled={!canReview}
+                disabled={!canReview || loading || (lastResult !== null && pendingQuestionIds.length > 0)}
                 onClick={() => setAction('submit')}
                 className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border text-xs font-medium transition-all ${
                   action === 'submit'
@@ -189,7 +199,7 @@ export function BulkQuestionReviewModal({
               {/* Approve */}
               <button
                 type="button"
-                disabled={!canApprove}
+                disabled={!canApprove || loading || (lastResult !== null && pendingQuestionIds.length > 0)}
                 onClick={() => setAction('approve')}
                 className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border text-xs font-medium transition-all ${
                   action === 'approve'
@@ -204,7 +214,7 @@ export function BulkQuestionReviewModal({
               {/* Reject */}
               <button
                 type="button"
-                disabled={!canReview}
+                disabled={!canReview || loading || (lastResult !== null && pendingQuestionIds.length > 0)}
                 onClick={() => setAction('reject')}
                 className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border text-xs font-medium transition-all ${
                   action === 'reject'
@@ -219,7 +229,7 @@ export function BulkQuestionReviewModal({
               {/* Resubmit */}
               <button
                 type="button"
-                disabled={!canReview}
+                disabled={!canReview || loading || (lastResult !== null && pendingQuestionIds.length > 0)}
                 onClick={() => setAction('resubmit')}
                 className={`flex flex-col items-center gap-1.5 p-3 rounded-xl border text-xs font-medium transition-all ${
                   action === 'resubmit'
@@ -273,6 +283,7 @@ export function BulkQuestionReviewModal({
               rows={3}
               maxLength={2000}
               value={comments}
+              disabled={loading}
               onChange={(e) => setComments(e.target.value)}
               placeholder={
                 action === 'reject'
@@ -334,6 +345,7 @@ export function BulkQuestionReviewModal({
           <button
             type="button"
             onClick={onClose}
+            disabled={loading}
             className="px-4 py-2 text-xs font-semibold text-slate-300 hover:text-white rounded-xl hover:bg-surface-border/50 transition-colors"
           >
             Cancel
@@ -364,7 +376,9 @@ export function BulkQuestionReviewModal({
                 {action === 'submit' && <Send className="w-4 h-4" />}
                 {action === 'resubmit' && <RotateCcw className="w-4 h-4" />}
                 <span>
-                  Confirm {action.charAt(0).toUpperCase() + action.slice(1)} ({count})
+                  {lastResult && pendingQuestionIds.length > 0
+                    ? `Retry Failed Items (${count})`
+                    : `Confirm ${action.charAt(0).toUpperCase() + action.slice(1)} (${count})`}
                 </span>
               </>
             )}

@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, timezone, timedelta
 import pytest
+from sqlalchemy import event
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -300,16 +301,33 @@ def test_bulk_submit_and_approve_super_admin(app_client: TestClient, db_session:
     assert q2.status == "pending_review"
 
     # 2. Bulk Approve
-    res_approve = app_client.post(
-        "/api/v1/questions/bulk-workflow",
-        json={"question_ids": q_ids, "action": "approve", "comments": "Approved for quiz"},
-        headers=headers,
-    )
+    commits = []
+
+    def count_commit(session):
+        if session.get_bind() is test_engine:
+            commits.append(session)
+
+    event.listen(Session, "before_commit", count_commit)
+    try:
+        res_approve = app_client.post(
+            "/api/v1/questions/bulk-workflow",
+            json={"question_ids": q_ids, "action": "approve", "comments": "Approved for quiz"},
+            headers=headers,
+        )
+    finally:
+        event.remove(Session, "before_commit", count_commit)
+
     assert res_approve.status_code == 200, res_approve.text
     data_approve = res_approve.json()
     assert data_approve["successful_count"] == 2
     assert data_approve["failed_count"] == 0
     assert data_approve["action"] == "approve"
+    # Authentication updates the active session once; the bulk review itself commits once.
+    assert len(commits) == 2
+    assert db_session.query(AuditLog).filter(
+        AuditLog.action == "question.approve",
+        AuditLog.entity_id.in_(q_ids),
+    ).count() == 2
 
     # Verify questions are approved
     db_session.refresh(q1)

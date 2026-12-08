@@ -799,9 +799,11 @@ export default function UserAdminQuestionBankPage() {
           onClose={() => setBulkModalAction(null)}
           onSuccess={(res) => {
             fetchData(false);
-            if (res.failed_count === 0) {
-              setSelectedQuestionIds(new Set());
-            }
+            setSelectedQuestionIds((current) => {
+              const remaining = new Set(current);
+              res.successful_ids.forEach((id) => remaining.delete(id));
+              return remaining;
+            });
           }}
           token={token || ''}
           canApprove={canApprove}
