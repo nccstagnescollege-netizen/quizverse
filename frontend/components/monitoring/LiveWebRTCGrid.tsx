@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { resolveIceServers } from '@/lib/webrtcIce';
 import { withJitter } from '@/hooks/useVisibilityPolling';
 import {
@@ -1417,8 +1418,10 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
       {/* ------------------------------------------------------------- */}
       {/* Individual Student Camera Enlargement Modal (Section 6) */}
       {/* ------------------------------------------------------------- */}
-      {enlargedStudent && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      {enlargedStudent &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-card border border-border rounded-xl shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]">
             {/* Header */}
             <div className="shrink-0 flex items-center justify-between p-4 border-b border-border bg-muted/40">
@@ -1713,14 +1716,17 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
               </div>
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
 
       {/* ------------------------------------------------------------- */}
       {/* Two-Way Communication Modal (Section 11) */}
       {/* ------------------------------------------------------------- */}
-      {commTargetStudent && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      {commTargetStudent &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-card border border-border rounded-xl shadow-xl w-full max-w-md overflow-hidden">
             <div className="flex items-center justify-between p-4 border-b border-border bg-muted/40">
               <div className="flex items-center space-x-2">
@@ -1796,8 +1802,9 @@ export function LiveWebRTCGrid({ token, quizId }: LiveWebRTCGridProps) {
               </div>
             </form>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }
