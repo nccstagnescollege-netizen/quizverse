@@ -273,9 +273,9 @@ def publish_quiz(
 
     log_audit_event(
         db=db,
-        admin=admin,
+        admin_id=admin.id,
         action="quiz.publish",
-        entity="quiz",
+        entity_type="quiz",
         entity_id=quiz.id,
         details={
             "version": new_version_num,

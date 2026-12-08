@@ -13,6 +13,7 @@ from backend.app.models.auth_rbac import Admin, Role, Permission, AdminRole, Rol
 from backend.app.models.academic import Institution, Programme, AcademicSession, Semester, Subject, Unit, Chapter, Topic
 from backend.app.models.question_bank import Question, QuestionOption
 from backend.app.models.quiz import Quiz, QuizSection, QuizQuestion, QuizConfiguration, QuizPublishedVersion, QuizPublishingHistory
+from backend.app.models.security_audit import AuditLog
 from backend.app.services.auth_service import hash_password, create_access_token
 from backend.app.main import create_application
 
@@ -365,6 +366,12 @@ def test_04_publish_valid_quiz_and_immutable_version_snapshot():
     assert hist is not None
     assert hist.action == "publish"
     assert hist.to_status == "published"
+    audit = db.query(AuditLog).filter(
+        AuditLog.action == "quiz.publish",
+        AuditLog.entity_id == quiz_id,
+    ).one()
+    assert audit.admin_id == ver.published_by
+    assert audit.entity_type == "quiz"
     db.close()
 
 
