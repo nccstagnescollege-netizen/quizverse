@@ -499,6 +499,26 @@ def test_08_management_dashboard_list_and_rbac_isolation():
     assert len(second_page["items"]) == 1
     assert first_page["items"][0]["id"] != second_page["items"][0]["id"]
 
+    programme_quiz_id = uuid.uuid4()
+    with TestingSessionLocal() as db:
+        programme = db.query(Programme).filter(Programme.code == "CS_P10").first()
+        assert programme is not None
+        db.add(Quiz(
+            id=programme_quiz_id,
+            title="Programme Listing Regression",
+            slug=f"programme-listing-regression-{programme_quiz_id.hex}",
+            programme_id=programme.id,
+        ))
+        db.commit()
+
+    programme_response = client.get(
+        "/api/v1/quizzes/manage?search=Programme%20Listing%20Regression&page=1&limit=1",
+        headers=super_headers,
+    )
+    assert programme_response.status_code == 200
+    programme_item = programme_response.json()["items"][0]
+    assert programme_item["programme_name"] == "B.Tech Computer Science"
+
 
 def test_09_user_admin_cannot_publish_others_quiz():
     """Verify User Admin B cannot publish or configure User Admin A's quiz."""

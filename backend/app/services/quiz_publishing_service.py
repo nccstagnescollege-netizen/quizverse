@@ -519,7 +519,7 @@ def get_quizzes_management_list(
         config = db.query(QuizConfiguration).filter(QuizConfiguration.quiz_id == q.id).first()
         q_count = db.query(func.count(QuizQuestion.id)).filter(QuizQuestion.quiz_id == q.id).scalar() or 0
         subject_name = q.subject.subject_name if q.subject else None
-        programme_name = q.programme.programme_name if q.programme else None
+        programme_name = q.programme.name if q.programme else None
         creator_name = q.creator.full_name if q.creator else "Administrator"
 
         items.append(
