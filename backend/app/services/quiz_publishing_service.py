@@ -476,7 +476,9 @@ def get_quizzes_management_list(
     status_filter: Optional[str] = None,
     creation_mode_filter: Optional[str] = None,
     search: Optional[str] = None,
-) -> List[QuizManagementItem]:
+    page: Optional[int] = None,
+    limit: Optional[int] = None,
+):
     """Retrieve quizzes list with strict RBAC enforcement."""
     query = db.query(Quiz)
 
@@ -503,7 +505,14 @@ def get_quizzes_management_list(
         term = f"%{search.strip()}%"
         query = query.filter(or_(Quiz.title.ilike(term), Quiz.slug.ilike(term)))
 
-    quizzes = query.order_by(Quiz.updated_at.desc()).all()
+    if page is not None or limit is not None:
+        page = page or 1
+        limit = limit or 20
+        total = query.count()
+        quizzes = query.order_by(Quiz.updated_at.desc(), Quiz.id.desc()).offset((page - 1) * limit).limit(limit).all()
+    else:
+        quizzes = query.order_by(Quiz.updated_at.desc(), Quiz.id.desc()).all()
+        total = len(quizzes)
 
     items: List[QuizManagementItem] = []
     for q in quizzes:
@@ -539,7 +548,16 @@ def get_quizzes_management_list(
             )
         )
 
-    return items
+    if page is None and limit is None:
+        return items
+
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "limit": limit,
+        "pages": (total + limit - 1) // limit if limit else 1,
+    }
 
 
 def get_final_review(

@@ -135,8 +135,17 @@ export interface QuestionFilterParams {
   question_type?: string;
   search?: string;
   tag?: string;
-  skip?: number;
+  page?: number;
   limit?: number;
+  skip?: number;
+}
+
+export interface QuestionPageResult {
+  items: QuestionListItem[];
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
 }
 
 export interface QuestionCreatePayload {
@@ -253,20 +262,43 @@ async function fetchWithAuth<T>(
 
 export const questionBankService = {
   // Query questions
-  getQuestions: async (params: QuestionFilterParams = {}, token?: string | null): Promise<QuestionListItem[]> => {
+  getQuestionsPage: async (params: QuestionFilterParams = {}, token?: string | null): Promise<QuestionPageResult> => {
     const searchParams = new URLSearchParams();
+    const limit = params.limit ?? 20;
+    const page = params.page ?? (params.skip !== undefined ? Math.floor(params.skip / limit) + 1 : 1);
     Object.entries(params).forEach(([key, val]) => {
+      if (key === 'skip') return;
       if (val !== undefined && val !== null && val !== '') {
         searchParams.append(key, String(val));
       }
     });
+    searchParams.set('page', String(page));
+    searchParams.set('limit', String(limit));
     const qs = searchParams.toString();
     const res = await fetchWithAuth<any>(`/questions${qs ? `?${qs}` : ''}`, token);
-    if (Array.isArray(res)) return res;
-    if (Array.isArray(res?.data?.items)) return res.data.items;
-    if (Array.isArray(res?.data)) return res.data;
-    if (Array.isArray(res?.items)) return res.items;
-    return [];
+    const payload = res?.data ?? res;
+    const items = Array.isArray(payload?.items)
+      ? payload.items
+      : Array.isArray(payload)
+        ? payload
+        : Array.isArray(res)
+          ? res
+          : [];
+    const total = Number(payload?.total ?? items.length);
+    const currentPage = Number(payload?.page ?? page);
+    const currentLimit = Number(payload?.limit ?? limit);
+    return {
+      items,
+      total,
+      page: currentPage,
+      limit: currentLimit,
+      pages: Number(payload?.pages ?? Math.ceil(total / currentLimit)),
+    };
+  },
+
+  getQuestions: async (params: QuestionFilterParams = {}, token?: string | null): Promise<QuestionListItem[]> => {
+    const result = await questionBankService.getQuestionsPage(params, token);
+    return result.items;
   },
 
   // Stats

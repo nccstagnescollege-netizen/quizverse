@@ -33,6 +33,7 @@ import { ResponsiveTable, TableColumn } from '@/components/ui/ResponsiveTable';
 import { LoadingSkeleton } from '@/components/ui/LoadingSkeleton';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { ConfirmationDialog } from '@/components/ui/ConfirmationDialog';
+import { PaginationControls } from '@/components/ui/PaginationControls';
 
 import {
   QuestionListItem,
@@ -63,6 +64,9 @@ export default function UserAdminQuestionBankPage() {
 
   // Data States
   const [questions, setQuestions] = useState<QuestionListItem[]>([]);
+  const [totalQuestions, setTotalQuestions] = useState(0);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const [stats, setStats] = useState<QuestionStats | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -139,13 +143,16 @@ export default function UserAdminQuestionBankPage() {
         if (debouncedFilters.status !== 'all') filterParams.status = debouncedFilters.status;
         if (debouncedFilters.difficulty !== 'all') filterParams.difficulty = debouncedFilters.difficulty;
         if (debouncedFilters.type !== 'all') filterParams.question_type = debouncedFilters.type;
+        filterParams.page = page;
+        filterParams.limit = limit;
 
-        const [qList, sData] = await Promise.all([
-          questionBankService.getQuestions(filterParams, token),
+        const [questionPage, sData] = await Promise.all([
+          questionBankService.getQuestionsPage(filterParams, token),
           questionBankService.getStats(token),
         ]);
 
-        setQuestions(Array.isArray(qList) ? qList : []);
+        setQuestions(questionPage.items);
+        setTotalQuestions(questionPage.total);
         setStats(sData);
       } catch (err: any) {
         setError(err.message || 'Failed to load question bank data.');
@@ -154,7 +161,7 @@ export default function UserAdminQuestionBankPage() {
         setIsSyncing(false);
       }
     },
-    [token, debouncedFilters.search, debouncedFilters.status, debouncedFilters.difficulty, debouncedFilters.type]
+    [token, debouncedFilters.search, debouncedFilters.status, debouncedFilters.difficulty, debouncedFilters.type, page, limit]
   );
 
   useEffect(() => {
@@ -166,6 +173,11 @@ export default function UserAdminQuestionBankPage() {
       fetchData(questions.length === 0);
     }
   }, [authLoading, isAuthenticated, token, fetchData, router]);
+
+  useEffect(() => {
+    const lastPage = Math.max(1, Math.ceil(totalQuestions / limit));
+    if (page > lastPage) setPage(lastPage);
+  }, [page, limit, totalQuestions]);
 
   // Optimistic & Non-blocking Handlers
   async function handleDuplicate(q: QuestionListItem) {
@@ -226,10 +238,12 @@ export default function UserAdminQuestionBankPage() {
 
     try {
       await questionBankService.deleteQuestion(targetId, token);
+      setTotalQuestions((current) => Math.max(0, current - 1));
       setToastMessage({ type: 'success', text: 'Question permanently deleted.' });
       questionBankService.getStats(token).then(setStats).catch(() => {});
     } catch (err: any) {
       if (err.status === 404 || err.message?.includes('not found') || err.message?.includes('404')) {
+        setTotalQuestions((current) => Math.max(0, current - 1));
         setToastMessage({ type: 'success', text: 'Question was already removed.' });
         questionBankService.getStats(token).then(setStats).catch(() => {});
       } else {
@@ -533,7 +547,10 @@ export default function UserAdminQuestionBankPage() {
             <input
               type="text"
               value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search by title, prompt text, or tag (async live search)..."
               className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-900 border border-surface-border text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary-500"
             />
@@ -542,7 +559,10 @@ export default function UserAdminQuestionBankPage() {
           <div className="flex items-center gap-2 flex-wrap">
             <select
               value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
+              onChange={(e) => {
+                setSelectedStatus(e.target.value);
+                setPage(1);
+              }}
               className="px-3 py-2 rounded-xl bg-slate-900 border border-surface-border text-xs text-slate-300 focus:outline-none focus:border-primary-500"
             >
               <option value="all">All Statuses</option>
@@ -554,7 +574,10 @@ export default function UserAdminQuestionBankPage() {
 
             <select
               value={selectedDifficulty}
-              onChange={(e) => setSelectedDifficulty(e.target.value)}
+              onChange={(e) => {
+                setSelectedDifficulty(e.target.value);
+                setPage(1);
+              }}
               className="px-3 py-2 rounded-xl bg-slate-900 border border-surface-border text-xs text-slate-300 focus:outline-none focus:border-primary-500"
             >
               <option value="all">All Difficulties</option>
@@ -565,7 +588,10 @@ export default function UserAdminQuestionBankPage() {
 
             <select
               value={selectedType}
-              onChange={(e) => setSelectedType(e.target.value)}
+              onChange={(e) => {
+                setSelectedType(e.target.value);
+                setPage(1);
+              }}
               className="px-3 py-2 rounded-xl bg-slate-900 border border-surface-border text-xs text-slate-300 focus:outline-none focus:border-primary-500"
             >
               <option value="all">All Types</option>
@@ -669,6 +695,19 @@ export default function UserAdminQuestionBankPage() {
             />
           ))}
         </div>
+      )}
+
+      {totalQuestions > 0 && (
+        <PaginationControls
+          page={page}
+          limit={limit}
+          total={totalQuestions}
+          onPageChange={setPage}
+          onLimitChange={(newLimit) => {
+            setLimit(newLimit);
+            setPage(1);
+          }}
+        />
       )}
 
       {/* Floating Bulk Action Bar */}

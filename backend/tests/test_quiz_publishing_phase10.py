@@ -484,6 +484,21 @@ def test_08_management_dashboard_list_and_rbac_isolation():
     assert q_a["quiz_id"] in ids_super
     assert q_b["quiz_id"] in ids_super
 
+    first_page = client.get(
+        "/api/v1/quizzes/manage?page=1&limit=1",
+        headers=super_headers,
+    ).json()
+    second_page = client.get(
+        "/api/v1/quizzes/manage?page=2&limit=1",
+        headers=super_headers,
+    ).json()
+    assert first_page["total"] >= 2
+    assert len(first_page["items"]) == 1
+    assert first_page["page"] == 1
+    assert first_page["limit"] == 1
+    assert len(second_page["items"]) == 1
+    assert first_page["items"][0]["id"] != second_page["items"][0]["id"]
+
 
 def test_09_user_admin_cannot_publish_others_quiz():
     """Verify User Admin B cannot publish or configure User Admin A's quiz."""

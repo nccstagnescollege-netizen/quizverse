@@ -5,7 +5,7 @@ from typing import Dict, List, Optional, Any, Tuple
 from decimal import Decimal, ROUND_HALF_UP
 from datetime import datetime, timezone
 from sqlalchemy import select, func, and_, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy.orm.attributes import flag_modified
 from fastapi import HTTPException, status
 
@@ -239,23 +239,31 @@ def preflight_availability_check(
     base_query = _build_eligible_questions_query(
         db, admin, req.academic_scope, req.question_types, req.reuse_policy
     )
-    eligible_questions: List[Question] = base_query.all()
-    available_total = len(eligible_questions)
-
     # 3. Availability by difficulty
     diff_available = {"easy": 0, "medium": 0, "hard": 0}
     type_available: Dict[str, int] = {t: 0 for t in req.question_types}
     unit_available: Dict[str, int] = {}
 
-    for q in eligible_questions:
-        d = q.difficulty.lower()
+    availability_rows = (
+        base_query.with_entities(
+            Question.difficulty,
+            Question.question_type,
+            Question.unit_id,
+            func.count(Question.id),
+        )
+        .group_by(Question.difficulty, Question.question_type, Question.unit_id)
+        .all()
+    )
+    available_total = sum(count for _, _, _, count in availability_rows)
+
+    for difficulty, question_type, unit_id, count in availability_rows:
+        d = difficulty.lower()
         if d in diff_available:
-            diff_available[d] += 1
-        t = q.question_type
-        if t in type_available:
-            type_available[t] += 1
-        u_key = str(q.unit_id) if q.unit_id else "unknown_unit"
-        unit_available[u_key] = unit_available.get(u_key, 0) + 1
+            diff_available[d] += count
+        if question_type in type_available:
+            type_available[question_type] += count
+        u_key = str(unit_id) if unit_id else "unknown_unit"
+        unit_available[u_key] = unit_available.get(u_key, 0) + count
 
     # 4. Shortfall detection
     shortfalls = []
@@ -355,6 +363,38 @@ def _safe_uuid(value: Any) -> Optional[uuid.UUID]:
         return None
 
 
+def _sample_eligible_question_ids(
+    query,
+    quotas: Dict[str, int],
+    rng: random.Random,
+) -> Dict[str, List[uuid.UUID]]:
+    """Reservoir-sample only requested question IDs instead of loading the entire bank."""
+    sampled_ids = {difficulty: [] for difficulty in ("easy", "medium", "hard")}
+    seen = {difficulty: 0 for difficulty in sampled_ids}
+
+    candidates = (
+        query.with_entities(Question.id, Question.difficulty)
+        .order_by(Question.id)
+        .yield_per(1000)
+    )
+    for question_id, difficulty in candidates:
+        key = difficulty.lower()
+        quota = quotas.get(key, 0)
+        if key not in sampled_ids or quota == 0:
+            continue
+
+        seen[key] += 1
+        reservoir = sampled_ids[key]
+        if len(reservoir) < quota:
+            reservoir.append(question_id)
+        else:
+            replacement_index = rng.randrange(seen[key])
+            if replacement_index < quota:
+                reservoir[replacement_index] = question_id
+
+    return sampled_ids
+
+
 def generate_question_paper(
     db: Session,
     admin: Admin,
@@ -399,26 +439,33 @@ def generate_question_paper(
     seed_str = req.seed or str(uuid.uuid4())
     rng = random.Random(seed_str)
 
-    # 4. Fetch all eligible questions
+    # 4. Sample eligible IDs without materializing every Question ORM object.
     base_query = _build_eligible_questions_query(
         db, admin, req.academic_scope, req.question_types, req.reuse_policy
     )
-    eligible_questions: List[Question] = base_query.all()
-
-    # 5. Bucket questions by difficulty
-    bucket_easy = [q for q in eligible_questions if q.difficulty.lower() == "easy"]
-    bucket_medium = [q for q in eligible_questions if q.difficulty.lower() == "medium"]
-    bucket_hard = [q for q in eligible_questions if q.difficulty.lower() == "hard"]
-
-    # 6. Sample according to Largest Remainder quotas
     quotas = preflight.difficulty_quotas
-    selected_easy = rng.sample(bucket_easy, quotas["easy"])
-    selected_medium = rng.sample(bucket_medium, quotas["medium"])
-    selected_hard = rng.sample(bucket_hard, quotas["hard"])
+    sampled_ids = _sample_eligible_question_ids(base_query, quotas, rng)
+    selected_ids = sampled_ids["easy"] + sampled_ids["medium"] + sampled_ids["hard"]
+    question_rows = (
+        db.query(Question)
+        .options(
+            selectinload(Question.options),
+            joinedload(Question.subject),
+            joinedload(Question.unit),
+            joinedload(Question.chapter),
+            joinedload(Question.topic),
+        )
+        .filter(Question.id.in_(selected_ids))
+        .all()
+    ) if selected_ids else []
+    questions_by_id = {question.id: question for question in question_rows}
+    selected_easy = [questions_by_id[qid] for qid in sampled_ids["easy"]]
+    selected_medium = [questions_by_id[qid] for qid in sampled_ids["medium"]]
+    selected_hard = [questions_by_id[qid] for qid in sampled_ids["hard"]]
 
+    # 5. Shuffle the selected questions deterministically if requested.
     selected_pool = selected_easy + selected_medium + selected_hard
 
-    # Shuffle selected questions deterministically if requested
     if req.exam_settings.shuffle_questions:
         rng.shuffle(selected_pool)
 

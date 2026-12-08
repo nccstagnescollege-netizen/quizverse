@@ -362,7 +362,7 @@ class QuestionBankService:
             )
 
         total = query.count()
-        questions = query.order_by(Question.created_at.desc()).offset(skip).limit(limit).all()
+        questions = query.order_by(Question.created_at.desc(), Question.id.desc()).offset(skip).limit(limit).all()
         return questions, total
 
     @classmethod

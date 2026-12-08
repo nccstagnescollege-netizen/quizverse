@@ -9,6 +9,7 @@ from sqlalchemy import (
     DateTime,
     Uuid,
     ForeignKey,
+    Index,
     UniqueConstraint,
     CheckConstraint,
     func,
@@ -58,6 +59,13 @@ class Question(Base):
     __table_args__ = (
         CheckConstraint("default_marks >= 0", name="chk_question_default_marks_positive"),
         CheckConstraint("default_negative_marks >= 0", name="chk_question_negative_marks_positive"),
+        Index(
+            "ix_questions_subject_status_difficulty_type",
+            "subject_id",
+            "status",
+            "difficulty",
+            "question_type",
+        ),
     )
 
     # Relationships

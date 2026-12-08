@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Download, SlidersHorizontal, RefreshCw, CheckCircle2, AlertTriangle, X } from 'lucide-react';
 import { questionImportExportService, ImportJobSummary, ImportRow } from '../../services/questionImportExportService';
 
@@ -28,10 +28,47 @@ export default function ImportPreviewPanel({
   const [confirming, setConfirming] = useState(false);
   const [selectedErrorRow, setSelectedErrorRow] = useState<ImportRow | null>(null);
   const [downloadingErrors, setDownloadingErrors] = useState(false);
+  const onErrorRef = useRef(onError);
 
   useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
+
+  useEffect(() => {
+    if (['uploaded', 'validating', 'importing'].includes(job.status)) {
+      setLoadingRows(true);
+      return;
+    }
     fetchPreviewRows();
-  }, [statusFilter]);
+  }, [statusFilter, job.status]);
+
+  useEffect(() => {
+    if (!['uploaded', 'validating', 'importing'].includes(job.status)) return;
+
+    let active = true;
+    let timeout: ReturnType<typeof setTimeout>;
+    const pollStatus = async () => {
+      try {
+        const latest = await questionImportExportService.getImportStatus(job.id, token);
+        if (!active) return;
+        setJob(latest);
+        if (['uploaded', 'validating', 'importing'].includes(latest.status)) {
+          timeout = setTimeout(pollStatus, 1500);
+        }
+      } catch (err: any) {
+        if (active) {
+          setLoadingRows(false);
+          onErrorRef.current(err.message || 'Failed to check import job status.');
+        }
+      }
+    };
+
+    pollStatus();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+    };
+  }, [job.id, job.status, token]);
 
   const fetchPreviewRows = async () => {
     setLoadingRows(true);
@@ -54,8 +91,21 @@ export default function ImportPreviewPanel({
     }
     setConfirming(true);
     try {
-      const updatedJob = await questionImportExportService.confirmImport(job.id, policy, duplicateStrategy, token);
-      onImportCompleted(updatedJob);
+      let updatedJob = await questionImportExportService.confirmImport(job.id, policy, duplicateStrategy, token);
+      setJob(updatedJob);
+      const deadline = Date.now() + 10 * 60 * 1000;
+      while (updatedJob.status === 'importing' && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        updatedJob = await questionImportExportService.getImportStatus(job.id, token);
+        setJob(updatedJob);
+      }
+      if (updatedJob.status === 'completed' || updatedJob.status === 'completed_with_errors') {
+        onImportCompleted(updatedJob);
+      } else if (updatedJob.status === 'failed') {
+        onError(updatedJob.error_summary || 'The import failed. Review the job history for details.');
+      } else {
+        onError('The import is still running. Check the import history for its latest status.');
+      }
     } catch (err: any) {
       onError(err.message || 'Failed to execute import.');
     } finally {
@@ -103,6 +153,25 @@ export default function ImportPreviewPanel({
 
   return (
     <div className="space-y-6">
+      {['uploaded', 'validating', 'importing'].includes(job.status) && (
+        <div className="flex items-center gap-3 rounded-xl border border-blue-500/30 bg-blue-950/30 p-4 text-sm text-blue-200">
+          <RefreshCw className="h-4 w-4 animate-spin shrink-0" />
+          <span>
+            {job.status === 'importing'
+              ? 'Saving validated questions to the database...'
+              : 'Validating the uploaded questions in the background...'}
+            {job.status === 'validating' && job.total_rows > 0 && (
+              <> {Math.min(job.valid_rows + job.invalid_rows + job.warning_rows + job.duplicate_rows, job.total_rows)} of {job.total_rows} rows processed.</>
+            )}
+          </span>
+        </div>
+      )}
+      {job.status === 'failed' && job.error_summary && (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-950/30 p-4 text-sm text-rose-200">
+          {job.error_summary}
+        </div>
+      )}
+
       {/* Metric Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 md:gap-4">
         <div className="bg-slate-900/80 border border-slate-800 rounded-xl p-4">
@@ -396,7 +465,7 @@ export default function ImportPreviewPanel({
           <button
             type="button"
             onClick={onCancel}
-            disabled={confirming}
+            disabled={confirming || ['uploaded', 'validating', 'importing'].includes(job.status)}
             className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-800 text-sm transition"
           >
             Cancel & Upload Another File
@@ -405,7 +474,11 @@ export default function ImportPreviewPanel({
           <button
             type="button"
             onClick={handleConfirm}
-            disabled={confirming || (policy === 'all_or_nothing' && job.invalid_rows > 0)}
+            disabled={
+              confirming ||
+              !['awaiting_confirmation', 'validation_completed'].includes(job.status) ||
+              (policy === 'all_or_nothing' && job.invalid_rows > 0)
+            }
             className="w-full sm:w-auto px-8 py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-semibold rounded-xl text-sm transition shadow-lg shadow-emerald-950/40 flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {confirming ? (

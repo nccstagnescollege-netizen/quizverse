@@ -285,6 +285,17 @@ def test_01_super_admin_create_single_choice_question(question_bank_app_fixture)
     assert "id" in data["data"]
     question_bank_app_fixture["q1_id"] = data["data"]["id"]
 
+    page_res = client.get(
+        "/api/v1/questions?page=1&limit=1",
+        headers=auth_header(token),
+    )
+    assert page_res.status_code == 200
+    page_data = page_res.json()["data"]
+    assert page_data["total"] >= 1
+    assert len(page_data["items"]) == 1
+    assert page_data["page"] == 1
+    assert page_data["limit"] == 1
+
 
 def test_02_single_choice_must_have_exactly_one_correct_option(question_bank_app_fixture):
     client = question_bank_app_fixture["client"]

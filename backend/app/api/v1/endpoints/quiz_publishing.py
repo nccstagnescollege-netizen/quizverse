@@ -31,18 +31,26 @@ from backend.app.services.admin_cache_service import redis_cached_route, redis_i
 router = APIRouter()
 
 
-@router.get("/manage", response_model=List[QuizManagementItem])
+@router.get("/manage")
 @redis_cached_route("quizzes", ttl_seconds=180, scope="auto")
 def list_quizzes_for_management(
     status: Optional[str] = Query(None, description="Filter by quiz status"),
     creation_mode: Optional[str] = Query(None, description="Filter by creation mode: manual, generator, import"),
     search: Optional[str] = Query(None, description="Search by title or slug"),
+    page: Optional[int] = Query(None, ge=1),
+    limit: Optional[int] = Query(None, ge=1, le=100),
     db: Session = Depends(get_db),
     admin: Admin = Depends(get_current_admin),
 ):
     """List quizzes accessible to the administrator with publishing status and metrics."""
     return pub_service.get_quizzes_management_list(
-        db, admin, status_filter=status, creation_mode_filter=creation_mode, search=search
+        db,
+        admin,
+        status_filter=status,
+        creation_mode_filter=creation_mode,
+        search=search,
+        page=page,
+        limit=limit,
     )
 
 

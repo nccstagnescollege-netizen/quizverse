@@ -197,6 +197,12 @@ export interface QuizManagementListResponse {
   items: QuizManagementItem[];
 }
 
+export interface QuizManagementPageResult extends QuizManagementListResponse {
+  page: number;
+  limit: number;
+  pages: number;
+}
+
 export interface QuizPublishingHistoryItem {
   id: string;
   quiz_id: string;
@@ -236,17 +242,49 @@ async function mutateQuizConfig<T = any>(
 }
 
 export const quizPublishingService = {
+  async getQuizzesForManagementPage(
+    token: string,
+    params: { status?: string; creation_mode?: string; search?: string; page: number; limit: number }
+  ): Promise<QuizManagementPageResult> {
+    const url = new URL(`${API_BASE_URL}/quizzes/manage`);
+    if (params.status && params.status !== 'all') url.searchParams.set('status', params.status);
+    if (params.creation_mode && params.creation_mode !== 'all') url.searchParams.set('creation_mode', params.creation_mode);
+    if (params.search) url.searchParams.set('search', params.search);
+    url.searchParams.set('page', String(params.page));
+    url.searchParams.set('limit', String(params.limit));
+
+    const data = await cachedAdminFetchJson<any>(url.toString(), {
+      headers: { Authorization: `Bearer ${token}` },
+      ttlMs: 120_000,
+      errorMessage: 'Failed to load quizzes for management',
+    });
+    const items = Array.isArray(data) ? data : (data.items || []);
+    const total = Number(data.total ?? items.length);
+    return {
+      items,
+      total,
+      page: Number(data.page ?? params.page),
+      limit: Number(data.limit ?? params.limit),
+      pages: Number(data.pages ?? Math.ceil(total / params.limit)),
+    };
+  },
+
   async getQuizzesForManagement(
     token: string,
     params?: { status?: string; creation_mode?: string; search?: string; limit?: number; offset?: number }
   ): Promise<QuizManagementItem[]> {
-    const url = new URL(`${API_BASE_URL}/quizzes/manage`);
-    if (params?.status && params.status !== 'all') url.searchParams.set('status', params.status);
-    if (params?.creation_mode && params.creation_mode !== 'all') url.searchParams.set('creation_mode', params.creation_mode);
-    if (params?.search) url.searchParams.set('search', params.search);
-    if (params?.limit) url.searchParams.set('limit', String(params.limit));
-    if (params?.offset) url.searchParams.set('offset', String(params.offset));
+    if (params) {
+      const limit = params.limit ?? 100;
+      const page = params.offset !== undefined ? Math.floor(params.offset / limit) + 1 : 1;
+      const result = await quizPublishingService.getQuizzesForManagementPage(token, {
+        ...params,
+        page,
+        limit,
+      });
+      return result.items;
+    }
 
+    const url = new URL(`${API_BASE_URL}/quizzes/manage`);
     const data = await cachedAdminFetchJson<any>(url.toString(), {
       headers: { Authorization: `Bearer ${token}` },
       ttlMs: 120_000,

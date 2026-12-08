@@ -3,7 +3,7 @@ import re
 import csv
 import uuid
 import hashlib
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Optional, Tuple, Iterator
 from datetime import datetime, timezone
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -43,6 +43,7 @@ from backend.app.services.rbac_service import has_permission, get_admin_effectiv
 # Configuration constants
 MAX_IMPORT_FILE_SIZE_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_IMPORT_ROWS = 1000
+IMPORT_BATCH_SIZE = 100
 TEMPLATE_VERSION = "v1.0"
 
 TEMPLATE_COLUMNS = [
@@ -557,6 +558,37 @@ def validate_question_row(
     }
 
 
+def _iter_import_rows(file_format: str, file_bytes: bytes) -> Iterator[Dict[str, Any]]:
+    if file_format == "csv":
+        text_stream = io.StringIO(file_bytes.decode("utf-8-sig", errors="replace"))
+        yield from csv.DictReader(text_stream)
+        return
+
+    if file_format in ("xlsx", "excel"):
+        workbook = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
+        try:
+            worksheet = workbook["Question Import"] if "Question Import" in workbook.sheetnames else workbook.active
+            row_iterator = worksheet.iter_rows(values_only=True)
+            headers = next(row_iterator, None)
+            if not headers:
+                raise ValueError("Excel file contains no header row.")
+            header_keys = [
+                str(header).strip() if header is not None else f"col_{index}"
+                for index, header in enumerate(headers)
+            ]
+            for values in row_iterator:
+                if any(value is not None and str(value).strip() for value in values):
+                    yield {
+                        header_keys[index]: values[index]
+                        for index in range(min(len(header_keys), len(values)))
+                    }
+        finally:
+            workbook.close()
+        return
+
+    raise ValueError(f"Unsupported file format '{file_format}'.")
+
+
 def parse_and_validate_file(
     job_id: uuid.UUID,
     file_bytes: bytes,
@@ -577,33 +609,26 @@ def parse_and_validate_file(
     db.commit()
 
     file_format = job.file_format.lower()
-    raw_rows: List[Dict[str, Any]] = []
+    incoming_subject_codes = set()
+    incoming_external_ids = set()
+    row_count = 0
 
-    # 1. Parse file content safely
+    # Scan once for the lookup keys, enforcing the row cap before validation starts.
     try:
-        if file_format == "csv":
-            # Detect encoding and parse CSV
-            text_stream = io.StringIO(file_bytes.decode("utf-8-sig", errors="replace"))
-            reader = csv.DictReader(text_stream)
-            for row in reader:
-                raw_rows.append(row)
-        elif file_format in ("xlsx", "excel"):
-            wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
-            # Find Question Import sheet or use active
-            ws = wb["Question Import"] if "Question Import" in wb.sheetnames else wb.active
-            rows_iter = ws.iter_rows(values_only=True)
-            headers = next(rows_iter, None)
-            if not headers:
-                raise ValueError("Excel file contains no header row.")
-            header_keys = [str(h).strip() if h is not None else f"col_{i}" for i, h in enumerate(headers)]
-
-            for row_vals in rows_iter:
-                if any(v is not None and str(v).strip() for v in row_vals):
-                    row_dict = {header_keys[i]: row_vals[i] for i in range(min(len(header_keys), len(row_vals)))}
-                    raw_rows.append(row_dict)
-            wb.close()
-        else:
-            raise ValueError(f"Unsupported file format '{file_format}'.")
+        for raw_row in _iter_import_rows(file_format, file_bytes):
+            row_count += 1
+            if row_count > MAX_IMPORT_ROWS:
+                break
+            mapped_row = (
+                {column_mapping.get(key, key): value for key, value in raw_row.items()}
+                if column_mapping else raw_row
+            )
+            subject_code = str(mapped_row.get("subject_code") or "").strip().upper()
+            external_id = str(mapped_row.get("question_external_id") or "").strip()
+            if subject_code:
+                incoming_subject_codes.add(subject_code)
+            if external_id:
+                incoming_external_ids.add(external_id)
     except Exception as e:
         logger.error(f"Failed to parse file for job [{job_id}]: {e}")
         job.status = "failed"
@@ -611,23 +636,37 @@ def parse_and_validate_file(
         db.commit()
         return job
 
-    if len(raw_rows) > MAX_IMPORT_ROWS:
+    if row_count > MAX_IMPORT_ROWS:
         job.status = "failed"
-        job.error_summary = f"File contains {len(raw_rows)} rows, which exceeds maximum limit of {MAX_IMPORT_ROWS} rows."
+        job.error_summary = f"File contains more than {MAX_IMPORT_ROWS} rows, which exceeds the maximum allowed limit."
         db.commit()
         return job
 
-    if not raw_rows:
+    if row_count == 0:
         job.status = "failed"
         job.error_summary = "Uploaded file contains no data rows."
         db.commit()
         return job
 
     # 2. Build Academic and Duplicate Detection Caches for Fast Processing
-    subjects = db.query(Subject).all()
+    subjects = (
+        db.query(Subject)
+        .filter(func.upper(Subject.subject_code).in_(incoming_subject_codes))
+        .all()
+        if incoming_subject_codes else []
+    )
     subjects_by_code = {s.subject_code.upper(): s for s in subjects}
+    subject_ids = [s.id for s in subjects]
 
-    topics = db.query(Topic).options(joinedload(Topic.chapter)).all()
+    topics = (
+        db.query(Topic)
+        .join(Chapter, Topic.chapter_id == Chapter.id)
+        .join(Unit, Chapter.unit_id == Unit.id)
+        .filter(Unit.subject_id.in_(subject_ids))
+        .options(joinedload(Topic.chapter).joinedload(Chapter.unit))
+        .all()
+        if subject_ids else []
+    )
     topics_by_subject_and_key = {}
     for t in topics:
         subj_id = t.chapter.unit.subject_id if t.chapter and t.chapter.unit else None
@@ -648,11 +687,25 @@ def parse_and_validate_file(
         "admin_scoped_subjects": admin_scoped_subjects,
     }
 
-    # Query existing external IDs & question texts for duplicate detection
-    existing_q_records = db.query(Question.external_id, Question.question_text, Question.subject_id).all()
-    existing_external_ids = {r[0] for r in existing_q_records if r[0]}
+    # Fetch only matching external IDs globally and question text within relevant subjects.
+    existing_external_ids = (
+        {
+            record[0]
+            for record in db.query(Question.external_id)
+            .filter(Question.external_id.in_(incoming_external_ids))
+            .all()
+            if record[0]
+        }
+        if incoming_external_ids else set()
+    )
+    existing_q_records = (
+        db.query(Question.question_text, Question.subject_id)
+        .filter(Question.subject_id.in_(subject_ids))
+        .all()
+        if subject_ids else []
+    )
     existing_texts_by_subject: Dict[uuid.UUID, set] = {}
-    for ext_id, txt, s_id in existing_q_records:
+    for txt, s_id in existing_q_records:
         if s_id:
             if s_id not in existing_texts_by_subject:
                 existing_texts_by_subject[s_id] = set()
@@ -669,66 +722,85 @@ def parse_and_validate_file(
     subj_dist: Dict[str, int] = {}
 
     db_rows: List[QuestionImportRow] = []
+    job.total_rows = row_count
+    job.valid_rows = 0
+    job.invalid_rows = 0
+    job.warning_rows = 0
+    job.duplicate_rows = 0
+    db.commit()
 
-    for idx, raw_row in enumerate(raw_rows, start=2):  # row 2 is first data row
-        # Apply column mapping if provided
-        if column_mapping:
-            mapped_row = {column_mapping.get(k, k): v for k, v in raw_row.items()}
-        else:
-            mapped_row = raw_row
+    def persist_validation_batch() -> None:
+        if not db_rows:
+            return
+        db.bulk_save_objects(db_rows)
+        job.valid_rows = valid_count
+        job.invalid_rows = invalid_count
+        job.warning_rows = warning_count
+        job.duplicate_rows = duplicate_count
+        job.summary_metadata = {
+            "question_types": type_dist,
+            "difficulties": diff_dist,
+            "subjects": subj_dist,
+        }
+        db.commit()
+        db_rows.clear()
 
-        val_result = validate_question_row(
-            row_num=idx,
-            raw_row=mapped_row,
-            db=db,
-            admin=admin,
-            academic_cache=academic_cache,
-            existing_external_ids=existing_external_ids,
-            existing_texts_by_subject=existing_texts_by_subject,
-        )
+    try:
+        for idx, raw_row in enumerate(_iter_import_rows(file_format, file_bytes), start=2):
+            mapped_row = (
+                {column_mapping.get(key, key): value for key, value in raw_row.items()}
+                if column_mapping else raw_row
+            )
+            val_result = validate_question_row(
+                row_num=idx,
+                raw_row=mapped_row,
+                db=db,
+                admin=admin,
+                academic_cache=academic_cache,
+                existing_external_ids=existing_external_ids,
+                existing_texts_by_subject=existing_texts_by_subject,
+            )
 
-        st = val_result["validation_status"]
-        if st == "valid":
-            valid_count += 1
-        elif st == "invalid":
-            invalid_count += 1
-        elif st == "warning":
-            warning_count += 1
-        elif st == "duplicate":
-            duplicate_count += 1
+            st = val_result["validation_status"]
+            if st == "valid":
+                valid_count += 1
+            elif st == "invalid":
+                invalid_count += 1
+            elif st == "warning":
+                warning_count += 1
+            elif st == "duplicate":
+                duplicate_count += 1
 
-        # Track distributions
-        p_data = val_result["parsed_data"]
-        q_t = p_data.get("question_type") or "unknown"
-        type_dist[q_t] = type_dist.get(q_t, 0) + 1
+            p_data = val_result["parsed_data"]
+            q_t = p_data.get("question_type") or "unknown"
+            type_dist[q_t] = type_dist.get(q_t, 0) + 1
 
-        d_t = p_data.get("difficulty") or "medium"
-        diff_dist[d_t] = diff_dist.get(d_t, 0) + 1
+            d_t = p_data.get("difficulty") or "medium"
+            diff_dist[d_t] = diff_dist.get(d_t, 0) + 1
 
-        s_code = p_data.get("subject_code") or "Unknown"
-        subj_dist[s_code] = subj_dist.get(s_code, 0) + 1
+            s_code = p_data.get("subject_code") or "Unknown"
+            subj_dist[s_code] = subj_dist.get(s_code, 0) + 1
 
-        db_rows.append(QuestionImportRow(
-            id=uuid.uuid4(),
-            job_id=job.id,
-            row_number=idx,
-            raw_data=mapped_row,
-            parsed_data=p_data,
-            validation_status=st,
-            is_duplicate=val_result["is_duplicate"],
-            duplicate_question_id=val_result["duplicate_question_id"],
-            errors=val_result["errors"],
-            warnings=val_result["warnings"],
-        ))
+            db_rows.append(QuestionImportRow(
+                id=uuid.uuid4(),
+                job_id=job.id,
+                row_number=idx,
+                raw_data=mapped_row,
+                parsed_data=p_data,
+                validation_status=st,
+                is_duplicate=val_result["is_duplicate"],
+                duplicate_question_id=val_result["duplicate_question_id"],
+                errors=val_result["errors"],
+                warnings=val_result["warnings"],
+            ))
+            if len(db_rows) >= IMPORT_BATCH_SIZE:
+                persist_validation_batch()
 
-    # 4. Save rows and summary to database
-    db.bulk_save_objects(db_rows)
+        persist_validation_batch()
+    except Exception:
+        db.rollback()
+        raise
 
-    job.total_rows = len(raw_rows)
-    job.valid_rows = valid_count
-    job.invalid_rows = invalid_count
-    job.warning_rows = warning_count
-    job.duplicate_rows = duplicate_count
     job.summary_metadata = {
         "question_types": type_dist,
         "difficulties": diff_dist,
@@ -760,6 +832,7 @@ def execute_import_job(
     duplicate_strategy: str,
     admin: Admin,
     db: Session,
+    claimed: bool = False,
 ) -> QuestionImportJob:
     """
     Execute the confirmed import job within an atomic database transaction.
@@ -771,11 +844,13 @@ def execute_import_job(
     if not job:
         raise HTTPException(status_code=404, detail="Import job not found.")
 
-    if job.status not in ("awaiting_confirmation", "validation_completed"):
+    if claimed and job.status != "importing":
+        raise HTTPException(status_code=409, detail="Import job is no longer in the claimed state.")
+    if not claimed and job.status not in ("awaiting_confirmation", "validation_completed"):
         raise HTTPException(status_code=400, detail=f"Job cannot be confirmed in state '{job.status}'.")
 
     # Prevent duplicate confirmation
-    if job.imported_rows > 0 or job.status == "importing":
+    if job.imported_rows > 0 or (job.status == "importing" and not claimed):
         raise HTTPException(status_code=409, detail="Import job has already been processed or is currently executing.")
 
     # All-or-Nothing policy check
@@ -785,20 +860,64 @@ def execute_import_job(
             detail=f"All-or-Nothing policy selected but {job.invalid_rows} invalid rows exist. Please fix errors and re-upload.",
         )
 
-    job.status = "importing"
-    job.import_policy = policy
-    job.duplicate_strategy = duplicate_strategy
-    db.commit()
+    if not claimed:
+        job.status = "importing"
+        job.import_policy = policy
+        job.duplicate_strategy = duplicate_strategy
+        db.commit()
 
     # Query all rows
     rows = db.query(QuestionImportRow).filter(QuestionImportRow.job_id == job_id).order_by(QuestionImportRow.row_number).all()
 
     imported_count = 0
     skipped_count = 0
+    new_questions = []
+    new_options = []
+    new_tags = []
+    new_tag_relations = []
+    new_versions = []
+
+    def flush_import_batch() -> None:
+        pending = new_questions + new_options + new_tags + new_tag_relations + new_versions
+        if pending:
+            db.add_all(pending)
+            db.flush()
+        new_questions.clear()
+        new_options.clear()
+        new_tags.clear()
+        new_tag_relations.clear()
+        new_versions.clear()
 
     try:
+        external_ids = {
+            str(row.parsed_data.get("external_id") or "").strip()
+            for row in rows
+            if row.is_duplicate and row.parsed_data and row.parsed_data.get("external_id")
+        }
+        existing_questions_by_external_id = {
+            question.external_id: question
+            for question in db.query(Question)
+            .filter(Question.external_id.in_(external_ids))
+            .all()
+            if question.external_id
+        } if external_ids and duplicate_strategy == "update_existing" else {}
+
+        tag_names = {
+            tag.strip()
+            for row in rows
+            if row.parsed_data
+            for tag in row.parsed_data.get("tags", [])
+            if tag and tag.strip()
+        }
+        tags_by_name = {
+            tag.tag_name: tag
+            for tag in db.query(QuestionTag).filter(QuestionTag.tag_name.in_(tag_names)).all()
+        } if tag_names else {}
+
         # Atomic execution
-        for row in rows:
+        for row_index, row in enumerate(rows, start=1):
+            if row_index > 1 and (row_index - 1) % IMPORT_BATCH_SIZE == 0:
+                flush_import_batch()
             st = row.validation_status
 
             # Handle duplicate strategy
@@ -814,7 +933,7 @@ def execute_import_job(
                     # If external_id matched, update existing
                     ext_id = row.parsed_data.get("external_id")
                     if ext_id:
-                        existing_q = db.query(Question).filter(Question.external_id == ext_id).first()
+                        existing_q = existing_questions_by_external_id.get(ext_id)
                         if existing_q:
                             existing_q.question_text = row.parsed_data["question_text"]
                             existing_q.difficulty = row.parsed_data["difficulty"]
@@ -853,30 +972,28 @@ def execute_import_job(
                 status=p.get("status", "draft"),
                 created_by=admin.id,
             )
-            db.add(new_q)
-            db.flush()
+            new_questions.append(new_q)
 
             # Insert Options
             for opt in p.get("options", []):
-                new_opt = QuestionOption(
+                new_options.append(QuestionOption(
                     id=uuid.uuid4(),
                     question_id=q_id,
                     option_text=opt["option_text"],
                     option_order=opt["option_order"],
                     is_correct=opt["is_correct"],
-                )
-                db.add(new_opt)
+                ))
 
             # Insert Tags
             for tag_name in p.get("tags", []):
                 clean_tag = tag_name.strip()
                 if clean_tag:
-                    tag_obj = db.query(QuestionTag).filter(QuestionTag.tag_name == clean_tag).first()
+                    tag_obj = tags_by_name.get(clean_tag)
                     if not tag_obj:
                         tag_obj = QuestionTag(id=uuid.uuid4(), tag_name=clean_tag)
-                        db.add(tag_obj)
-                        db.flush()
-                    db.add(QuestionTagRelation(question_id=q_id, tag_id=tag_obj.id))
+                        tags_by_name[clean_tag] = tag_obj
+                        new_tags.append(tag_obj)
+                    new_tag_relations.append(QuestionTagRelation(question_id=q_id, tag_id=tag_obj.id))
 
             # Insert initial version snapshot (v1)
             snapshot = {
@@ -896,12 +1013,13 @@ def execute_import_job(
                 change_summary=f"Bulk imported via job [{job.file_name}]",
                 changed_by=admin.id,
             )
-            db.add(new_v)
+            new_versions.append(new_v)
 
             row.validation_status = "imported"
             row.imported_question_id = q_id
             imported_count += 1
 
+        flush_import_batch()
         job.imported_rows = imported_count
         job.skipped_rows = skipped_count
         job.status = "completed" if job.invalid_rows == 0 else "completed_with_errors"
@@ -917,15 +1035,16 @@ def execute_import_job(
             entity_id=str(job.id),
             details={"imported": imported_count, "skipped": skipped_count, "policy": policy},
         )
-
         return job
 
     except Exception as e:
         db.rollback()
         logger.error(f"Error executing import job [{job_id}]: {e}")
-        job.status = "failed"
-        job.error_summary = f"Transaction error during import: {str(e)}"
-        db.commit()
+        failed_job = db.query(QuestionImportJob).filter(QuestionImportJob.id == job_id).first()
+        if failed_job and failed_job.status != "completed":
+            failed_job.status = "failed"
+            failed_job.error_summary = f"Transaction error during import: {str(e)}"
+            db.commit()
         raise HTTPException(status_code=500, detail=f"Failed to commit imported questions: {str(e)}")
 
 

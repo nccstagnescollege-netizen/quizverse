@@ -32,6 +32,7 @@ import {
 } from '@/services/quizPublishingService';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { invalidateAdminCache } from '@/lib/adminFetchCache';
+import { PaginationControls } from '@/components/ui/PaginationControls';
 import {
   ValidationReportModal,
   PublishModal,
@@ -48,6 +49,9 @@ interface QuizManagementDashboardProps {
 
 export function QuizManagementDashboard({ basePath, token }: QuizManagementDashboardProps) {
   const [quizzes, setQuizzes] = useState<QuizManagementItem[]>([]);
+  const [totalQuizzes, setTotalQuizzes] = useState(0);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -76,19 +80,21 @@ export function QuizManagementDashboard({ basePath, token }: QuizManagementDashb
     setLoading(true);
     setError(null);
     try {
-      const data = await quizPublishingService.getQuizzesForManagement(token, {
+      const result = await quizPublishingService.getQuizzesForManagementPage(token, {
         status: debouncedFilters.status,
         creation_mode: debouncedFilters.mode,
         search: debouncedFilters.search.trim() || undefined,
+        page,
+        limit,
       });
-      const list = Array.isArray(data) ? data : (data as any)?.items || [];
-      setQuizzes(list);
+      setQuizzes(result.items);
+      setTotalQuizzes(result.total);
     } catch (err: any) {
       setError(err.message || 'Failed to load quizzes.');
     } finally {
       setLoading(false);
     }
-  }, [token, debouncedFilters.status, debouncedFilters.mode, debouncedFilters.search]);
+  }, [token, debouncedFilters.status, debouncedFilters.mode, debouncedFilters.search, page, limit]);
 
   useEffect(() => {
     fetchQuizzes();
@@ -242,7 +248,10 @@ export function QuizManagementDashboard({ basePath, token }: QuizManagementDashb
               type="text"
               placeholder="Search by title, subject, code..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
               className="w-full pl-10 pr-4 py-2 rounded-xl bg-surface-elevated border border-surface-border text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary-500"
             />
           </div>
@@ -250,7 +259,10 @@ export function QuizManagementDashboard({ basePath, token }: QuizManagementDashb
           <div className="flex items-center gap-2">
             <select
               value={selectedMode}
-              onChange={(e) => setSelectedMode(e.target.value)}
+              onChange={(e) => {
+                setSelectedMode(e.target.value);
+                setPage(1);
+              }}
               aria-label="Filter by creation method"
               className="px-3 py-2 rounded-xl bg-surface-elevated border border-surface-border text-xs text-slate-300 focus:outline-none"
             >
@@ -277,7 +289,10 @@ export function QuizManagementDashboard({ basePath, token }: QuizManagementDashb
           {statusFilters.map((f) => (
             <button
               key={f.value}
-              onClick={() => setSelectedStatus(f.value)}
+              onClick={() => {
+                setSelectedStatus(f.value);
+                setPage(1);
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors border ${
                 selectedStatus === f.value
                   ? 'bg-primary-600 text-white border-primary-500 shadow-sm'
@@ -375,6 +390,19 @@ export function QuizManagementDashboard({ basePath, token }: QuizManagementDashb
                     {new Date(quiz.start_time).toLocaleDateString()} {new Date(quiz.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
+              )}
+
+              {totalQuizzes > 0 && (
+                <PaginationControls
+                  page={page}
+                  limit={limit}
+                  total={totalQuizzes}
+                  onPageChange={setPage}
+                  onLimitChange={(newLimit) => {
+                    setLimit(newLimit);
+                    setPage(1);
+                  }}
+                />
               )}
 
               {/* Actions Footer */}

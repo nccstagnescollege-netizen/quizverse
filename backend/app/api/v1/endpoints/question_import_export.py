@@ -1,14 +1,15 @@
 import uuid
 import hashlib
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, File, Query, Response, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy import desc
 
 from backend.app.core.database import get_db
 from backend.app.models.auth_rbac import Admin
 from backend.app.models.question_import_export import QuestionImportJob, QuestionImportRow
+from backend.app.core.logging import logger
 from backend.app.services.rbac_service import get_current_admin, require_permission, has_permission
 from backend.app.services.question_import_export_service import (
     generate_csv_template,
@@ -27,8 +28,81 @@ from backend.app.schemas.question_import_export import (
     ExportQuestionsRequest,
 )
 from backend.app.services.admin_cache_service import redis_cached_route, redis_invalidate_after
+from backend.app.services.admin_cache_service import bump_cache_namespaces
 
 router = APIRouter()
+
+
+def _run_import_validation(
+    session_factory,
+    job_id: uuid.UUID,
+    file_bytes: bytes,
+    file_name: str,
+    admin_id: uuid.UUID,
+) -> None:
+    db = session_factory()
+    try:
+        admin = db.query(Admin).filter(Admin.id == admin_id).first()
+        if not admin:
+            raise RuntimeError(f"Importing administrator [{admin_id}] no longer exists.")
+        parse_and_validate_file(
+            job_id=job_id,
+            file_bytes=file_bytes,
+            file_name=file_name,
+            admin=admin,
+            db=db,
+        )
+    except Exception:
+        db.rollback()
+        job = db.query(QuestionImportJob).filter(QuestionImportJob.id == job_id).first()
+        if job and job.status in ("uploaded", "validating"):
+            job.status = "failed"
+            job.error_summary = "An unexpected error occurred while validating the import."
+            db.commit()
+        logger.exception("Question import validation failed for job [%s].", job_id)
+    finally:
+        db.close()
+        bump_cache_namespaces("question_import_history")
+
+
+def _run_import_confirmation(
+    session_factory,
+    job_id: uuid.UUID,
+    policy: str,
+    duplicate_strategy: str,
+    admin_id: uuid.UUID,
+) -> None:
+    db = session_factory()
+    try:
+        admin = db.query(Admin).filter(Admin.id == admin_id).first()
+        if not admin:
+            raise RuntimeError(f"Importing administrator [{admin_id}] no longer exists.")
+        execute_import_job(
+            job_id=job_id,
+            policy=policy,
+            duplicate_strategy=duplicate_strategy,
+            admin=admin,
+            db=db,
+            claimed=True,
+        )
+    except Exception:
+        db.rollback()
+        job = db.query(QuestionImportJob).filter(QuestionImportJob.id == job_id).first()
+        if job and job.status == "importing":
+            job.status = "failed"
+            job.error_summary = "An unexpected error occurred while committing the import."
+            db.commit()
+        logger.exception("Question import execution failed for job [%s].", job_id)
+    finally:
+        db.close()
+        bump_cache_namespaces(
+            "question_import_history",
+            "questions",
+            "question_stats",
+            "dashboard",
+            "analytics",
+            "quiz_generator",
+        )
 
 
 # ==============================================================================
@@ -36,7 +110,7 @@ router = APIRouter()
 # ==============================================================================
 
 @router.get("/import/template/csv", summary="Download CSV question import template")
-async def download_csv_template(
+def download_csv_template(
     current_admin: Admin = Depends(require_permission("question.import")),
 ):
     """Download standardized CSV template with instructions and multi-type question examples."""
@@ -49,7 +123,7 @@ async def download_csv_template(
 
 
 @router.get("/import/template/xlsx", summary="Download Excel question import template")
-async def download_xlsx_template(
+def download_xlsx_template(
     current_admin: Admin = Depends(require_permission("question.import")),
 ):
     """Download standardized Excel .xlsx template with formatted columns and Instructions sheet."""
@@ -67,7 +141,8 @@ async def download_xlsx_template(
 
 @router.post("/import/upload", response_model=ImportJobSummaryResponse, summary="Upload question file for validation")
 @redis_invalidate_after("question_import_history")
-async def upload_question_import_file(
+def upload_question_import_file(
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_permission("question.import")),
@@ -86,7 +161,7 @@ async def upload_question_import_file(
             detail="Unsupported file format. Only Microsoft Excel (.xlsx) and CSV (.csv) files are permitted.",
         )
 
-    file_bytes = await file.read()
+    file_bytes = file.file.read(MAX_IMPORT_FILE_SIZE_BYTES + 1)
     if len(file_bytes) > MAX_IMPORT_FILE_SIZE_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
@@ -116,20 +191,21 @@ async def upload_question_import_file(
     db.commit()
     db.refresh(job)
 
-    # Run parser and validation engine
-    validated_job = parse_and_validate_file(
-        job_id=job.id,
-        file_bytes=file_bytes,
-        file_name=filename,
-        admin=current_admin,
-        db=db,
+    session_factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+    background_tasks.add_task(
+        _run_import_validation,
+        session_factory,
+        job.id,
+        file_bytes,
+        filename,
+        current_admin.id,
     )
 
-    return validated_job
+    return job
 
 
 @router.get("/import/{job_id}/status", response_model=ImportJobSummaryResponse, summary="Get import job status")
-async def get_import_job_status(
+def get_import_job_status(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_permission("question.import")),
@@ -146,7 +222,7 @@ async def get_import_job_status(
 
 
 @router.get("/import/{job_id}/preview", response_model=ImportJobPreviewResponse, summary="Get import rows preview")
-async def get_import_job_preview(
+def get_import_job_preview(
     job_id: uuid.UUID,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
@@ -177,7 +253,7 @@ async def get_import_job_preview(
 
 
 @router.get("/import/{job_id}/errors", response_model=List[ImportRowResponse], summary="Get import errors only")
-async def get_import_job_errors(
+def get_import_job_errors(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_permission("question.import")),
@@ -199,7 +275,7 @@ async def get_import_job_errors(
 
 
 @router.get("/import/{job_id}/error-report", summary="Download CSV error report")
-async def download_error_report(
+def download_error_report(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_permission("question.import")),
@@ -225,10 +301,10 @@ async def download_error_report(
 # ==============================================================================
 
 @router.post("/import/{job_id}/confirm", response_model=ImportJobSummaryResponse, summary="Confirm and commit import job")
-@redis_invalidate_after("question_import_history", "questions", "dashboard", "analytics")
-async def confirm_import_job(
+def confirm_import_job(
     job_id: uuid.UUID,
     payload: ImportConfirmRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_permission("question.import")),
 ):
@@ -242,19 +318,46 @@ async def confirm_import_job(
     if not current_admin.is_super_admin and job.uploaded_by != current_admin.id:
         raise HTTPException(status_code=403, detail="You are not authorized to confirm this import job.")
 
-    updated_job = execute_import_job(
-        job_id=job.id,
-        policy=payload.policy,
-        duplicate_strategy=payload.duplicate_strategy,
-        admin=current_admin,
-        db=db,
+    if payload.policy == "all_or_nothing" and job.invalid_rows > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"All-or-Nothing policy selected but {job.invalid_rows} invalid rows exist. Please fix errors and re-upload.",
+        )
+
+    updated = db.query(QuestionImportJob).filter(
+        QuestionImportJob.id == job_id,
+        QuestionImportJob.status.in_(("awaiting_confirmation", "validation_completed")),
+        QuestionImportJob.imported_rows == 0,
+    ).update(
+        {
+            QuestionImportJob.status: "importing",
+            QuestionImportJob.import_policy: payload.policy,
+            QuestionImportJob.duplicate_strategy: payload.duplicate_strategy,
+        },
+        synchronize_session=False,
     )
+    if updated != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Import job has already been processed or is currently executing.")
+
+    db.commit()
+    db.refresh(job)
+    session_factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+    background_tasks.add_task(
+        _run_import_confirmation,
+        session_factory,
+        job.id,
+        payload.policy,
+        payload.duplicate_strategy,
+        current_admin.id,
+    )
+    updated_job = job
     return updated_job
 
 
 @router.post("/import/{job_id}/cancel", response_model=ImportJobSummaryResponse, summary="Cancel an import job")
 @redis_invalidate_after("question_import_history")
-async def cancel_import_job(
+def cancel_import_job(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_permission("question.import")),
@@ -267,7 +370,7 @@ async def cancel_import_job(
     if not current_admin.is_super_admin and job.uploaded_by != current_admin.id:
         raise HTTPException(status_code=403, detail="Access denied.")
 
-    if job.status in ("completed", "importing"):
+    if job.status not in ("validation_completed", "awaiting_confirmation", "failed"):
         raise HTTPException(status_code=400, detail=f"Cannot cancel a job in status '{job.status}'.")
 
     job.status = "cancelled"
@@ -282,7 +385,7 @@ async def cancel_import_job(
 
 @router.get("/import/history", response_model=List[ImportJobSummaryResponse], summary="List import job history")
 @redis_cached_route("question_import_history", ttl_seconds=180, scope="auto")
-async def get_import_history(
+def get_import_history(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
@@ -302,7 +405,7 @@ async def get_import_history(
 
 @router.get("/import/history/{job_id}", response_model=ImportJobSummaryResponse, summary="Get historical import job detail")
 @redis_cached_route("question_import_history", ttl_seconds=180, scope="auto")
-async def get_import_history_detail(
+def get_import_history_detail(
     job_id: uuid.UUID,
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(require_permission("question.import")),
@@ -323,7 +426,7 @@ async def get_import_history_detail(
 # ==============================================================================
 
 @router.post("/export", summary="Export questions to Excel or CSV")
-async def export_questions_endpoint(
+def export_questions_endpoint(
     payload: ExportQuestionsRequest,
     db: Session = Depends(get_db),
     current_admin: Admin = Depends(get_current_admin),

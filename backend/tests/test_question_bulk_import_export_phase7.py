@@ -16,6 +16,7 @@ from backend.app.models.academic import Institution, Programme, Subject, Unit, C
 from backend.app.models.question_bank import Question
 from backend.app.models.question_import_export import QuestionImportJob, QuestionImportRow
 from backend.app.services.auth_service import create_access_token, hash_password
+from backend.app.services import question_import_export_service
 
 test_engine = create_engine(
     "sqlite:///:memory:",
@@ -42,6 +43,15 @@ def app_client():
     app.dependency_overrides[get_db] = override_get_db
     with TestClient(app) as client:
         yield client
+
+
+def get_import_job_status(client: TestClient, job_id: str, token: str) -> dict:
+    response = client.get(
+        f"/api/v1/questions/import/{job_id}/status",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
 
 
 @pytest.fixture(scope="module")
@@ -283,6 +293,8 @@ def test_03_valid_csv_import_workflow(app_client: TestClient, phase7_seed_data: 
     )
     assert upload_res.status_code == 200
     job_data = upload_res.json()
+    assert job_data["status"] == "uploaded"
+    job_data = get_import_job_status(app_client, job_data["id"], token)
     assert job_data["total_rows"] == 4
     assert job_data["valid_rows"] == 4
     assert job_data["invalid_rows"] == 0
@@ -306,8 +318,44 @@ def test_03_valid_csv_import_workflow(app_client: TestClient, phase7_seed_data: 
         json={"policy": "import_valid", "duplicate_strategy": "skip"},
     )
     assert confirm_res.status_code == 200
-    assert confirm_res.json()["imported_rows"] == 4
-    assert confirm_res.json()["status"] == "completed"
+    assert confirm_res.json()["status"] == "importing"
+    completed_job = get_import_job_status(app_client, job_id, token)
+    assert completed_job["imported_rows"] == 4
+    assert completed_job["status"] == "completed"
+
+
+def test_import_validation_and_commit_are_batched(app_client: TestClient, phase7_seed_data: dict, monkeypatch):
+    token = phase7_seed_data["super_token"]
+    subject = phase7_seed_data["subject"]
+    topic = phase7_seed_data["topic"]
+    monkeypatch.setattr(question_import_export_service, "IMPORT_BATCH_SIZE", 2)
+
+    csv_rows = [
+        "subject_code,topic_code,question_external_id,question_text,question_type,correct_answers",
+        *[
+            f"{subject.subject_code},{topic.topic_code},BATCH-{index},Batch question {index},true_false,TRUE"
+            for index in range(3)
+        ],
+    ]
+    upload = app_client.post(
+        "/api/v1/questions/import/upload",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"file": ("batched.csv", "\n".join(csv_rows).encode("utf-8"), "text/csv")},
+    )
+    assert upload.status_code == 200
+    job = get_import_job_status(app_client, upload.json()["id"], token)
+    assert job["total_rows"] == 3
+    assert job["valid_rows"] == 3
+
+    confirm = app_client.post(
+        f"/api/v1/questions/import/{job['id']}/confirm",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"policy": "import_valid", "duplicate_strategy": "skip"},
+    )
+    assert confirm.status_code == 200
+    completed_job = get_import_job_status(app_client, job["id"], token)
+    assert completed_job["status"] == "completed"
+    assert completed_job["imported_rows"] == 3
 
 
 def test_04_valid_excel_import(app_client: TestClient, phase7_seed_data: dict):
@@ -331,7 +379,7 @@ def test_04_valid_excel_import(app_client: TestClient, phase7_seed_data: dict):
         files={"file": ("test.xlsx", xlsx_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
     )
     assert res.status_code == 200
-    job = res.json()
+    job = get_import_job_status(app_client, res.json()["id"], token)
     assert job["valid_rows"] == 1
     assert job["invalid_rows"] == 0
 
@@ -342,7 +390,9 @@ def test_04_valid_excel_import(app_client: TestClient, phase7_seed_data: dict):
         json={"policy": "import_valid", "duplicate_strategy": "skip"},
     )
     assert conf.status_code == 200
-    assert conf.json()["imported_rows"] == 1
+    assert conf.json()["status"] == "importing"
+    completed_job = get_import_job_status(app_client, job["id"], token)
+    assert completed_job["imported_rows"] == 1
 
 
 def test_05_invalid_file_format_rejection(app_client: TestClient, phase7_seed_data: dict):
@@ -369,7 +419,7 @@ def test_06_missing_required_fields_reporting(app_client: TestClient, phase7_see
         files={"file": ("missing_fields.csv", csv_text.encode("utf-8"), "text/csv")},
     )
     assert res.status_code == 200
-    job = res.json()
+    job = get_import_job_status(app_client, res.json()["id"], token)
     assert job["invalid_rows"] == 1
     assert job["valid_rows"] == 0
 
@@ -395,7 +445,7 @@ def test_07_invalid_academic_structure_rejection(app_client: TestClient, phase7_
         files={"file": ("invalid_academic.csv", csv_text.encode("utf-8"), "text/csv")},
     )
     assert res.status_code == 200
-    job = res.json()
+    job = get_import_job_status(app_client, res.json()["id"], token)
     assert job["invalid_rows"] == 1
 
     err_res = app_client.get(f"/api/v1/questions/import/{job['id']}/errors", headers={"Authorization": f"Bearer {token}"})
@@ -415,7 +465,7 @@ def test_08_invalid_question_type_rejection(app_client: TestClient, phase7_seed_
         files={"file": ("invalid_type.csv", csv_text.encode("utf-8"), "text/csv")},
     )
     assert res.status_code == 200
-    job = res.json()
+    job = get_import_job_status(app_client, res.json()["id"], token)
     assert job["invalid_rows"] == 1
 
 
@@ -432,7 +482,7 @@ def test_09_single_choice_invalid_correct_option(app_client: TestClient, phase7_
         files={"file": ("invalid_choice.csv", csv_text.encode("utf-8"), "text/csv")},
     )
     assert res.status_code == 200
-    job = res.json()
+    job = get_import_job_status(app_client, res.json()["id"], token)
     assert job["invalid_rows"] == 1
 
 
@@ -449,7 +499,7 @@ def test_10_duplicate_question_detection(app_client: TestClient, phase7_seed_dat
         files={"file": ("duplicate.csv", csv_text.encode("utf-8"), "text/csv")},
     )
     assert res.status_code == 200
-    job = res.json()
+    job = get_import_job_status(app_client, res.json()["id"], token)
     assert job["duplicate_rows"] == 1
 
 
@@ -506,8 +556,9 @@ def test_12_import_valid_rows_policy(app_client: TestClient, phase7_seed_data: d
         json={"policy": "import_valid", "duplicate_strategy": "skip"},
     )
     assert conf.status_code == 200
-    assert conf.json()["imported_rows"] == 1
-    assert conf.json()["skipped_rows"] == 1
+    completed_job = get_import_job_status(app_client, job_id, token)
+    assert completed_job["imported_rows"] == 1
+    assert completed_job["skipped_rows"] == 1
 
 
 def test_13_duplicate_confirmation_prevention(app_client: TestClient, phase7_seed_data: dict):
@@ -537,7 +588,7 @@ def test_13_duplicate_confirmation_prevention(app_client: TestClient, phase7_see
         headers={"Authorization": f"Bearer {token}"},
         json={"policy": "import_valid", "duplicate_strategy": "skip"},
     )
-    assert c2.status_code == 400
+    assert c2.status_code == 409
 
 
 def test_14_user_admin_academic_scope_restriction(app_client: TestClient, phase7_seed_data: dict):
@@ -553,7 +604,7 @@ def test_14_user_admin_academic_scope_restriction(app_client: TestClient, phase7
         files={"file": ("unauth_scope.csv", csv_text.encode("utf-8"), "text/csv")},
     )
     assert res.status_code == 200
-    job = res.json()
+    job = get_import_job_status(app_client, res.json()["id"], token)
     assert job["invalid_rows"] == 1
 
     err_res = app_client.get(f"/api/v1/questions/import/{job['id']}/errors", headers={"Authorization": f"Bearer {token}"})

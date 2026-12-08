@@ -15,9 +15,11 @@ import {
   Check,
 } from 'lucide-react';
 import {
+  QuestionFilterParams,
   QuestionListItem,
   questionBankService,
 } from '@/services/questionBankService';
+import { PaginationControls } from '@/components/ui/PaginationControls';
 import {
   QuizSectionItem,
   QuizQuestionItem,
@@ -46,6 +48,9 @@ export function QuestionBankPickerModal({
   if (!isOpen) return null;
 
   const [questions, setQuestions] = useState<QuestionListItem[]>([]);
+  const [totalQuestions, setTotalQuestions] = useState(0);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -75,16 +80,21 @@ export function QuestionBankPickerModal({
   useEffect(() => {
     let isMounted = true;
     setLoading(true);
-    const filterParams: Record<string, string> = { status: 'approved' };
+    const filterParams: QuestionFilterParams = {
+      status: 'approved',
+      page,
+      limit,
+    };
     if (search.trim()) filterParams.search = search.trim();
     if (difficulty !== 'all') filterParams.difficulty = difficulty;
     if (questionType !== 'all') filterParams.question_type = questionType;
 
     questionBankService
-      .getQuestions(filterParams as any, token)
-      .then((data) => {
+      .getQuestionsPage(filterParams, token)
+      .then((result) => {
         if (isMounted) {
-          setQuestions(Array.isArray(data) ? data : []);
+          setQuestions(result.items);
+          setTotalQuestions(result.total);
           setLoading(false);
         }
       })
@@ -98,7 +108,7 @@ export function QuestionBankPickerModal({
     return () => {
       isMounted = false;
     };
-  }, [token, search, difficulty, questionType]);
+  }, [token, search, difficulty, questionType, page, limit]);
 
   const toggleSelect = (id: string) => {
     const next = new Set(selectedIds);
@@ -177,7 +187,10 @@ export function QuestionBankPickerModal({
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search question statement or title..."
               className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-surface-elevated border border-surface-border text-xs text-white placeholder-slate-500 focus:outline-none focus:border-primary-500"
             />
@@ -186,7 +199,10 @@ export function QuestionBankPickerModal({
           {/* Type Filter */}
           <select
             value={questionType}
-            onChange={(e) => setQuestionType(e.target.value)}
+            onChange={(e) => {
+              setQuestionType(e.target.value);
+              setPage(1);
+            }}
             className="px-2.5 py-1.5 rounded-xl bg-surface-elevated border border-surface-border text-xs text-slate-200 focus:outline-none focus:border-primary-500"
           >
             <option value="all">All Question Types</option>
@@ -199,7 +215,10 @@ export function QuestionBankPickerModal({
           {/* Difficulty Filter */}
           <select
             value={difficulty}
-            onChange={(e) => setDifficulty(e.target.value)}
+            onChange={(e) => {
+              setDifficulty(e.target.value);
+              setPage(1);
+            }}
             className="px-2.5 py-1.5 rounded-xl bg-surface-elevated border border-surface-border text-xs text-slate-200 focus:outline-none focus:border-primary-500"
           >
             <option value="all">All Difficulties</option>
@@ -306,6 +325,21 @@ export function QuestionBankPickerModal({
             })
           )}
         </div>
+
+        {totalQuestions > 0 && (
+          <div className="shrink-0 px-4 pb-3">
+            <PaginationControls
+              page={page}
+              limit={limit}
+              total={totalQuestions}
+              onPageChange={setPage}
+              onLimitChange={(newLimit) => {
+                setLimit(newLimit);
+                setPage(1);
+              }}
+            />
+          </div>
+        )}
 
         {/* Import Configuration & Submit Footer */}
         <div className="p-4 border-t border-surface-border bg-slate-900/80 shrink-0 space-y-3">
