@@ -9,7 +9,7 @@ from typing import Optional, Dict, Any, List, Tuple
 
 import jwt
 from fastapi import HTTPException, status
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, selectinload
 from sqlalchemy import func, or_, desc, cast, String
 
 from backend.app.core.config import settings
@@ -110,7 +110,7 @@ def _resolve_invitation_or_quiz(db: Session, token: str, load_sections: bool = F
         joinedload(InvitationLink.quiz).joinedload(Quiz.configuration),
     ]
     if load_sections:
-        opts.append(joinedload(InvitationLink.quiz).joinedload(Quiz.sections).joinedload(QuizSection.questions))
+        opts.append(joinedload(InvitationLink.quiz).selectinload(Quiz.sections).selectinload(QuizSection.questions))
 
     base_query = db.query(InvitationLink).options(*opts)
     if parsed_uuid:
@@ -127,7 +127,7 @@ def _resolve_invitation_or_quiz(db: Session, token: str, load_sections: bool = F
         joinedload(Quiz.configuration),
     ]
     if load_sections:
-        quiz_opts.append(joinedload(Quiz.sections).joinedload(QuizSection.questions))
+        quiz_opts.append(selectinload(Quiz.sections).selectinload(QuizSection.questions))
 
     quiz = None
     if parsed_uuid:
@@ -135,11 +135,22 @@ def _resolve_invitation_or_quiz(db: Session, token: str, load_sections: bool = F
     if not quiz and token_str:
         quiz = db.query(Quiz).options(*quiz_opts).filter(Quiz.slug == token_str).first()
 
-    # Fallback: Candidate Registration Code (e.g. REG-390DF52D or REG-D280DB0A)
+    # Fallback: Candidate Registration Code (e.g. REG-390DF52D) or Participant UUID
     if not quiz and token_str:
         clean_code = token_str.upper().replace("REG-", "").strip().lower()
-        if len(clean_code) >= 4:
-            # 1. Direct query on prefix of participant UUID
+        if parsed_uuid:
+            matched_p = (
+                db.query(QuizParticipant)
+                .options(
+                    joinedload(QuizParticipant.quiz).joinedload(Quiz.subject),
+                    joinedload(QuizParticipant.quiz).joinedload(Quiz.configuration),
+                )
+                .filter(QuizParticipant.id == parsed_uuid)
+                .first()
+            )
+            if matched_p and matched_p.quiz:
+                quiz = matched_p.quiz
+        elif len(clean_code) >= 4:
             matched_p = (
                 db.query(QuizParticipant)
                 .options(
@@ -151,18 +162,6 @@ def _resolve_invitation_or_quiz(db: Session, token: str, load_sections: bool = F
             )
             if matched_p and matched_p.quiz:
                 quiz = matched_p.quiz
-            else:
-                # 2. In-memory check on loaded participants
-                parts = db.query(QuizParticipant).options(
-                    joinedload(QuizParticipant.quiz).joinedload(Quiz.subject),
-                    joinedload(QuizParticipant.quiz).joinedload(Quiz.configuration),
-                ).all()
-                for p in parts:
-                    p_hex = str(p.id).replace("-", "").lower()
-                    p_str = str(p.id).lower()
-                    if p_hex.startswith(clean_code) or p_str.startswith(clean_code):
-                        quiz = p.quiz
-                        break
 
     if quiz:
         if quiz.status == "draft":
@@ -1619,9 +1618,9 @@ class StudentExamService:
     ) -> StudentProgressResponse:
         """Calculates server-authoritative progress, answered statistics, and section requirements."""
         attempt = db.query(ExaminationAttempt).options(
-            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.sections).joinedload(QuizSection.questions),
-            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.quiz_questions),
-            joinedload(ExaminationAttempt.answers),
+            selectinload(ExaminationAttempt.quiz).selectinload(Quiz.sections).selectinload(QuizSection.questions),
+            selectinload(ExaminationAttempt.quiz).selectinload(Quiz.quiz_questions),
+            selectinload(ExaminationAttempt.answers),
         ).filter(ExaminationAttempt.id == attempt_id).first()
 
         if not attempt or attempt.student_id != session_student_id:
@@ -1758,9 +1757,9 @@ class StudentExamService:
         answered counts, and flagged review items prior to final submission.
         """
         attempt = db.query(ExaminationAttempt).options(
-            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.sections).joinedload(QuizSection.questions),
-            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.quiz_questions),
-            joinedload(ExaminationAttempt.answers),
+            selectinload(ExaminationAttempt.quiz).selectinload(Quiz.sections).selectinload(QuizSection.questions),
+            selectinload(ExaminationAttempt.quiz).selectinload(Quiz.quiz_questions),
+            selectinload(ExaminationAttempt.answers),
         ).filter(ExaminationAttempt.id == attempt_id).first()
 
         if not attempt or attempt.student_id != session_student_id:
@@ -1857,8 +1856,8 @@ class StudentExamService:
         """
         attempt = db.query(ExaminationAttempt).options(
             joinedload(ExaminationAttempt.quiz).joinedload(Quiz.configuration),
-            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.quiz_questions),
-            joinedload(ExaminationAttempt.answers),
+            joinedload(ExaminationAttempt.quiz).selectinload(Quiz.quiz_questions),
+            selectinload(ExaminationAttempt.answers),
             joinedload(ExaminationAttempt.student),
         ).filter(ExaminationAttempt.id == attempt_id).first()
 
@@ -1928,8 +1927,8 @@ class StudentExamService:
         now = datetime.now(timezone.utc)
         expired_attempts = db.query(ExaminationAttempt).options(
             joinedload(ExaminationAttempt.quiz).joinedload(Quiz.configuration),
-            joinedload(ExaminationAttempt.quiz).joinedload(Quiz.quiz_questions),
-            joinedload(ExaminationAttempt.answers),
+            joinedload(ExaminationAttempt.quiz).selectinload(Quiz.quiz_questions),
+            selectinload(ExaminationAttempt.answers),
         ).filter(
             ExaminationAttempt.status == "in_progress",
             or_(

@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from backend.app.core.logging import logger
 from backend.app.core.redis import cache_delete, cache_get, cache_set
-from backend.app.models.quiz import Quiz, QuizPublishedVersion, QuizSection
+from backend.app.models.quiz import Quiz, QuizPublishedVersion, QuizQuestion, QuizSection
 from backend.app.models.security_audit import ExaminationSecurityPolicy
 
 QUIZ_BUNDLE_CACHE_TTL_SECONDS = 600  # 10 minutes
@@ -155,14 +155,12 @@ def _serialize_policy(policy: ExaminationSecurityPolicy) -> Dict[str, Any]:
 
 
 def build_quiz_bundle_from_db(db: Session, quiz_id: uuid.UUID) -> Optional[Dict[str, Any]]:
-    """Query PostgreSQL once and assemble an answer-stripped cacheable bundle for a quiz."""
+    """Query PostgreSQL cleanly (no Cartesian multi-collection joins) and assemble an answer-stripped cacheable bundle."""
     quiz = (
         db.query(Quiz)
         .options(
             joinedload(Quiz.subject),
             joinedload(Quiz.configuration),
-            joinedload(Quiz.sections).joinedload(QuizSection.questions),
-            joinedload(Quiz.quiz_questions),
         )
         .filter(Quiz.id == quiz_id)
         .first()
@@ -177,7 +175,25 @@ def build_quiz_bundle_from_db(db: Session, quiz_id: uuid.UUID) -> Optional[Dict[
         .first()
     )
 
-    sections = sorted(quiz.sections, key=lambda s: s.section_order) if quiz.sections else []
+    sections = (
+        db.query(QuizSection)
+        .filter(QuizSection.quiz_id == quiz.id)
+        .order_by(QuizSection.section_order)
+        .all()
+    )
+
+    ordered_questions = (
+        db.query(QuizQuestion)
+        .filter(QuizQuestion.quiz_id == quiz.id)
+        .order_by(QuizQuestion.section_id, QuizQuestion.question_order)
+        .all()
+    )
+
+    section_question_counts: Dict[uuid.UUID, int] = {}
+    for qq in ordered_questions:
+        if qq.section_id:
+            section_question_counts[qq.section_id] = section_question_counts.get(qq.section_id, 0) + 1
+
     serialized_sections: List[Dict[str, Any]] = [
         {
             "id": str(s.id),
@@ -187,14 +203,14 @@ def build_quiz_bundle_from_db(db: Session, quiz_id: uuid.UUID) -> Optional[Dict[
             "section_order": s.section_order,
             "selection_rule": s.selection_rule,
             "required_question_count": s.required_question_count,
-            "total_questions_count": len(s.questions) if s.questions else int(s.total_questions_count or 0),
+            "total_questions_count": section_question_counts.get(s.id, int(s.total_questions_count or 0)),
             "section_total_marks": float(s.section_total_marks or 0.0),
         }
         for s in sections
     ]
 
     ordered_questions = sorted(
-        quiz.quiz_questions or [],
+        ordered_questions,
         key=lambda q: (q.section_id or uuid.UUID(int=0), q.question_order),
     )
     serialized_questions: List[Dict[str, Any]] = []
