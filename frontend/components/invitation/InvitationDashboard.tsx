@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import {
   QrCode,
@@ -61,6 +61,56 @@ export function InvitationDashboard({ basePath }: InvitationDashboardProps) {
   const [activeUsageInvitation, setActiveUsageInvitation] = useState<InvitationItem | null>(null);
   const [revokingInv, setRevokingInv] = useState<InvitationItem | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const [canScrollTableX, setCanScrollTableX] = useState(false);
+  const [isDraggingTable, setIsDraggingTable] = useState(false);
+
+  const updateTableOverflowState = useCallback(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    setCanScrollTableX(el.scrollWidth > el.clientWidth + 1);
+  }, []);
+
+  useEffect(() => {
+    updateTableOverflowState();
+    window.addEventListener('resize', updateTableOverflowState);
+    return () => {
+      window.removeEventListener('resize', updateTableOverflowState);
+      dragCleanupRef.current?.();
+    };
+  }, [invitations, updateTableOverflowState]);
+
+  const handleTableMouseDown = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea')) return;
+
+    const el = tableScrollRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth + 1) return;
+
+    dragCleanupRef.current?.();
+    e.preventDefault();
+    const startX = e.clientX;
+    const initialScrollLeft = el.scrollLeft;
+    setIsDraggingTable(true);
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      const deltaX = moveEvent.clientX - startX;
+      el.scrollLeft = initialScrollLeft - deltaX;
+    };
+
+    const cleanup = () => {
+      setIsDraggingTable(false);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', cleanup);
+      dragCleanupRef.current = null;
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', cleanup);
+  }, []);
 
   useEffect(() => {
     if (token) {
@@ -143,7 +193,7 @@ export function InvitationDashboard({ basePath }: InvitationDashboardProps) {
   }, [invitations]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Top Banner & Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -303,18 +353,29 @@ export function InvitationDashboard({ basePath }: InvitationDashboardProps) {
       ) : (
         <div className="space-y-4">
           {/* Desktop Table View */}
-          <div className="hidden md:block rounded-2xl border border-surface-border bg-surface-card overflow-hidden">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-surface-border bg-slate-900/40 text-slate-400 font-medium uppercase tracking-wider text-[11px]">
-                  <th className="py-3.5 px-4">Invitation Name</th>
-                  <th className="py-3.5 px-4">Associated Examination</th>
-                  <th className="py-3.5 px-4">Type / Mode</th>
-                  <th className="py-3.5 px-4">Capacity & Usage</th>
-                  <th className="py-3.5 px-4">Status</th>
-                  <th className="py-3.5 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
+          <div className="hidden md:block rounded-2xl border border-surface-border bg-surface-card overflow-hidden min-w-0">
+            <div
+              ref={tableScrollRef}
+              onMouseDown={handleTableMouseDown}
+              className={`w-full overflow-x-auto ${
+                canScrollTableX
+                  ? isDraggingTable
+                    ? 'cursor-grabbing select-none'
+                    : 'cursor-grab'
+                  : ''
+              }`}
+            >
+              <table className="w-full min-w-[880px] text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-surface-border bg-slate-900/40 text-slate-400 font-medium uppercase tracking-wider text-[11px]">
+                    <th className="py-3.5 px-4 whitespace-nowrap">Invitation Name</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Associated Examination</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Type / Mode</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Capacity & Usage</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">Status</th>
+                    <th className="py-3.5 px-4 text-right whitespace-nowrap">Actions</th>
+                  </tr>
+                </thead>
               <tbody className="divide-y divide-surface-border/60">
                 {invitations.map((inv) => {
                   const percent = Math.min(100, Math.round((inv.used_count / (inv.max_uses || 1)) * 100));
@@ -327,7 +388,7 @@ export function InvitationDashboard({ basePath }: InvitationDashboardProps) {
                     >
                       {/* Name & Dates */}
                       <td className="py-3.5 px-4">
-                        <div className="font-semibold text-white truncate max-w-xs" title={inv.name}>
+                        <div className="font-semibold text-white truncate max-w-[220px] xl:max-w-xs" title={inv.name}>
                           {inv.name}
                         </div>
                         <div className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
@@ -340,10 +401,10 @@ export function InvitationDashboard({ basePath }: InvitationDashboardProps) {
 
                       {/* Quiz Title */}
                       <td className="py-3.5 px-4">
-                        <div className="font-medium text-slate-200 truncate max-w-xs" title={inv.quiz_title}>
+                        <div className="font-medium text-slate-200 truncate max-w-[220px] xl:max-w-xs" title={inv.quiz_title}>
                           {inv.quiz_title || 'N/A'}
                         </div>
-                        <div className="text-[11px] text-cyan-400 truncate max-w-xs">
+                        <div className="text-[11px] text-cyan-400 truncate max-w-[220px] xl:max-w-xs">
                           {inv.subject_name || 'Subject'}
                         </div>
                       </td>
@@ -466,6 +527,7 @@ export function InvitationDashboard({ basePath }: InvitationDashboardProps) {
                 })}
               </tbody>
             </table>
+            </div>
           </div>
 
           {/* Mobile Card View */}
